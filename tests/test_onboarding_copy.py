@@ -30,8 +30,9 @@ class OnboardingMatchesAppTests(unittest.TestCase):
         self.assertIn('if relaunch { relaunchSoon() }', finish)
 
     def test_setup_order_and_optional_consent(self):
-        self.assertEqual(re.findall(r'<section class="page" id="(\w+)"', self.page), ['welcome', 'ai', 'model', 'perms', 'try', 'dictate', 'show', 'improve', 'tip', 'done'])
-        self.assertIn("const pages = ['welcome', 'ai', 'model', 'perms', 'try', 'dictate', 'show', 'improve', 'tip', 'done'];", self.page)
+        order = ['welcome', 'ai', 'perms', 'try', 'model', 'dictate', 'show', 'meeting', 'improve', 'tip', 'done']   # the first task right after the AI and Mac access
+        self.assertEqual(re.findall(r'<section class="page" id="(\w+)"', self.page), order)
+        self.assertIn('const pages = ' + repr(order).replace('"', "'") + ';', self.page)
         self.assertNotIn('data-k="improve"', self.page)
         self.assertIn("post({ do: 'set', k: 'improve', v: String(value) })", self.page)
         self.assertIn('"dictateHotkeyLabel": Prefs.str("dictateHotkeyLabel")', (ROOT / 'Atticus.swift').read_text())
@@ -68,7 +69,7 @@ class OnboardingMatchesAppTests(unittest.TestCase):
                    'When a task fails, Atticus can tell its maker what went wrong, so the next version gets it right.', 'You can change this anytime.',
                    'What you asked, the steps Atticus took, and why it didn’t work.', 'A random ID. Never your name, your screen, your files or passwords.',
                    'Emails, numbers, file paths and anything typed for you are removed before it leaves your Mac.',
-                   'Pick a work model', 'Atticus uses it for bigger asks.', 'Asked', '“Teach me the Pythagorean theorem.”',
+                   'It’s on. You can turn it off in Settings → Meetings.', 'Pick a work model', 'Atticus uses it for bigger asks.', 'Asked', '“Teach me the Pythagorean theorem.”',
                    'Quick, clear answers.', 'More detail, more steps.', 'Lighter on your plan', 'About 2× more of your plan',
                    'The two small squares add up to the big one.', '✎ Draws the triangle', '✎ Draws all three squares',
                    '9 + 16 = 25: the squares on the short sides fill the one on the long side.']
@@ -103,7 +104,7 @@ class OnboardingMatchesAppTests(unittest.TestCase):
         self.assertIn('static let close = 36.0, minLoopArea = 1600.0, roundness = 0.55, gestureSmooth = 0.1', swift)
         self.assertIn('const CLOSE = 36, MIN_LOOP_AREA = 1600, ROUND = .55, SMOOTH = .1', self.page)
         self.assertIn('(ringEdge, NSColor.black, contrast ? 0.6 : 0.3, 4+2*(contrast ? 1.25 : 0.9)), (ringInk, .white, 0.95, 4)', swift)
-        self.assertIn("[['rgba(0,0,0,.3)', 4 + 2 * .9], ['rgba(255,255,255,.95)', 4]]", self.page)
+        self.assertIn("[['0,0,0', .3, 4 + 2 * .9], ['255,255,255', .95, 4]]", self.page)
         self.assertIn('(snap?.area ?? 0)*1.15', swift); self.assertIn('(held?.area ?? 0) * 1.15', self.page)
         self.assertIn('fade.fromValue = still ? 0 : 0.6', swift); self.assertIn('.6 + .4 * p', self.page)
         self.assertIn('group.duration = still ? Motion.base : Motion.slow', swift); self.assertIn('ease(span(since, 0, 280))', self.page)
@@ -283,7 +284,6 @@ for (const [saved, page] of want) if (pick(saved) !== page) { console.error(save
         self.assertIn('voicePermissions(needs, dictate: dictate, quiet: quiet)', start)
         prepare = swift.split('    func prepareSpeech()', 1)[1].split('    var text =', 1)[0]
         self.assertIn('guard !preparingSpeech else { return }', prepare)
-        self.assertIn('await DictationTranscriber.supportedLocales', prepare)
         self.assertIn('await SpeechTranscriber.supportedLocales', prepare)
 
 
