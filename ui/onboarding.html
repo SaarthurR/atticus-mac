@@ -797,7 +797,7 @@
   const SPRING = [0, .057, .184, .334, .48, .61, .717, .801, .865, .912, .946, .969, .984, .993, .999, 1.002, 1];   // --spring
   const spring = p => { const x = Math.min(1, Math.max(0, p)) * (SPRING.length - 1), i = Math.min(SPRING.length - 2, Math.floor(x)); return SPRING[i] + (SPRING[i + 1] - SPRING[i]) * (x - i); };
   const span = (t, from, ms) => Math.min(1, Math.max(0, (t - from) / ms));
-  // still: Reduce Motion's one frame, the trail sweeping round the cup with the question heard
+  // still: Reduce Motion's one frame, the loop held as a ring round the cup (it snaps at 2.2 s) with the question heard
   const D = { press: 300, box: 450, move: 700, drawn: 2700, release: 3200, answer: 3800, back: 5600, home: 6300, out: 7000, loop: 7700, still: 2500,
     from: [150, 268], around: [470, 204, 96, 70] };
   const demo = $('show').querySelector('.demo'), scr = demo.querySelector('.scr'), box = scr.querySelector('.box'), pen = scr.querySelector('.pen');
@@ -840,17 +840,28 @@
   };
   let restAt = D.release / 1000;
   for (const [t] of samples) if (restingAt(t)) { restAt = t; break; }
-  // Plip gesture.smooth: a centered 50 ms moving average
-  const smooth = s => s.map(p => { const w = s.filter(q => Math.abs(q[0] - p[0]) <= .025); return [w.reduce((a, q) => a + q[1], 0) / w.length, w.reduce((a, q) => a + q[2], 0) / w.length]; });
-  const resample = (pts, step) => {
-    const out = [pts[0]]; let carry = 0;
-    for (let i = 1; i < pts.length; i++) {
-      const [a, b] = [pts[i - 1], pts[i]], length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      for (let pos = step - carry; pos <= length; pos += step) out.push([a[0] + (b[0] - a[0]) * pos / length, a[1] + (b[1] - a[1]) * pos / length]);
-      carry = (carry + length) % step;
+  // TalkPen.smoothToHead: Plip's centered 50 ms average, narrowing to nothing at the newest sample, applied as 2a - b
+  const smoothToHead = s => {
+    const average = s => s.map(([t]) => { const h = Math.min(.025, s.at(-1)[0] - t), w = s.filter(q => Math.abs(q[0] - t) <= h);
+      return [t, w.reduce((a, q) => a + q[1], 0) / w.length, w.reduce((a, q) => a + q[2], 0) / w.length]; });
+    const a = average(s), b = average(a);
+    return a.map((p, i) => [2 * p[1] - b[i][1], 2 * p[2] - b[i][2]]);
+  };
+  // TalkPen.simplify: points where the stroke turns, not at even spacing, at most 2 * budget + 2 of them
+  const simplify = (pts, budget) => {
+    if (pts.length < 3) return pts;
+    const turn = i => { const [a, b, c] = [pts[i - 1], pts[i], pts[i + 1]];
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-6 || Math.hypot(c[0] - b[0], c[1] - b[1]) < 1e-6) return 0;
+      let d = Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]); d -= 2 * Math.PI * Math.round(d / (2 * Math.PI)); return Math.abs(d); };
+    const turns = pts.map((p, i) => i && i < pts.length - 1 ? turn(i) : 0);
+    const length = pts.slice(1).reduce((a, p, i) => a + Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]), 0);
+    const gap = Math.max(2, length / budget), step = Math.max(.05, turns.reduce((a, b) => a + b, 0) / budget), out = [pts[0]];
+    let cost = 0;
+    for (let i = 1; i < pts.length - 1; i++) {
+      cost += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]) / gap + turns[i] / step;
+      if (cost >= 1) { out.push(pts[i]); cost = 0; }
     }
-    if (out.at(-1) !== pts.at(-1)) out.push(pts.at(-1));
-    return out;
+    return [...out, pts.at(-1)];
   };
   // TalkPen.curve: centripetal Catmull-Rom, so a quick circle stays round
   const curve = pts => {
@@ -868,44 +879,140 @@
     }
     return out;
   };
-  // TalkPen.ribbon: full width at the cursor, thinning toward the tail; discs and quads wound alike, so one nonzero fill
-  const ribbon = (c, pts, head, grow) => {
+  // TalkPen.taper: where each point sits along the stroke (0 the tail, 1 the cursor) and its radius, thinning to nothing
+  const taper = (pts, head, grow) => {
     const run = [0]; for (let i = 1; i < pts.length; i++) run.push(run[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-    const total = Math.max(run.at(-1), 1e-6), r = run.map(d => head * (.25 + .75 * (d / total) ** .7) + grow);
-    c.beginPath();
-    pts.forEach(([x, y], i) => { c.moveTo(x + r[i], y); c.arc(x, y, r[i], 0, 2 * Math.PI, true); c.closePath(); });
+    const total = Math.max(run.at(-1), 1e-6);
+    return [run.map(d => d / total), run.map(d => (head + grow) * (d / total) ** .6)];
+  };
+  // TalkPen.fade: full over the newest 35% of the stroke, fading to nothing at the tail, along the stroke
+  const fade = along => Math.min(1, along / .65) ** 1.4;
+  // TalkPen.ribbon's pieces: the disc at a point and the quad along the outer tangents back to the one before
+  const piece = (c, a, b, ra, rb) => {
+    c.moveTo(b[0] + rb, b[1]); c.arc(b[0], b[1], rb, 0, 2 * Math.PI, true); c.closePath();
+    const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (d <= Math.abs(rb - ra) + 1e-6) return;   // one disc inside the other
+    const ux = (b[0] - a[0]) / d, uy = (b[1] - a[1]) / d, s = (rb - ra) / d, k = Math.sqrt(1 - s * s);
+    const px = -uy * k - ux * s, py = ux * k - uy * s, qx = uy * k - ux * s, qy = -ux * k - uy * s;   // the two outer normals
+    c.moveTo(a[0] + px * ra, a[1] + py * ra); c.lineTo(b[0] + px * rb, b[1] + py * rb);
+    c.lineTo(b[0] + qx * rb, b[1] + qy * rb); c.lineTo(a[0] + qx * ra, a[1] + qy * ra); c.closePath();
+  };
+  // TalkPen.ribbon: every piece in one path, wound alike, so one nonzero fill is their union
+  const ribbon = (c, pts, head, grow) => {
+    const r = taper(pts, head, grow)[1];
+    c.beginPath(); pts.forEach((q, i) => piece(c, pts[Math.max(0, i - 1)], q, r[Math.max(0, i - 1)], r[i]));
+  };
+  // TalkPen.field: the fade at half resolution, drawn tail to head, 4 points wider than the stroke. Here 'lighten'
+  // keeps the brighter of what is there and each piece (the fade only rises toward the head), then the level becomes alpha.
+  const fieldCanvas = document.createElement('canvas'), layers = [0, 1].map(() => document.createElement('canvas'));
+  const field = pts => {
+    const f = fieldCanvas, c = f.getContext('2d', { willReadFrequently: true }), [along, r] = taper(pts, 3, .9);
+    if (f.width !== 320) { f.width = 320; f.height = 150; }
+    c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'source-over'; c.fillStyle = '#000'; c.fillRect(0, 0, 320, 150);
+    c.setTransform(.5, 0, 0, .5, 0, 0); c.globalCompositeOperation = 'lighten'; c.lineCap = 'round';
     for (let i = 0; i < pts.length - 1; i++) {
-      const [ax, ay] = pts[i], [bx, by] = pts[i + 1], d = Math.hypot(bx - ax, by - ay);
-      if (d < 1e-6) continue;
-      const nx = -(by - ay) / d, ny = (bx - ax) / d;
-      c.moveTo(ax + nx * r[i], ay + ny * r[i]); c.lineTo(bx + nx * r[i + 1], by + ny * r[i + 1]);
-      c.lineTo(bx - nx * r[i + 1], by - ny * r[i + 1]); c.lineTo(ax - nx * r[i], ay - ny * r[i]); c.closePath();
+      const v = Math.round(255 * fade((along[i] + along[i + 1]) / 2));
+      c.strokeStyle = `rgb(${v},${v},${v})`; c.lineWidth = 2 * (Math.max(r[i], r[i + 1]) + 4);
+      c.beginPath(); c.moveTo(pts[i][0], pts[i][1]); c.lineTo(pts[i + 1][0], pts[i + 1][1]); c.stroke();
     }
+    const img = c.getImageData(0, 0, 320, 150), d = img.data;
+    for (let k = 0; k < d.length; k += 4) { d[k + 3] = d[k]; d[k] = d[k + 1] = d[k + 2] = 255; }
+    c.putImageData(img, 0, 0);
+    return f;
+  };
+  // the stroke's shape, sharp at full resolution, in its colour, keeping only as much of it as the fade says
+  const masked = (o, pts, grow, rgb, fadeImage) => {
+    if (o.width !== 640 * 2) { o.width = 640 * 2; o.height = 300 * 2; }
+    const c = o.getContext('2d');
+    c.setTransform(2, 0, 0, 2, 0, 0); c.clearRect(0, 0, 640, 300);
+    c.globalCompositeOperation = 'source-over'; c.fillStyle = `rgb(${rgb})`; ribbon(c, pts, 3, grow); c.fill();
+    c.globalCompositeOperation = 'destination-in'; c.drawImage(fadeImage, 0, 0, 640, 300);
+    c.globalCompositeOperation = 'source-over';
+    return o;
+  };
+  // TalkPen.closedLoop: the gesture reader's circle (atticus.py CLOSE, MIN_LOOP_AREA, ROUND, SMOOTH), closed by the newest steady point
+  const CLOSE = 36, MIN_LOOP_AREA = 1600, ROUND = .55, SMOOTH = .1;
+  const signedArea = p => p.reduce((a, q, i) => { const n = p[(i + 1) % p.length]; return a + q[0] * n[1] - n[0] * q[1]; }, 0) / 2;
+  const perimeter = (p, closed) => p.slice(closed ? 0 : 1).reduce((a, q, i) => { const m = closed ? p[(i + 1) % p.length] : p[i]; return a + Math.hypot(m[0] - q[0], m[1] - q[1]); }, 0);
+  const closedLoop = (s, now, from, than) => {
+    s = s.filter(q => q[0] >= Math.max(from, now - 4));   // the samples are already Plip's 60 Hz
+    if (s.length <= 8) return null;
+    const p = s.filter(q => q[0] <= now - SMOOTH / 2).map(([t]) => { const w = s.filter(q => Math.abs(q[0] - t) <= SMOOTH / 2);
+      return [w.reduce((a, q) => a + q[1], 0) / w.length, w.reduce((a, q) => a + q[2], 0) / w.length]; });
+    const end = p.at(-1);
+    for (let i = 0; i < p.length - 7; i++) {
+      if (Math.hypot(p[i][0] - end[0], p[i][1] - end[1]) > CLOSE) continue;
+      const loop = p.slice(i), area = Math.abs(signedArea(loop)), around = perimeter(loop, true);
+      if (area > Math.max(MIN_LOOP_AREA, than) && perimeter(loop, false) > 3 * CLOSE && 4 * Math.PI * area / around ** 2 >= ROUND) return loop;
+    }
+    return null;
+  };
+  // TalkPen.snapShapes: the loop as matching closed polylines, as drawn and as its ellipse (tilt and axes from the
+  // spread of evenly spaced points, sized to the loop's own area, starting where it starts, going the way it went)
+  const snapShapes = (loop, n = 72) => {
+    const total = perimeter(loop, true), area = Math.abs(signedArea(loop)), ring = [...loop, loop[0]], even = [];
+    let i = 0, at = 0;
+    const seg = i => Math.hypot(ring[i + 1][0] - ring[i][0], ring[i + 1][1] - ring[i][1]);
+    for (let k = 0; k < n; k++) {
+      const want = total * k / n;
+      while (i < ring.length - 2 && at + seg(i) < want) { at += seg(i); i++; }
+      const u = seg(i) > 0 ? Math.min(1, (want - at) / seg(i)) : 0;
+      even.push([ring[i][0] + (ring[i + 1][0] - ring[i][0]) * u, ring[i][1] + (ring[i + 1][1] - ring[i][1]) * u]);
+    }
+    const cx = even.reduce((a, p) => a + p[0], 0) / n, cy = even.reduce((a, p) => a + p[1], 0) / n;
+    let xx = 0, yy = 0, xy = 0;
+    for (const [x, y] of even) { xx += (x - cx) ** 2 / n; yy += (y - cy) ** 2 / n; xy += (x - cx) * (y - cy) / n; }
+    const tilt = .5 * Math.atan2(2 * xy, xx - yy), mid = (xx + yy) / 2, spread = Math.sqrt((xx - yy) ** 2 / 4 + xy * xy);
+    let a = Math.sqrt(2 * (mid + spread)), b = Math.sqrt(2 * Math.max(mid - spread, 0));
+    const fit = Math.sqrt(area / (Math.PI * a * b)); a *= fit; b *= fit;
+    const dx = even[0][0] - cx, dy = even[0][1] - cy, cos = Math.cos(tilt), sin = Math.sin(tilt);
+    const start = Math.atan2((-dx * sin + dy * cos) / b, (dx * cos + dy * sin) / a), turn = signedArea(loop) > 0 ? 1 : -1;
+    const to = even.map((_, k) => { const t = start + turn * 2 * Math.PI * k / n, ex = a * Math.cos(t), ey = b * Math.sin(t); return [cx + ex * cos - ey * sin, cy + ex * sin + ey * cos]; });
+    return [even, to];
+  };
+  // TalkPen.sample, tick by tick over the demo's fixed path: when each loop snapped, and where the trail goes on from
+  const snaps = [];
+  for (let k = 1, after = 0; k <= samples.length; k++) {
+    const now = samples[k - 1][0], held = snaps.at(-1), loop = closedLoop(samples.slice(0, k), now, after, (held?.area ?? 0) * 1.15);
+    if (loop) { const [from, to] = snapShapes(loop); after = now - SMOOTH / 2; snaps.push({ at: now, after, from, to, area: Math.abs(signedArea(loop)) }); }
+  }
+  // TalkPen.show: the held ring, the loop as drawn easing into its ellipse; Reduce Motion: the ellipse fades in
+  const drawRing = (c, snap, nowMs, alpha) => {
+    const since = nowMs - snap.at * 1000, p = reduced.matches ? 1 : ease(span(since, 0, 280));
+    const pts = snap.to.map((q, i) => [snap.from[i][0] + (q[0] - snap.from[i][0]) * p, snap.from[i][1] + (q[1] - snap.from[i][1]) * p]);
+    c.globalAlpha = alpha * (reduced.matches ? ease(span(since, 0, 200)) : .6 + .4 * p);
+    for (const [color, w] of [['rgba(0,0,0,.3)', 4 + 2 * .9], ['rgba(255,255,255,.95)', 4]]) {
+      c.strokeStyle = color; c.lineWidth = w; c.lineJoin = 'round';
+      c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath(); c.stroke();
+    }
+    c.globalAlpha = alpha;
   };
   const drawPen = (c, nowMs, alpha) => {   // TalkPen.stroke and draw: its curve, taper and fade
     const now = Math.min(nowMs, D.release) / 1000, s = samples.filter(p => p[0] <= now), last = s.at(-1);
     if (!last || !s.some(p => far(p, s[0], 24))) return;   // its windows open once the mouse has moved
     c.globalAlpha = alpha;
+    const snap = snaps.findLast(q => q.at <= now);
+    if (snap) drawRing(c, snap, Math.min(nowMs, D.release), alpha);   // under the live trail
     const moving = s.findLast(p => far(p, last, 3))?.[0] ?? s[0][0];
     const settled = Math.min(1, Math.max(0, (now - moving - .08) / .28)), tail = .9 * (1 - settled * settled * (3 - 2 * settled));
     // the cut is interpolated, so the tail slides back instead of dropping a sample at a time
-    const cut = now - tail, recent = s.slice(Math.max(0, s.findLastIndex(p => p[0] < cut - .03))), sm = smooth(recent);
+    const cut = Math.max(now - tail, snap?.after ?? 0), recent = s.slice(Math.max(0, s.findLastIndex(p => p[0] < cut - .03))), sm = smoothToHead(recent);
     let pts = [];
     recent.forEach((p, i) => {
       if (p[0] < cut) return;
       if (!pts.length && i) { const a = recent[i - 1][0], t = (cut - a) / Math.max(p[0] - a, 1e-6); pts.push([sm[i - 1][0] + (sm[i][0] - sm[i - 1][0]) * t, sm[i - 1][1] + (sm[i][1] - sm[i - 1][1]) * t]); }
       pts.push(sm[i]);
     });
-    pts.push([last[1], last[2]]); pts = curve(pts);
+    if (pts.at(-1)?.[0] !== last[1] || pts.at(-1)?.[1] !== last[2]) pts.push([last[1], last[2]]);
+    pts = curve(pts);
     const length = pts.slice(1).reduce((a, p, i) => a + Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]), 0);
-    pts = resample(pts, Math.max(2, length / 120));
-    if (pts.length > 1 && tail > 0 && length >= 6) {
-      const [hx, hy] = pts.at(-1), reach = Math.max(...pts.map(([x, y]) => Math.hypot(x - hx, y - hy))) + 4;
-      for (const [rgb, peak, grow] of [['0,0,0', .3, .9], ['255,255,255', .95, 0]]) {   // the edge under the ink, each one fill fading away from the cursor
-        const g = c.createRadialGradient(hx, hy, 0, hx, hy, reach);
-        g.addColorStop(0, `rgba(${rgb},${peak})`); g.addColorStop(.35, `rgba(${rgb},${peak})`); g.addColorStop(1, `rgba(${rgb},${peak * .1})`);
-        c.fillStyle = g; ribbon(c, pts, 3, grow); c.fill();
+    pts = simplify(pts, 96);
+    if (pts.length > 1 && tail > 0 && length >= 6) {   // the edge under the ink, each fading along the stroke
+      const fadeImage = field(pts);
+      for (const [o, rgb, peak, grow] of [[layers[0], '0,0,0', .3, .9], [layers[1], '255,255,255', .95, 0]]) {
+        c.globalAlpha = alpha * peak; c.drawImage(masked(o, pts, grow, rgb, fadeImage), 0, 0, 640, 300);
       }
+      c.globalAlpha = alpha;
     }
     if (now < restAt) return;   // resting: a soft white dot on a dark glow, and one ripple
     const still = s.filter(p => restAt - p[0] <= .35 && p[0] <= restAt), gx = still.reduce((a, p) => a + p[1], 0) / still.length, gy = still.reduce((a, p) => a + p[2], 0) / still.length;

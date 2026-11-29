@@ -15,15 +15,17 @@ class TalkTrailTests(unittest.TestCase):
         source = (Path(__file__).parents[1] / 'Atticus.swift').read_text()
         pen = source[source.index('final class TalkPen:'):source.index('func boxWidth(')]
         pen = pen.replace('guard let p = CGEvent(source:nil)?.location else { return }', 'let p = inputLock.withLock { inputPoint }')
-        hook = 'func draw(_ now: Double, stroke: Stroke?) {'
+        hook = 'func draw(_ now: Double, stroke: Stroke?, snap: Snap? = nil) {'
+        self.assertIn(hook, pen)
         pen = pen.replace('v.needsDisplay = true', 'v.needsDisplay = true; v.displayIfNeeded()')
         pen = pen.replace(hook, hook + '''
         let began = ProcessInfo.processInfo.systemUptime
         defer { frameTimes.append(began); workTimes.append(ProcessInfo.processInfo.systemUptime-began) }
 ''')
         pen = pen.replace('func sample() {', 'func sample() {\nlet tickBegan = ProcessInfo.processInfo.systemUptime\ndefer { tickTimes.append(ProcessInfo.processInfo.systemUptime-tickBegan) }')
-        pen = pen.replace('points = Self.resample(points,step:max(2,length/120))',
-                          'points = Self.resample(points,step:max(2,length/120)); geometryCounts.append(points.count)')
+        hook = 'points = Self.simplify(points,budget:96)'
+        self.assertIn(hook, pen)   # a silent miss would leave geometryCounts empty and the bound below vacuous
+        pen = pen.replace(hook, hook + '; geometryCounts.append(points.count)')
         result = run_swift(self, 'import AppKit\nfunc applySharing(_ w: NSWindow) {}\n' + swift_motion(source) +
                            source[source.index('final class DrawingPanel:'):source.index('struct DrawingShape:')] + '''
 var geometryCounts: [Int] = []
@@ -51,7 +53,7 @@ let gaps = zip(frameTimes,frameTimes.dropFirst()).map { ($1-$0)*1000 }.sorted()
 let work = workTimes.map { $0*1000 }.sorted()
 let ticks = tickTimes.map { $0*1000 }.sorted()
 precondition(frameTimes.count >= 90 && inputCount >= 150,"trail missed its real-rate input")
-precondition((geometryCounts.max() ?? 0) <= 123,"unbounded stroke geometry")
+precondition(!geometryCounts.isEmpty && geometryCounts.max()! <= 194,"unbounded stroke geometry")
 let samples = pen.samples
 var angles: [Double] = []
 for i in 2..<samples.count {
@@ -131,12 +133,70 @@ view.render(now+0.01)
 precondition(view.layer!.sublayers!.count == layers,"each frame added layers")
 precondition(view.layer!.animationKeys() == nil,"implicit frame animations")
 for line in [view.ink, view.edge, view.inkFill, view.edgeFill] { precondition(line.animationKeys() == nil) }
+// the trail's smoothing ends on the cursor itself and keeps a fast circle's radius (no hook, no notch at the head)
+let circle: [[Double]] = (0...108).map { i -> [Double] in let t = Double(i)/120, a = t*4 * .pi; return [t,200+70*cos(a),200+70*sin(a)] }
+let headed = TalkPen.smoothToHead(circle)
+precondition(headed.last! == CGPoint(x:circle.last![1],y:circle.last![2]),"trail head left the cursor")
+let drift = headed.dropFirst(8).map { abs(hypot($0.x-200,$0.y-200)-70) }.max()!   // the first 60 ms lack context; stroke() cuts there
+precondition(drift < 0.6,"smoothing pulled the circle inward")   // one plain average: 1.2 px on this 880 px/s circle
+// points go where the stroke turns, within budget: a sharp zigzag keeps its corners round
+let zig = TalkPen.curve((0...40).map { i -> CGPoint in CGPoint(x:Double(i)*12,y:i % 2 == 0 ? 0 : 60) })
+let kept = TalkPen.simplify(zig,budget:96)
+precondition(kept.count <= 194 && kept.first == zig.first && kept.last == zig.last,"simplify broke its budget or lost an end")
+precondition(TalkPen.simplify(Array(repeating:zig,count:20).flatMap { $0 },budget:96).count <= 194,"a long curly stroke broke the budget")
+// both ends of the taper reach nothing: no stub at the tail
+let taper = TalkPen.ribbon([CGPoint(x:0,y:0),CGPoint(x:100,y:0)],head:3,grow:0.9)
+precondition(!taper.contains(CGPoint(x:0.5,y:1.5),using:.winding) && taper.contains(CGPoint(x:99,y:3.5),using:.winding),"tail stub or thin head")
+// the fade runs along the stroke: nothing at the tail, full over the newest 35%
+precondition(TalkPen.fade(0) == 0 && TalkPen.fade(0.65) == 1 && TalkPen.fade(1) == 1 && TalkPen.fade(0.3) < TalkPen.fade(0.5),"fade not along the stroke")
+// the fade image runs top-down from the stroke's top-left, like the stroke and the layer it fills
+let line = (0...46).map { CGPoint(x:4+Double($0)*2,y:4) }, lineTaper = TalkPen.taper(line,head:3,grow:0.9)
+let fadeImage = TalkPen.field(line,along:lineTaper.along,radii:lineTaper.radii,size:CGSize(width:100,height:60))!.ink
+var px = [UInt8](repeating:0,count:50*30*4)
+CGContext(data:&px,width:50,height:30,bitsPerComponent:8,bytesPerRow:200,space:CGColorSpaceCreateDeviceRGB(),
+          bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!.draw(fadeImage,in:CGRect(x:0,y:0,width:50,height:30))
+precondition(fadeImage.width == 50 && fadeImage.height == 30 && px[(1*50+45)*4+3] > 200 && px[(28*50+45)*4+3] == 0,"fade image upside down")
+precondition(px[(1*50+2)*4+3] < 40,"the tail end of the fade is not faint")
+// a loop the reader would call a circle snaps; a there-and-back line, a small loop, an earlier or smaller one don't
+func at60(_ pts: [CGPoint]) -> [[Double]] { pts.enumerated().map { [Double($0.offset)/60,Double($0.element.x),Double($0.element.y)] } }
+let round = at60((0...60).map {   // one turn: the first close, as live, before the hand runs over its start
+    i in let a = Double(i)/60*2 * .pi; return CGPoint(x:300+80*cos(a),y:200+60*sin(a)) }), roundEnd = round.last![0]+0.05
+let snapLoop = TalkPen.closedLoop(round,now:roundEnd,from:0,than:0)
+precondition(snapLoop != nil,"a drawn circle did not snap")
+let back = at60((0...60).map { (i: Int) -> CGPoint in let out: Int = i < 30 ? i : 60-i; return CGPoint(x:300+Double(out)*8,y:200+Double(i%2)) })
+precondition(TalkPen.closedLoop(back,now:back.last![0]+0.05,from:0,than:0) == nil,"a there-and-back line snapped")
+let small = at60((0...66).map { i in let a = Double(i)/60*2 * .pi; return CGPoint(x:300+15*cos(a),y:200+15*sin(a)) })
+precondition(TalkPen.closedLoop(small,now:small.last![0]+0.05,from:0,than:0) == nil,"a loop under MIN_LOOP_AREA snapped")
+precondition(TalkPen.closedLoop(round,now:roundEnd,from:0,than:1e9) == nil,"a smaller loop replaced a bigger ring")
+precondition(TalkPen.closedLoop(round,now:roundEnd,from:roundEnd-0.3,than:0) == nil,"a loop from before the ring snapped again")
+// the ellipse keeps the loop's place and size, and both shapes match point for point for the morph
+let shapes = TalkPen.snapShapes(snapLoop!)!
+var ellipse: [CGPoint] = [], drawn = 0
+shapes.to.applyWithBlock { e in if e.pointee.type != .closeSubpath { ellipse.append(e.pointee.points[0]) } }
+shapes.from.applyWithBlock { e in if e.pointee.type != .closeSubpath { drawn += 1 } }
+precondition(ellipse.count == 72 && drawn == 72,"morph shapes differ in count")
+precondition(ellipse.allSatisfy { abs(pow(($0.x-300)/80,2)+pow(($0.y-200)/60,2)-1) < 0.12 },"the ellipse left the loop")
+// after a snap the trail draws only what came after it, not the loop the ring replaced
+let after = TalkPen.stroke(round,round.last![0],after:round.last![0]-0.05), whole = TalkPen.stroke(round,round.last![0])!
+precondition(whole.box.width > 150 && (after == nil || after!.box.width < 60),"the trail redrew the loop the ring replaced")
 // a stroke that crosses itself fills as one shape: no holes where it overlaps
 let loop = TalkPen.curve((0...40).map { i in let t = Double(i)/40*2 * .pi; return CGPoint(x:200+120*sin(t),y:200+60*sin(2*t)) })
 let ribbon = TalkPen.ribbon(loop,head:3,grow:0)
 precondition(loop.dropFirst(loop.count/4).allSatisfy { ribbon.contains($0,using:.winding) },"crossing stroke left holes")
 precondition(![CGPoint(x:100,y:200),CGPoint(x:300,y:200),CGPoint(x:200,y:150),CGPoint(x:200,y:250)].contains { ribbon.contains($0,using:.winding) },
              "the stroke filled the space around it")
+// a snap shows once on the view, easing from the loop as drawn, under the live trail; Reduce Motion only fades it in
+let held = TalkPen.Snap(id:1,from:shapes.from,to:shapes.to,area:1)
+view.draw(now,stroke:nil,snap:held)
+precondition(view.ringInk.path != nil && view.ringInk.opacity == 1 && view.ringInk.animation(forKey:"snap") != nil,"snap did not show")
+precondition(view.layer!.sublayers!.firstIndex(of:view.ringInk)! < view.layer!.sublayers!.firstIndex(of:view.inkFill)!,"the ring covers the trail")
+view.ringInk.removeAllAnimations(); view.draw(now+0.01,stroke:nil,snap:held)
+precondition(view.ringInk.animation(forKey:"snap") == nil,"the same snap played twice")
+reduceMotion = true
+view.draw(now+0.02,stroke:nil,snap:TalkPen.Snap(id:2,from:shapes.from,to:shapes.to,area:1))
+let still = view.ringInk.animation(forKey:"snap") as! CAAnimationGroup
+precondition((still.animations!.first as! CABasicAnimation).fromValue as! CGPath == view.ringInk.path!,"Reduce Motion still morphed the ring")
+reduceMotion = false
 view.samples = [[now-1,p.x-100,p.y-100]] + (0..<60).map { [now-0.5+Double($0)/120,p.x,p.y] }
 view.render(now)
 precondition(view.ink.path == nil && view.edge.path == nil,"stopped tail did not draw back")

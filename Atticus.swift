@@ -2776,8 +2776,11 @@ final class TalkPen: NSView {
     var timer: CADisplayLink?, linked = NSRect.null   // ticks at the refresh rate of the display the cursor is on
     var spare: [NSPanel] = []   // built empty at the press, so the first stroke never waits on window creation
     // One tapered stroke, not stepped opacity bands: white ink over a soft dark edge so it reads on any background.
-    // The shapes are masks; the colour under them fades continuously with distance from the cursor.
-    let ink = CAShapeLayer(), edge = CAShapeLayer(), inkFill = CAGradientLayer(), edgeFill = CAGradientLayer()
+    // The shapes are masks; the colour under them fades continuously along the stroke, from the cursor to the tail.
+    let ink = CAShapeLayer(), edge = CAShapeLayer(), inkFill = CALayer(), edgeFill = CALayer()
+    // A loop the gesture reader will call a circle eases into a clean ellipse and stays there until the release.
+    let ringInk = CAShapeLayer(), ringEdge = CAShapeLayer()
+    var snap: Snap?, shownSnap = 0, trailFrom = 0.0   // trailFrom: the trail draws only what came after the last snap
     var glow = CAGradientLayer()
     let ripple = CAShapeLayer()
     var resting = false
@@ -2819,7 +2822,8 @@ final class TalkPen: NSView {
         if let tap { CGEvent.tapEnable(tap:tap,enable:true) }
     }
     func start() {
-        stop(); samples = []; Self.contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast; sample(); link()
+        stop(); samples = []; snap = nil; trailFrom = 0
+        Self.contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast; sample(); link()
         claimClicks()
         DispatchQueue.main.async { [weak self] in   // after the press is handled: windows are ready before the first move
             guard let self, self.timer != nil, self.windows.isEmpty, self.spare.isEmpty else { return }
@@ -2892,8 +2896,75 @@ final class TalkPen: NSView {
             if windows != spare { spare.forEach { $0.orderOut(nil); $0.close() } }
             spare = []
         }
-        let stroke = Self.stroke(samples,now)
-        for w in windows { if let v = w.contentView as? TalkPen { v.samples = samples; v.draw(now,stroke:stroke) } }
+        // Bigger by a margin to replace a held ring: the reader keeps the biggest loop, and a hand going round again
+        // draws one a little wider each time, which should not snap anew every lap.
+        if let loop = Self.closedLoop(samples,now:now,from:trailFrom,than:(snap?.area ?? 0)*1.15), let shapes = Self.snapShapes(loop) {
+            snap = Snap(id:(snap?.id ?? 0)+1,from:shapes.from,to:shapes.to,area:abs(Self.signedArea(loop)))
+            trailFrom = now-Self.gestureSmooth/2   // the loop became the ring: the trail goes on from where it closed
+        }
+        let stroke = Self.stroke(samples,now,after:trailFrom)
+        for w in windows { if let v = w.contentView as? TalkPen { v.samples = samples; v.draw(now,stroke:stroke,snap:snap) } }
+    }
+    // The gesture reader's circle (atticus.py read_gesture and _loop): the path comes back within CLOSE of an earlier
+    // point, around at least MIN_LOOP_AREA, longer than 3·CLOSE, and ROUND enough, read after a SMOOTH average.
+    static let close = 36.0, minLoopArea = 1600.0, roundness = 0.55, gestureSmooth = 0.1
+    struct Snap { var id: Int, from: CGPath, to: CGPath, area: Double }
+    // The loop the newest steady point closes, if the reader would call it a circle and it is bigger than `than`.
+    // Reads the last 4 s after `from` at the reader's 60 Hz, up to 50 ms ago: newer points have no window ahead yet.
+    static func closedLoop(_ samples: [[Double]], now: Double, from: Double, than: Double) -> [CGPoint]? {
+        let s = thin(samples.filter { $0[0] >= max(from,now-4) }), half = gestureSmooth/2
+        guard s.count > 8 else { return nil }
+        var lo = 0, hi = 0, x = 0.0, y = 0.0, p: [CGPoint] = []
+        for q in s where q[0] <= now-half {
+            while hi < s.count && s[hi][0] <= q[0]+half { x += s[hi][1]; y += s[hi][2]; hi += 1 }
+            while s[lo][0] < q[0]-half { x -= s[lo][1]; y -= s[lo][2]; lo += 1 }
+            p.append(CGPoint(x:x/Double(hi-lo),y:y/Double(hi-lo)))
+        }
+        guard let end = p.last, p.count > 7 else { return nil }
+        for i in 0..<p.count-7 where hypot(p[i].x-end.x,p[i].y-end.y) <= close {
+            let loop = Array(p[i...]), area = abs(signedArea(loop)), around = perimeter(loop,closed:true)
+            if area > max(minLoopArea,than) && perimeter(loop,closed:false) > 3*close && 4 * Double.pi*area/(around*around) >= roundness {
+                return loop
+            }
+        }
+        return nil
+    }
+    static func signedArea(_ p: [CGPoint]) -> Double {
+        zip(p,Array(p.dropFirst())+[p[0]]).reduce(0.0) { $0+Double($1.0.x*$1.1.y-$1.1.x*$1.0.y) }/2
+    }
+    static func perimeter(_ p: [CGPoint], closed: Bool) -> Double {
+        zip(p,Array(p.dropFirst())+(closed ? [p[0]] : [])).reduce(0.0) { $0+Double(hypot($1.1.x-$1.0.x,$1.1.y-$1.0.y)) }
+    }
+    // The ellipse a loop marks: its tilt and axes from the spread of points evenly spaced along it, sized to the loop's
+    // own area, starting where the loop starts and going the way the hand went. Both come back as closed polylines of
+    // the same count, so the drawn loop can morph point for point into the ellipse.
+    static func snapShapes(_ loop: [CGPoint], count n: Int = 72) -> (from: CGPath, to: CGPath)? {
+        let total = perimeter(loop,closed:true), area = abs(signedArea(loop))
+        guard loop.count > 2, total > 0, area > 0 else { return nil }
+        let ring = loop+[loop[0]]
+        var even: [CGPoint] = [], i = 0, at = 0.0
+        for k in 0..<n {
+            let want = total*Double(k)/Double(n)
+            func seg(_ i: Int) -> Double { Double(hypot(ring[i+1].x-ring[i].x,ring[i+1].y-ring[i].y)) }
+            while i < ring.count-2 && at+seg(i) < want { at += seg(i); i += 1 }
+            let u = seg(i) > 0 ? min(1,(want-at)/seg(i)) : 0
+            even.append(CGPoint(x:ring[i].x+(ring[i+1].x-ring[i].x)*u,y:ring[i].y+(ring[i+1].y-ring[i].y)*u))
+        }
+        let cx = even.map { Double($0.x) }.reduce(0,+)/Double(n), cy = even.map { Double($0.y) }.reduce(0,+)/Double(n)
+        var xx = 0.0, yy = 0.0, xy = 0.0
+        for p in even { let dx = Double(p.x)-cx, dy = Double(p.y)-cy; xx += dx*dx/Double(n); yy += dy*dy/Double(n); xy += dx*dy/Double(n) }
+        let tilt = 0.5*atan2(2*xy,xx-yy), mid = (xx+yy)/2, spread = sqrt((xx-yy)*(xx-yy)/4+xy*xy)
+        var a = sqrt(2*(mid+spread)), b = sqrt(2*max(mid-spread,0))   // exact for a circle: points on radius r spread r²/2
+        guard a > 1, b > 1 else { return nil }
+        let fit = sqrt(area/(Double.pi*a*b)); a *= fit; b *= fit
+        let dx = Double(even[0].x)-cx, dy = Double(even[0].y)-cy
+        let start = atan2((-dx*sin(tilt)+dy*cos(tilt))/b,(dx*cos(tilt)+dy*sin(tilt))/a), turn = signedArea(loop) > 0 ? 1.0 : -1.0
+        let to = (0..<n).map { k -> CGPoint in
+            let t = start+turn*2*Double.pi*Double(k)/Double(n), ex = a*cos(t), ey = b*sin(t)
+            return CGPoint(x:cx+ex*cos(tilt)-ey*sin(tilt),y:cy+ex*sin(tilt)+ey*cos(tilt))
+        }
+        func closed(_ p: [CGPoint]) -> CGPath { let path = CGMutablePath(); path.addLines(between:p); path.closeSubpath(); return path }
+        return (closed(even),closed(to))
     }
     // Centripetal Catmull-Rom through the samples: a fast circle stays round instead of showing its 60 Hz corners.
     static func curve(_ points: [CGPoint]) -> [CGPoint] {
@@ -2921,25 +2992,93 @@ final class TalkPen: NSView {
     // A felt tip lifting off: full width at the cursor, thinning to a point at the tail. Discs at every point plus
     // quads between them, all wound the same way, so the nonzero fill is their union however the stroke crosses itself.
     static func ribbon(_ points: [CGPoint], head: CGFloat, grow: CGFloat) -> CGPath {
-        let path = CGMutablePath()
-        var travelled = [0.0]
-        for (a,b) in zip(points,points.dropFirst()) { travelled.append(travelled.last!+hypot(b.x-a.x,b.y-a.y)) }
-        let total = max(travelled.last!,1e-6)
-        let radii = travelled.map { head*CGFloat(0.25+0.75*pow($0/total,0.7))+grow }
+        let path = CGMutablePath(), radii = taper(points,head:head,grow:grow).radii
         for (p,r) in zip(points,radii) {   // each disc its own subpath: addArc alone would join them with lines
             path.move(to:CGPoint(x:p.x+r,y:p.y)); path.addArc(center:p,radius:r,startAngle:0,endAngle:-2 * .pi,clockwise:true); path.closeSubpath()
         }
+        // Each quad runs along the outer tangents of its two discs, so the taper's edge has no step where they meet.
         for i in 0..<points.count-1 {
-            let a = points[i], b = points[i+1], d = hypot(b.x-a.x,b.y-a.y)
-            guard d > 1e-6 else { continue }
-            let n = CGPoint(x:-(b.y-a.y)/d,y:(b.x-a.x)/d), ra = radii[i], rb = radii[i+1]
-            path.move(to:CGPoint(x:a.x+n.x*ra,y:a.y+n.y*ra))
-            path.addLine(to:CGPoint(x:b.x+n.x*rb,y:b.y+n.y*rb))
-            path.addLine(to:CGPoint(x:b.x-n.x*rb,y:b.y-n.y*rb))
-            path.addLine(to:CGPoint(x:a.x-n.x*ra,y:a.y-n.y*ra))
+            let a = points[i], b = points[i+1], d = hypot(b.x-a.x,b.y-a.y), ra = radii[i], rb = radii[i+1]
+            guard d > abs(rb-ra)+1e-6 else { continue }   // one disc inside the other: the disc already covers it
+            let u = CGPoint(x:(b.x-a.x)/d,y:(b.y-a.y)/d), s = (rb-ra)/d, c = sqrt(1-s*s)
+            let m = CGPoint(x:-u.y*c+u.x*s,y:u.x*c+u.y*s), k = CGPoint(x:u.y*c+u.x*s,y:-u.x*c+u.y*s)
+            path.move(to:CGPoint(x:a.x-k.x*ra,y:a.y-k.y*ra))
+            path.addLine(to:CGPoint(x:b.x-k.x*rb,y:b.y-k.y*rb))
+            path.addLine(to:CGPoint(x:b.x-m.x*rb,y:b.y-m.y*rb))
+            path.addLine(to:CGPoint(x:a.x-m.x*ra,y:a.y-m.y*ra))
             path.closeSubpath()
         }
         return path
+    }
+    // Where each point sits along the stroke (0 the tail, 1 the cursor) and its radius there. Ink and edge both thin
+    // to nothing: a tail that stopped at a quarter width with a full dark edge ended in a cut-off stub.
+    static func taper(_ points: [CGPoint], head: CGFloat, grow: CGFloat) -> (along: [Double], radii: [CGFloat]) {
+        var travelled = [0.0]
+        for (a,b) in zip(points,points.dropFirst()) { travelled.append(travelled.last!+hypot(b.x-a.x,b.y-a.y)) }
+        let total = max(travelled.last!,1e-6)
+        return (travelled.map { $0/total }, travelled.map { (head+grow)*CGFloat(pow($0/total,0.6)) })
+    }
+    // How much ink a point gets by where it sits along the stroke: full over the newest 35%, fading to nothing at the
+    // tail. Along the stroke, not by distance from the cursor: a circle's tail comes back near the cursor, and a
+    // radial fade lit it up there.
+    static func fade(_ along: Double) -> Double { pow(min(1,along/0.65),1.4) }
+    // The fade as half-resolution images under the stroke's masks (the masks keep the edges sharp), white for the ink
+    // and black for the edge. Each pixel keeps the most any piece within reach gives it: alpha only rises toward the
+    // head, so where the stroke crosses itself the newer pass shows, never the two added together. Pieces reach 4 points
+    // past the stroke, so wherever the mask shows, every pixel the image blends from is set. Rasterized here, not with
+    // Core Graphics: each piece touches a few dozen pixels, and stroking 150 wide lines took 0.5 ms a frame.
+    // Rows run top-down from the stroke's top-left, like the stroke itself.
+    static func field(_ points: [CGPoint], along: [Double], radii: [CGFloat], size: CGSize) -> (ink: CGImage, edge: CGImage)? {
+        let w = max(1,Int((size.width/2).rounded(.up))), h = max(1,Int((size.height/2).rounded(.up)))
+        guard points.count > 1, size.width > 0, size.height > 0 else { return nil }
+        var level = [UInt8](repeating:0,count:w*h)
+        for i in 0..<points.count-1 {
+            let ax = Double(points[i].x)/2, ay = Double(points[i].y)/2, dx = Double(points[i+1].x)/2-ax, dy = Double(points[i+1].y)/2-ay
+            let reach = (Double(max(radii[i],radii[i+1]))+4)/2, v = UInt8((255*fade((along[i]+along[i+1])/2)).rounded())
+            let length = max(dx*dx+dy*dy,1e-9)
+            let x0 = max(0,Int(min(ax,ax+dx)-reach)), x1 = min(w-1,Int(max(ax,ax+dx)+reach))
+            let y0 = max(0,Int(min(ay,ay+dy)-reach)), y1 = min(h-1,Int(max(ay,ay+dy)+reach))
+            guard v > 0, x0 <= x1, y0 <= y1 else { continue }
+            for y in y0...y1 {
+                for x in x0...x1 where level[y*w+x] < v {
+                    let px = Double(x)+0.5-ax, py = Double(y)+0.5-ay, t = min(1,max(0,(px*dx+py*dy)/length))
+                    if (px-t*dx)*(px-t*dx)+(py-t*dy)*(py-t*dy) <= reach*reach { level[y*w+x] = v }
+                }
+            }
+        }
+        func image(white: Bool) -> CGImage? {
+            var rgba = [UInt8](repeating:0,count:w*h*4)
+            for k in 0..<w*h where level[k] > 0 {
+                let v = level[k]; rgba[k*4+3] = v
+                if white { rgba[k*4] = v; rgba[k*4+1] = v; rgba[k*4+2] = v }   // premultiplied
+            }
+            guard let data = CGDataProvider(data:Data(rgba) as CFData) else { return nil }
+            return CGImage(width:w,height:h,bitsPerComponent:8,bitsPerPixel:32,bytesPerRow:w*4,space:CGColorSpaceCreateDeviceRGB(),
+                           bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.premultipliedLast.rawValue),provider:data,decode:nil,
+                           shouldInterpolate:true,intent:.defaultIntent)
+        }
+        guard let ink = image(white:true), let edge = image(white:false) else { return nil }
+        return (ink,edge)
+    }
+    // Spends points where the stroke turns, not at even spacing: an even resample cut a quick corner into two chords.
+    // Each point costs its distance over length/budget plus its turn over turning/budget, so a stroke never has
+    // more than 2*budget+2 points however long or curly it is.
+    static func simplify(_ points: [CGPoint], budget: Double) -> [CGPoint] {
+        guard points.count > 2 else { return points }
+        func turn(_ i: Int) -> Double {
+            let a = points[i-1], b = points[i], c = points[i+1]
+            guard hypot(b.x-a.x,b.y-a.y) > 1e-6, hypot(c.x-b.x,c.y-b.y) > 1e-6 else { return 0 }
+            return abs(remainder(Double(atan2(c.y-b.y,c.x-b.x)-atan2(b.y-a.y,b.x-a.x)),2 * Double.pi))
+        }
+        let turns = [0]+(1..<points.count-1).map(turn)+[0]
+        let length = zip(points,points.dropFirst()).reduce(0.0) { $0+hypot($1.1.x-$1.0.x,$1.1.y-$1.0.y) }
+        let gap = max(2,length/budget), step = max(0.05,turns.reduce(0,+)/budget)
+        var out = [points[0]], cost = 0.0
+        for i in 1..<points.count-1 {
+            cost += hypot(points[i].x-points[i-1].x,points[i].y-points[i-1].y)/gap+turns[i]/step
+            if cost >= 1 { out.append(points[i]); cost = 0 }
+        }
+        return out+[points.last!]
     }
     // Plip gesture.smooth: a centered 50 ms moving average, with a running sum.
     static func smooth(_ samples: [[Double]]) -> [CGPoint] {
@@ -2956,16 +3095,42 @@ final class TalkPen: NSView {
         }
         return out
     }
+    // The trail's smoothing: Plip's centred 50 ms average, with two fixes for the notch it left at the head.
+    // Its window narrows to nothing at the newest sample: a full one lags the cursor by about 12 ms there, and pinning
+    // the head across that gap drew a hook. And it is applied twice as 2a-b ("twicing"): an average pulls a curve
+    // inward (1.2 px on a quick circle), so the narrowed head stood outside the rest of the stroke. Twicing cancels
+    // that pull and still removes jitter.
+    static func smoothToHead(_ samples: [[Double]]) -> [CGPoint] {
+        func average(_ s: [[Double]]) -> [[Double]] {
+            guard let end = s.last?[0] else { return [] }
+            var lo = 0
+            return s.indices.map { i in
+                let t = s[i][0], h = min(0.025,end-t)
+                while s[lo][0] < t-h { lo += 1 }
+                var x = 0.0, y = 0.0, n = 0.0, j = lo
+                while j < s.count && s[j][0] <= t+h { x += s[j][1]; y += s[j][2]; n += 1; j += 1 }
+                return [t,x/n,y/n]
+            }
+        }
+        let a = average(samples), b = average(a)
+        return zip(a,b).map { CGPoint(x:2*$0[1]-$1[1],y:2*$0[2]-$1[2]) }
+    }
     func makeLayers() {
         wantsLayer = true
         let scale = window?.backingScaleFactor ?? 2
+        guard ink.superlayer == nil else { return }   // draw() calls this every frame: only the first call builds
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        guard ink.superlayer == nil else { return }
+        // The held ring sits under the live trail: a new stroke crossing it draws on top. White on a soft dark edge,
+        // like the trail, a little narrower than the trail's head: settled, not live.
+        for (ring, color, alpha, width) in [(ringEdge, NSColor.black, contrast ? 0.6 : 0.3, 4+2*(contrast ? 1.25 : 0.9)), (ringInk, .white, 0.95, 4)] {
+            ring.contentsScale = scale; ring.fillColor = nil; ring.strokeColor = color.withAlphaComponent(alpha).cgColor
+            ring.lineWidth = width; ring.lineJoin = .round; ring.opacity = 0
+            layer!.addSublayer(ring)
+        }
         // Opaque masks with the alpha on the fill: where the stroke crosses itself it never darkens or doubles.
-        for (fill, shape, color, alpha) in [(edgeFill, edge, NSColor.black, contrast ? 0.6 : 0.3), (inkFill, ink, .white, 0.95)] {
+        for (fill, shape, alpha) in [(edgeFill, edge, contrast ? 0.6 : 0.3), (inkFill, ink, 0.95)] {
             shape.contentsScale = scale; shape.fillColor = NSColor.black.cgColor; shape.strokeColor = nil; shape.fillRule = .nonZero
-            fill.type = .radial; fill.contentsScale = scale; fill.mask = shape; fill.opacity = Float(alpha)
-            fill.colors = [color.cgColor,color.cgColor,color.withAlphaComponent(0.1).cgColor]; fill.locations = [0,0.35,1]
+            fill.mask = shape; fill.opacity = Float(alpha); fill.contentsGravity = .resize; fill.magnificationFilter = .linear
             layer!.addSublayer(fill)
         }
         func disc(_ color: NSColor, _ alpha: Double, _ radius: Double) -> CAGradientLayer {
@@ -2985,18 +3150,19 @@ final class TalkPen: NSView {
         ripple.contentsScale = scale; ripple.opacity = 0; layer!.addSublayer(ripple)
     }
     // The stroke in global top-left points, built once per tick and shared by every display's panel.
-    struct Stroke { var box: CGRect, ink: CGPath, edge: CGPath, center: CGPoint, end: CGPoint }
+    struct Stroke { var box: CGRect, ink: CGPath, edge: CGPath, inkFade: CGImage?, edgeFade: CGImage? }
     static var contrast = false   // read once per press: the setting is a system lookup, too slow for every frame
-    static func stroke(_ samples: [[Double]], _ now: Double) -> Stroke? {
+    // `after`: nothing from before it (a loop that snapped into the ring is the ring now, not trail).
+    static func stroke(_ samples: [[Double]], _ now: Double, after: Double = 0) -> Stroke? {
         guard let last = samples.last, let first = samples.first else { return nil }
         let moving = samples.last(where: { hypot($0[1]-last[1],$0[2]-last[2]) > 3 })?[0] ?? first[0]
         let settled = min(1,max(0,(now-moving-0.08)/Motion.slow)), tail = 0.9*(1-settled*settled*(3-2*settled))
         guard tail > 0 else { return nil }
         // 25 ms of context before the cut keeps the average honest at the tail; the cut itself is interpolated,
         // so the tail slides back continuously instead of dropping a whole sample each frame.
-        let cut = now-tail, from = samples.lastIndex { $0[0] < cut-0.03 } ?? 0
+        let cut = max(now-tail,after), from = samples.lastIndex { $0[0] < cut-0.03 } ?? 0
         let recent = Array(samples[from...])
-        let smoothed = Self.smooth(recent)
+        let smoothed = Self.smoothToHead(recent)
         var points: [CGPoint] = []
         for i in recent.indices where recent[i][0] >= cut {
             if points.isEmpty, i > 0 {
@@ -3005,23 +3171,22 @@ final class TalkPen: NSView {
             }
             points.append(smoothed[i])
         }
-        points.append(CGPoint(x:last[1],y:last[2]))  // Plip: pin the head to the cursor, never the lagging average.
+        if points.last != CGPoint(x:last[1],y:last[2]) { points.append(CGPoint(x:last[1],y:last[2])) }
         points = Self.curve(points)
         let length = zip(points,points.dropFirst()).reduce(0.0) { $0+hypot($1.1.x-$1.0.x,$1.1.y-$1.0.y) }
-        points = Self.resample(points,step:max(2,length/120))
+        points = Self.simplify(points,budget:96)
         guard points.count > 1, length >= 6 else { return nil }
-        // The fill covers only the stroke's bounds, centred on the cursor and reaching the far end of the tail.
+        // The fill covers only the stroke's bounds, with room for the edge and the fade's 4-point reach.
         let grow: CGFloat = contrast ? 1.25 : 0.9
-        let xs = points.map(\.x), ys = points.map(\.y), head = points.last!
-        let box = CGRect(x:xs.min()!,y:ys.min()!,width:xs.max()!-xs.min()!,height:ys.max()!-ys.min()!).insetBy(dx:-6,dy:-6)
-        let reach = points.map { hypot($0.x-head.x,$0.y-head.y) }.max()!+4
+        let xs = points.map(\.x), ys = points.map(\.y)
+        let box = CGRect(x:xs.min()!,y:ys.min()!,width:xs.max()!-xs.min()!,height:ys.max()!-ys.min()!).insetBy(dx:-8,dy:-8)
         let local = points.map { CGPoint(x:$0.x-box.minX,y:$0.y-box.minY) }
-        let center = CGPoint(x:(head.x-box.minX)/box.width,y:(head.y-box.minY)/box.height)
+        let (along, radii) = Self.taper(local,head:3,grow:grow), fades = Self.field(local,along:along,radii:radii,size:box.size)
         return Stroke(box:box,ink:Self.ribbon(local,head:3,grow:0),edge:Self.ribbon(local,head:3,grow:grow),
-                      center:center,end:CGPoint(x:center.x+reach/box.width,y:center.y+reach/box.height))
+                      inkFade:fades?.ink,edgeFade:fades?.edge)
     }
-    func render(_ now: Double) { draw(now,stroke:Self.stroke(samples,now)) }
-    func draw(_ now: Double, stroke: Stroke?) {
+    func render(_ now: Double) { draw(now,stroke:Self.stroke(samples,now,after:trailFrom),snap:snap) }
+    func draw(_ now: Double, stroke: Stroke?, snap: Snap? = nil) {
         guard let w = window, let last = samples.last, let first = samples.first else { return }
         CATransaction.begin(); CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
@@ -3029,11 +3194,12 @@ final class TalkPen: NSView {
         let top = NSScreen.screens.first?.frame.maxY ?? 0
         let origin = CGPoint(x:w.frame.minX,y:top-w.frame.maxY)
         if let stroke, stroke.box.intersects(CGRect(origin:origin,size:w.frame.size)) {
-            for fill in [inkFill,edgeFill] {
-                fill.frame = stroke.box.offsetBy(dx:-origin.x,dy:-origin.y); fill.startPoint = stroke.center; fill.endPoint = stroke.end
+            for (fill, fade) in [(inkFill, stroke.inkFade), (edgeFill, stroke.edgeFade)] {
+                fill.frame = stroke.box.offsetBy(dx:-origin.x,dy:-origin.y); fill.contents = fade
             }
             ink.path = stroke.ink; edge.path = stroke.edge
         } else if ink.path != nil { ink.path = nil; edge.path = nil }   // another display's stroke: nothing to send this frame
+        if let snap, snap.id != shownSnap { show(snap,origin:origin) }
         let still = samples.filter { now-$0[0] <= 0.35 }
         let resting = now-first[0] > 0.35 && hypot(last[1]-first[1],last[2]-first[2]) > 40 &&
             still.count > 2 && still.allSatisfy { hypot($0[1]-last[1],$0[2]-last[2]) <= 18 }
@@ -3059,6 +3225,20 @@ final class TalkPen: NSView {
                 ring.duration = Motion.slow*2; ring.timingFunction = Motion.ease
                 ripple.add(ring,forKey:"ripple")
             }
+        }
+    }
+    // The loop as drawn eases into its ellipse (Motion.slow, Motion.ease) and stays. Reduce Motion: the ellipse fades in.
+    func show(_ snap: Snap, origin: CGPoint) {
+        shownSnap = snap.id
+        var shift = CGAffineTransform(translationX:-origin.x,y:-origin.y)
+        guard let from = snap.from.copy(using:&shift), let to = snap.to.copy(using:&shift) else { return }
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        for ring in [ringEdge, ringInk] {
+            let fade = CABasicAnimation(keyPath:"opacity"); fade.fromValue = still ? 0 : 0.6; fade.toValue = 1
+            let morph = CABasicAnimation(keyPath:"path"); morph.fromValue = still ? to : from; morph.toValue = to
+            let group = CAAnimationGroup(); group.animations = [morph,fade]
+            group.duration = still ? Motion.base : Motion.slow; group.timingFunction = Motion.ease
+            ring.path = to; ring.opacity = 1; ring.add(group,forKey:"snap")
         }
     }
 }

@@ -84,11 +84,30 @@ class OnboardingMatchesAppTests(unittest.TestCase):
         self.assertIn('NSColor(calibratedRed:18/255,green:18/255,blue:20/255,alpha:0.85)', swift); self.assertIn('background: rgba(var(--gray-7-rgb),.85)', self.page)
         self.assertIn('--gray-7-rgb: 18,18,20;', (ROOT / 'ui/tokens.css').read_text())
         self.assertIn('cornerRadius = 18', swift); self.assertIn('width: 340px; border-radius: 18px', self.page)
-        self.assertIn('(edgeFill, edge, NSColor.black, contrast ? 0.6 : 0.3), (inkFill, ink, .white, 0.95)', swift)
+        self.assertIn('(edgeFill, edge, contrast ? 0.6 : 0.3), (inkFill, ink, 0.95)', swift)
         self.assertIn('let grow: CGFloat = contrast ? 1.25 : 0.9', swift)
-        self.assertIn("[['0,0,0', .3, .9], ['255,255,255', .95, 0]]", self.page)   # TalkPen's edge and ink: alpha and edge growth
-        self.assertIn('head*CGFloat(0.25+0.75*pow($0/total,0.7))+grow', swift); self.assertIn('head * (.25 + .75 * (d / total) ** .7) + grow', self.page)
-        self.assertIn('fill.locations = [0,0.35,1]', swift); self.assertIn('g.addColorStop(.35', self.page)
+        self.assertIn("[[layers[0], '0,0,0', .3, .9], [layers[1], '255,255,255', .95, 0]]", self.page)   # TalkPen's edge and ink: alpha and edge growth
+        self.assertIn('inkFade:fades?.ink,edgeFade:fades?.edge', swift)   # white under the ink, black under the edge
+        self.assertIn('(head+grow)*CGFloat(pow($0/total,0.6))', swift); self.assertIn('(head + grow) * (d / total) ** .6', self.page)   # thins to nothing
+        self.assertIn('points = Self.simplify(points,budget:96)', swift); self.assertIn('pts = simplify(pts, 96)', self.page)
+        self.assertIn('let gap = max(2,length/budget), step = max(0.05,turns.reduce(0,+)/budget)', swift)
+        self.assertIn('gap = Math.max(2, length / budget), step = Math.max(.05, turns.reduce((a, b) => a + b, 0) / budget)', self.page)
+        self.assertIn('let t = s[i][0], h = min(0.025,end-t)', swift); self.assertIn('h = Math.min(.025, s.at(-1)[0] - t)', self.page)
+        self.assertIn('CGPoint(x:2*$0[1]-$1[1],y:2*$0[2]-$1[2])', swift); self.assertIn('[2 * p[1] - b[i][1], 2 * p[2] - b[i][2]]', self.page)
+        self.assertIn('pow(min(1,along/0.65),1.4)', swift); self.assertIn('Math.min(1, along / .65) ** 1.4', self.page)   # the fade, along the stroke
+        self.assertIn('let reach = (Double(max(radii[i],radii[i+1]))+4)/2', swift); self.assertIn('c.lineWidth = 2 * (Math.max(r[i], r[i + 1]) + 4)', self.page)   # 4 points past the stroke
+        self.assertIn('(size.width/2).rounded(.up)', swift); self.assertIn('f.width = 320; f.height = 150', self.page)   # half resolution
+        # the snap: the gesture reader's circle, the ring's look, the margin to replace it and its morph
+        reader = (ROOT / 'atticus.py').read_text()
+        for constant in ('CLOSE = 36.0', 'MIN_LOOP_AREA = 1600.0', 'ROUND = 0.55', 'SMOOTH = 0.1'): self.assertIn(constant, reader)
+        self.assertIn('static let close = 36.0, minLoopArea = 1600.0, roundness = 0.55, gestureSmooth = 0.1', swift)
+        self.assertIn('const CLOSE = 36, MIN_LOOP_AREA = 1600, ROUND = .55, SMOOTH = .1', self.page)
+        self.assertIn('(ringEdge, NSColor.black, contrast ? 0.6 : 0.3, 4+2*(contrast ? 1.25 : 0.9)), (ringInk, .white, 0.95, 4)', swift)
+        self.assertIn("[['rgba(0,0,0,.3)', 4 + 2 * .9], ['rgba(255,255,255,.95)', 4]]", self.page)
+        self.assertIn('(snap?.area ?? 0)*1.15', swift); self.assertIn('(held?.area ?? 0) * 1.15', self.page)
+        self.assertIn('fade.fromValue = still ? 0 : 0.6', swift); self.assertIn('.6 + .4 * p', self.page)
+        self.assertIn('group.duration = still ? Motion.base : Motion.slow', swift); self.assertIn('ease(span(since, 0, 280))', self.page)
+        self.assertIn('static func snapShapes(_ loop: [CGPoint], count n: Int = 72)', swift); self.assertIn('const snapShapes = (loop, n = 72)', self.page)
         self.assertIn('ribbon(local,head:3,grow:0)', swift); self.assertIn('ribbon(c, pts, 3, grow)', self.page)
         self.assertIn('tail = 0.9*(1-settled*settled*(3-2*settled))', swift); self.assertIn('tail = .9 * (1 - settled * settled * (3 - 2 * settled))', self.page)
         self.assertIn('if let arrow = arrowCursorScript() { cfg.userContentController.addUserScript(arrow) }', swift)   # the system arrow, not a drawing of one
