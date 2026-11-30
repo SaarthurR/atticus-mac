@@ -59,7 +59,7 @@ final class SpokenSentence {   // made: every sentence made into sound; started:
     func finish() { isRunning = false; finished?() }
 }
 final class SpeechTrace { func mark(_ stage: String) {} }
-struct Guide { let guide: String; var sketch: [Double]? = nil }
+struct Guide { let guide: String }
 final class Drawing {
     var manual = false, waiting = false, index = 0   // ScreenDrawing: a step waiting for the user's click holds the next sentence
     var navigated: ((Bool) -> Void)?
@@ -67,7 +67,7 @@ final class Drawing {
     var speechEnabled: () -> Bool = { false }
     func stopVoice() { voice?.terminate(); voice = nil }
     func update(_ data: Data) -> Bool { let guide = String(decoding:data,as:UTF8.self); request = Guide(guide:guide); guides.append(guide); shown.append(0); return true }
-    func reveal(_ step: Int, guide: String? = nil) { if guide == nil || request?.guide == guide { shown.append(step) } }
+    func reveal(_ step: Int) { shown.append(step) }
 }
 final class Speaker {
     var cueEnds = Date.distantPast, speechTrace: SpeechTrace?
@@ -152,37 +152,30 @@ precondition(silent.drawing.guides == ["quiet","quiet"] && !silent.drawing.drive
              && SpokenSentence.started.isEmpty && !silent.drawing.speechEnabled(),"A silent guide waited on narration")
 Prefs.speak = true
 SpokenSentence.started.removeAll(); SpokenSentence.made.removeAll()
-let quick = Speaker()   // after a quiet spell the first sentence's start is said on its own; later commas stay whole
+let quick = Speaker()   // the first sentence is said whole: split at its comma, its two halves lost the sentence's tune
 quick.streamSpeech("Sure, I opened it for you. Then, three more words here.", final: true)
-SpokenSentence.started.last!.finish(); SpokenSentence.started.last!.finish(); SpokenSentence.started.last!.finish()
-precondition(SpokenSentence.started.map { $0.arguments.last! } == ["Sure,", "I opened it for you.", "Then, three more words here."], "\(SpokenSentence.started.map { $0.arguments.last! })")
-precondition(pickedFrom.last == "Sure, I opened it for you.", "the voice's language was guessed from the split-off start")
-precondition(splitFirst("Yes, done.") == ["Yes, done."] && splitFirst("1,000 people came in.") == ["1,000 people came in."])
-SpokenSentence.started.removeAll(); SpokenSentence.made.removeAll()
-let card = Speaker()   // a sketch card's step comes in after the sentence before it, even if the card came after the cue
-card.spokenSoFar = "A right triangle. "; card.streamSpeech(card.spokenSoFar)
-card.cueSketch("card", step: 1)
-precondition(card.drawing.shown.isEmpty && card.speechQueue == ["\u{1}card:1"], "a sketch step jumped ahead of its sentence")
-_ = card.drawing.update(Data("card".utf8))
-SpokenSentence.started.last!.finish(); precondition(card.drawing.shown == [0, 1], "the voice did not bring in the sketch's step")
-Prefs.speak = false
-let quietCard = Speaker(); _ = quietCard.drawing.update(Data("card".utf8)); quietCard.cueSketch("card", step: 2)
-precondition(quietCard.drawing.shown == [0, 2] && quietCard.speechQueue.isEmpty, "a silent sketch card waited on narration")
-Prefs.speak = true
-let stopped = Speaker()   // the voice stopped mid-answer: the card catches up to the step its words reached
-_ = stopped.drawing.update(Data("card".utf8)); stopped.drawing.request?.sketch = [0, 0, 600, 380]
-stopped.streamSpeech("A triangle. ")
-stopped.spokenSoFar = "A triangle. Squares. "; stopped.cueSketch("card", step: 1)
-stopped.spokenSoFar = "A triangle. Squares. Big square. "; stopped.cueSketch("card", step: 2)
-precondition(stopped.drawing.shown == [0] && stopped.shush() && stopped.drawing.shown == [0, 2], "a shushed sketch card stayed behind its words: \(stopped.drawing.shown)")
-let walked = Speaker()   // Back, Next or a click on a sketch card: the rest of its answer stays quiet, never skipping ahead
-_ = walked.drawing.update(Data("card".utf8)); walked.drawing.request?.sketch = [0, 0, 600, 380]
-walked.streamSpeech("One. Two. ")
-walked.drawing.manual = true; walked.drawing.navigated?(false)
-walked.streamSpeech("One. Two. Three. ", final: true)
-precondition(walked.speechMuted && walked.voice == nil && walked.speechQueue.isEmpty, "the voice skipped to a later sentence after a sketch card was navigated")
+SpokenSentence.started.last!.finish(); SpokenSentence.started.last!.finish()
+precondition(SpokenSentence.started.map { $0.arguments.last! } == ["Sure, I opened it for you.", "Then, three more words here."], "\(SpokenSentence.started.map { $0.arguments.last! })")
+precondition(pickedFrom.last == "Sure, I opened it for you." && Set(SpokenSentence.started.map { $0.arguments.dropLast() }).count == 1, "one voice, picked from the whole first sentence")
 print("shush and per-answer voice: OK")
 ''')
+
+    def test_sentence_is_made_at_48khz_without_playing(self):
+        source = (Path(__file__).resolve().parents[1] / 'Atticus.swift').read_text()
+        made = source[source.index('final class SpokenSentence'):source.index('// The talk shortcut')]
+        self.assertIn('"--data-format=LEI16@48000"', made)   # a named voice, made by say -o
+        run_swift(self, 'import Cocoa\nimport Carbon\nimport AVFoundation\nfunc telemetry(_ args: [String]) {}\n' + made + r'''
+let s = SpokenSentence(["-r", "176", "--", "Six sharp sounds, fast."])   // the system voice, made in this process
+func field<T>(_ name: String) -> T? { Mirror(reflecting: s).children.first { $0.label == name }?.value as? T }
+let until = Date().addingTimeInterval(8)
+while (field("made") as Bool?) == nil, Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+let file: URL = field("file")!
+precondition((field("made") as Bool?) == true, "the sentence was not made")
+let audio = try! AVAudioFile(forReading: file)
+precondition(audio.fileFormat.sampleRate == 48000 && audio.length > 48000 / 2, "made at \(audio.fileFormat.sampleRate) Hz, \(audio.length) frames")
+s.terminate(); precondition(!FileManager.default.fileExists(atPath: file.path))
+print("sentence made at 48 kHz: OK")
+''', timeout=20)
 
     def test_apple_release_schedules_200ms_tail(self):
         source = (Path(__file__).resolve().parents[1] / 'Atticus.swift').read_text()

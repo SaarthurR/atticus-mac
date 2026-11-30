@@ -4,6 +4,8 @@
 #   default  syntax + host-safe test modules the change touches (vs main + uncommitted) + budget/ratchet tests
 #   --all    every host-safe module    --vm  default + the full suite in the VM (run.sh)
 cd "$(git rev-parse --show-toplevel)" || exit 1
+# Run from a git hook (pre-push), GIT_DIR and friends point at this repo; tests that make scratch repos would commit here.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX
 mode=${1#--}; mode=${mode:-changed}
 # native/screen tests take over the screen: VM only. Same list as CI (.github/workflows/checks.yml).
 SAFE=$(ls tests/test_*.py | grep -vE 'native|test_dictation_cleanup_eval|screen_draw|miniscreen|routing_native')

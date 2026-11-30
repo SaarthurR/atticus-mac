@@ -54,16 +54,6 @@ class DoTagTests(unittest.TestCase):
         self.assertEqual(atticus.run.cmds, [shlex.join([atticus.ME, '--show', 'Safari']), shlex.join([atticus.ME, '--place', 'Safari', 'left', 'laptop'])])
         self.assertTrue(atticus.run.ok)
 
-    def test_sketch_and_do_tags_share_one_reply(self):
-        text = '[EXPLAIN:{"title":"A gear","draw":"One gear with eight teeth"}] Opening it. [do --show "Safari"] A gear turns. [done]'
-        with patch.object(atticus, 'SketchDrawing') as sketch:
-            reply, _, sent, out = self.run_turns((text, text))
-        self.assertEqual(self.calls, [('show', ('Safari', True))])
-        sketch.assert_called_once(); self.assertEqual(sketch.call_args[0][0], {'title': 'A gear', 'draw': 'One gear with eight teeth'})
-        self.assertEqual(len(sent), 1)
-        self.assertEqual(reply, 'Opening it. A gear turns.')
-        self.assertNotIn('[do', out); self.assertNotIn('EXPLAIN', out); self.assertNotIn('[done', out)
-
     def test_denied_tag_is_refused_and_the_rest_stop(self):
         text = '[do --hands label "Send"] [do --show Safari] Done. [done]'
         reply, _, sent, _ = self.run_turns((text, text), ('It was not allowed.', 'It was not allowed.'))

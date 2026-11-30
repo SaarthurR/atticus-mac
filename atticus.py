@@ -796,17 +796,16 @@ DRAW_TOOL = f"""
 UI where/how asks, even if known: point, not tell; draw/explain on screen: diagram the idea, not marks. After --look && --draw --help (one call), use --draw once on Request screen unless user names another.
 """   # Devin and Pi: Atticus reads their replies only at the end, so they keep the tool; so does Cheapest Haiku, whose quick asks stay this size
 
-# From Plip v0.12.1 buddy/prompt.py DRAWING and v0.13.1 EXPLAINING (MIT License, Copyright (c) 2026 Hussain): screen marks stream in the answer; a figure of the model's own is a plan tag that a separate drawing call sketches.
+# From Plip v0.12.1 buddy/prompt.py DRAWING (MIT License, Copyright (c) 2026 Hussain): the drawing is written in the answer, so it streams with it and costs no tool turns.
 DRAWING = f"""
-Drawing: draw in your answer like a teacher at a whiteboard, no tool, whenever they ask how to do or use something, what they're looking at, or to show, explain or teach (an app, where to click, a problem, a graph, a diagram). Err toward drawing; not for small talk or facts.
-An idea, object or process with nothing on screen to mark (a cell, a gear, a flowchart): start with one [EXPLAIN:{{"title":"A cell","draw":"Cutaway animal cell: membrane, nucleus inside, mitochondria around it; label the three"}}] (draw under 600 chars, no coordinates, flat, no 3D), then explain in plain sentences with no DRAW tags, starting with the thing itself, never "let me draw that". A separate call sketches it on a card while you talk. A process or proof with real steps (the Pythagorean theorem, a gear train passing motion, mitosis) adds "steps":["2-6 captions under 8 words, in the order you say them"] and puts [EXPLAIN:{{"step":2}}] at the start of the sentence where you reach the second, and so on; one picture (a cell) has no steps.
-On screen, each tag starts the sentence it shows:
-[DRAW:shape points style:label] e.g. [DRAW:circle 420,180 40 yellow:Sun], [DRAW:circle 140,30 20 yellow click:Insert] Click Insert.
+Drawing: draw in your answer like a teacher at a whiteboard, no tool, whenever they ask how to do or use something, what they're looking at, or to show, explain or teach (an app, where to click, a problem, a graph, a diagram). Err toward drawing; not for small talk or facts. Each tag starts the sentence it shows:
+[DRAW:shape points style:label] e.g. [DRAW:circle 420,180 40 yellow:Sun], [DRAW:circle 140,30 20 yellow click:Insert] Click Insert., [DRAW:circle 300,190 90 blue fill:Gear:card] (your own figure).
 - points: x,y picture pixels; add :screenN unless on Request screen. No picture yet: --look first.
 - arrow x1,y1 x2,y2 (a middle point bends it) · line x1,y1 x2,y2 ... · curve x1,y1 x2,y2 ... (graphs) · circle x,y r or x1,y1 x2,y2 · box x1,y1 x2,y2 · highlight x1,y1 x2,y2 (a whole term) · dot x,y · angle vx,vy ax,ay bx,by.
 - text x,y:words: one line of working (<45 chars; $TeX$ ok). Lines stack below the first, one step each (a synthetic division row, the next equation), signs kept.
 - style: green right, red mistake, yellow look here, white axes, else blue. label: 1-4 words not printed there.
-Check every number first. Mark exactly what each sentence names: rings hug, arrows stop short, nothing crosses text they need. Explaining: what it is in a sentence, then each part in order, a tag starting almost every sentence; one idea per plain sentence, no lists or headings, past the 3-sentence limit if needed; end with a short question that has them use it. Work a problem to the end on the board. At most 12 tagged sentences; [DRAW:clear] starts over.
+- Nothing on screen to mark (an object, a cell, a gear, a process, a proof), screen picture or not, follow-up or not: end every tag with :card after its label, points on a blank 600x380 card (x 30-570, y 30-350), no --look. Draw it like a flat textbook figure: real silhouette and proportions, back to front (body, insides, arrows), parts touch where they join, 8-25 marks; several tags before one sentence build its part. fill = solid part; around N x,y copies a mark round a centre (teeth, spokes); repeat N dx,dy copies it in a row.
+Check every number first. Mark exactly what each sentence names: rings hug, arrows stop short, nothing crosses text they need; your own figure goes in empty space. Explaining: what it is in a sentence, then each part in order, a tag starting almost every sentence; one idea per plain sentence, no lists or headings, past the 3-sentence limit if needed; end with a short question that has them use it. Work a problem to the end on the board. At most 12 tagged sentences; [DRAW:clear] starts over.
 """
 
 # Plip buddy/prompt.py guided walkthroughs and GUIDE_FOLLOWUP (MIT), fitted to our box and DRAW tags.
@@ -5062,8 +5061,9 @@ def ask_done(row, *, final=False):
                          'steps': len(steps) if isinstance(steps, (list, tuple)) else max(0, int(steps or 0)),
                          'tools': tool_kinds(row.get('ran', [])), 'status': status,
                          'escalated': bool(row.get('escalated')), 'outcome': turn_outcome(row),
-                         **{k: row[k] for k in ('first_answer_secs', 'done_secs', 'handoff_secs')
-                            if type(row.get(k)) in (int, float) and 0 <= row[k] < float('inf')}})
+                         **{k: row[k] for k in ('first_answer_secs', 'done_secs', 'handoff_secs', 'first_token_secs', 'first_voice_secs')
+                            if type(row.get(k)) in (int, float) and 0 <= row[k] < float('inf')},
+                         **({'draw_steps': len(row['draw_step_secs']), 'first_draw_secs': row['draw_step_secs'][0]} if row.get('draw_step_secs') else {})})
     row['_telemetry_sent'] = True
 
 
@@ -5080,6 +5080,7 @@ def say(tag, text):   # one line per message; an answer's own line breaks (lists
         if speech_boundary: text += ' '
     try:
         print(f'{tag} {text}', flush=True)
+        if TURN and tag == '♬' and text.strip() and '_monotonic' in TURN: TURN.setdefault('first_voice_secs', round(time.monotonic() - TURN['_monotonic'], 3))
         # This timestamps answer emission; the native renderer sends no paint receipt.
         if TURN and text and (tag in ('✓', '…') or tag == '!' and text != 'setup' and TURN.get('status') in ('failed', 'cancelled', 'crashed')):
             if 'first_answer_secs' not in TURN and '_monotonic' in TURN:
@@ -5106,9 +5107,9 @@ def checkpoint(**values):
     if not TURN: return
     TURN.update(values)
     keys = ['id', 'pid', 'status', 'step_times', 'confirmed', 'model', 'escalated', 'escalate_why', 'attempt_usd', 'attempt_usage',
-            'first_answer_secs', 'done_secs', 'handoff_secs', 'handoff_ids', 'outcome']
+            'first_answer_secs', 'done_secs', 'handoff_secs', 'handoff_ids', 'outcome', 'first_token_secs', 'first_voice_secs', 'draw_step_secs']
     if not TURN.get('_checkpointed'):
-        keys += ['at', 'task', 'live', 'cursor']
+        keys += ['at', 'task', 'live', 'cursor', 'started']
         TURN['_checkpointed'] = True
     row = {k: TURN[k] for k in keys if k in TURN}
     row['secs'] = round(time.monotonic() - TURN['_monotonic'], 3) if '_monotonic' in TURN else round(time.time() - TURN['_started'], 3)
@@ -5120,7 +5121,7 @@ def begin_turn(task):
     STOPPING = False
     TURN.clear()
     started = time.time()
-    TURN.update(id=f'{os.getpid()}-{time.time_ns()}', pid=os.getpid(), _started=started, _monotonic=time.monotonic(),
+    TURN.update(id=f'{os.getpid()}-{time.time_ns()}', pid=os.getpid(), _started=started, _monotonic=time.monotonic(), started=round(started, 3),
                 at=time.strftime('%Y-%m-%d %H:%M:%S'), task=task, reply='', usd=0,
                 steps=[], step_times=[], ran=[], status='running', live=os.environ.get('ATTICUS_LIVE') == '1',
                 confirmed=not bool(os.environ.get('ATTICUS_COMMIT')), pics=0, cursor=os.environ.get('ATTICUS_CARET') == '1',
@@ -6810,13 +6811,13 @@ def start_ai(model=None, *, walkthrough=False):
     return start_claude(model or ask_model(), walkthrough=walkthrough)
 
 
-def start_claude(model=None, agent=None, *, walkthrough=False, sketch=False):
+def start_claude(model=None, agent=None, *, walkthrough=False):
     """`claude -p` started ahead, waiting for the request on stdin: its ~1 s startup happens while the user is still talking."""
     claude = os.environ.get('ATTICUS_CLAUDE') or shutil.which('claude')
     if not claude:
         return None
-    system = SKETCH_GUIDE if sketch else system_prompt(ASK_FIRST if pref('safe', True) else NEVER, None if agent else model or main_model())
-    if not agent and not walkthrough and not sketch: system = do_prompt(system)
+    system = system_prompt(ASK_FIRST if pref('safe', True) else NEVER, None if agent else model or main_model())
+    if not agent and not walkthrough: system = do_prompt(system)
     if agent:
         for main_only in (AGENT_HANDOFF, DRAWING, DRAW_TOOL, POINTER, TEACH, READ_ALOUD): system = system.replace(main_only, '')
         system += AGENT_SYSTEM + ('\nPersonal tools are enabled.' if pref('agentUserTools', True) else '\nPersonal tools are disabled; do not request them.')
@@ -6853,7 +6854,7 @@ def start_claude(model=None, agent=None, *, walkthrough=False, sketch=False):
         env.update(ATTICUS_AGENT=agent['id'], ATTICUS_HANDS_STATE=os.path.join(ask, 'hands.json'), ATTICUS_FRONT=agent.get('app', ''), ATTICUS_UI='1',
                    ATTICUS_AGENT_PREP='1' if agent.get('destination') == 'meeting' else '0', CLAUDE_CODE_DISABLE_CLAUDE_MDS='1')
     env.update(server(agent_model() if agent else None))
-    tools = '' if walkthrough or sketch else 'Bash,Read,WebSearch,WebFetch'   # check-ins already have their one fresh look
+    tools = '' if walkthrough else 'Bash,Read,WebSearch,WebFetch'   # check-ins already have their one fresh look
     if agent:
         tools = 'Read,WebSearch,WebFetch,ToolSearch' if agent.get('destination') == 'meeting' else 'Bash,Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,Skill,ToolSearch'
         if agent.get('connectors'): tools += ',' + ','.join(agent['connectors'])
@@ -6869,7 +6870,7 @@ def start_claude(model=None, agent=None, *, walkthrough=False, sketch=False):
     p.ask, p.errors, p.atticus_model = ask, errors, model or main_model()
     if not agent:
         atexit.register(errors.close); atexit.register(stop_claude, p)
-    if not agent and not sketch: signal.signal(signal.SIGTERM, lambda *_: (stop_claude(p), stop_workers()))
+    if not agent: signal.signal(signal.SIGTERM, lambda *_: (stop_claude(p), stop_workers()))
     return p
 
 
@@ -7217,16 +7218,10 @@ def run(task, p=None, shots=(), *, request=None, main_only=False, routing_retry=
         try: p.stdin.close()
         except (OSError, ValueError, AttributeError): pass
     inline = InlineDrawing() if pref('draw', True) else None   # its [DRAW:…] tags
-    sketch = None
     spoken_shown = ''
     streams = os.environ.get('ATTICUS_UI') == '1' and pref('showAnswers', 'stream') != 'once'   # Settings › Show answers: All at once
     speaks = os.environ.get('ATTICUS_UI') == '1' and pref('speak', True)
     guide_started = False
-    def sketch_if_ready():
-        nonlocal sketch
-        if inline and inline.sketch_plan and sketch is None and os.environ.get('ATTICUS_UI') == '1':
-            sketch = SketchDrawing(inline.sketch_plan, inline.sketch_guide)
-            sketch.start()
     def announce_guide():
         nonlocal guide_started
         if os.environ.get('ATTICUS_UI') != '1': return
@@ -7250,8 +7245,8 @@ def run(task, p=None, shots=(), *, request=None, main_only=False, routing_retry=
                 event = j.get('event') if isinstance(j.get('event'), dict) else {}
                 block, delta = (event.get(k) if isinstance(event.get(k), dict) else {} for k in ('content_block', 'delta'))
                 if event.get('type') == 'message_start': written, ran_to = '', 0
+                if TURN and '_monotonic' in TURN and delta: TURN.setdefault('first_token_secs', round(time.monotonic() - TURN['_monotonic'], 3))
                 if event.get('type') == 'message_start' or block.get('type') == 'tool_use':   # a tool call: the text before it was a note
-                    if sketch: sketch.cancel(); sketch = None
                     live = None if block.get('type') == 'tool_use' else ''
                     inline = InlineDrawing() if pref('draw', True) else None
                     if shown: say('…', ''); shown = ''
@@ -7266,8 +7261,9 @@ def run(task, p=None, shots=(), *, request=None, main_only=False, routing_retry=
                     commit = os.environ.get('ATTICUS_COMMIT')
                     ok = not drew and (not commit or os.path.exists(commit))
                     answer, drawn = inline.feed(SPENT.sub('', live)) if inline and ok else (SPENT.sub('', live), [])
-                    if ok: announce_guide(); sketch_if_ready()
+                    if ok: announce_guide()
                     for before, payload in drawn:   # its sentence is spoken (or shown) as its marks appear
+                        if TURN and before is not None: TURN.setdefault('draw_step_secs', []).append(round(time.monotonic() - TURN['_monotonic'], 3))
                         audible = streamed_answer(before, minimum=0) if speaks and before is not None else ''
                         if audible and audible != spoken_shown: say('♬', audible); spoken_shown = audible
                         say('✎', json.dumps(payload, ensure_ascii=False))
@@ -7366,7 +7362,6 @@ def run(task, p=None, shots=(), *, request=None, main_only=False, routing_retry=
                 if inline and not managed_reply:
                     answer, drawn = inline.feed(result, final=True)
                     if inline.walkthrough and not result_error and wait_commit(): announce_guide()
-                    if not result_error and wait_commit(): sketch_if_ready()
                     reply = without_handoff_line(answer)
                     run.guide = inline.walkthrough
                     if run.guide: run.guide['target'] = inline.target or (inline.snapshot or {}).get('target')
@@ -7384,7 +7379,6 @@ def run(task, p=None, shots=(), *, request=None, main_only=False, routing_retry=
         close_input()
         if move: move.close()
         cancel_deadline()
-        if sketch and (sys.exc_info()[0] is not None or result_error or not completed or run.handoff): sketch.cancel()
         if sys.exc_info()[0] is not None: stop_claude(p)
     if getattr(p, 'relay_thread', None): p.relay_thread.join(.3)   # drain target/point events before the final answer
     if guide_started and (run.handoff or not run.guide or not run.guide.get('total') or len(run.guide.get('plan', [])) != run.guide['total']):
@@ -8181,13 +8175,16 @@ _DRAW_ALIASES = {'underline': 'line', 'ring': 'circle', 'oval': 'circle', 'ellip
 _DRAW_TONES = {'blue': 'blue', 'green': 'green', 'good': 'green', 'red': 'red', 'bad': 'red', 'threat': 'red', 'white': 'white', 'yellow': 'yellow',
                'purple': 'yellow', 'violet': 'yellow', 'amber': 'yellow', 'orange': 'yellow', 'warn': 'yellow'}   # Atticus's own five colors
 _DRAW_NEEDS = {'arrow': 2, 'line': 2, 'curve': 2, 'box': 2, 'highlight': 2, 'dot': 1, 'angle': 3, 'text': 1, 'circle': 1}
-_GUIDE_START = re.compile(r'\[\s*(?:(?:DRAW|EXPLAIN|STEPS?|PLAN)\s*(?::|$)|DONE\s*(?:\]|$))', re.I)
-_DRAW_PARTIAL = re.compile(r'\[\s*(?:E(?:X(?:P(?:L(?:A(?:I(?:N)?)?)?)?)?)?|D(?:R(?:A(?:W)?)?|O(?:N(?:E)?)?)?|S(?:T(?:E(?:P(?:S)?)?)?)?|P(?:L(?:A(?:N)?)?)?)?\s*$', re.I)   # a tag's first characters, still arriving
+_GUIDE_START = re.compile(r'\[\s*(?:(?:DRAW|STEPS?|PLAN)\s*(?::|$)|DONE\s*(?:\]|$))', re.I)
+_DRAW_PARTIAL = re.compile(r'\[\s*(?:D(?:R(?:A(?:W)?)?|O(?:N(?:E)?)?)?|S(?:T(?:E(?:P(?:S)?)?)?)?|P(?:L(?:A(?:N)?)?)?)?\s*$', re.I)   # a tag's first characters, still arriving
 _DRAW_WHOLE = re.compile(r'\[\s*DRAW\s*:(.*)\]', re.I | re.S)
 _DRAW_PAIR = re.compile(r'(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)')
 _DRAW_RADIUS = re.compile(r'(?:\br\s*=?\s*)?(?<![\d.,-])(\d+(?:\.\d+)?)(?![\d.]*\s*,)')
-_DRAW_SCREEN = re.compile(r'\s*:\s*screen\s*(\d+)\s*$', re.I)
-_DRAW_SCREEN_EARLY = re.compile(r'([^:]*?)\s*:\s*screen\s*(\d+)(?=[\s:]|$)', re.I)   # "circle 315,480:screen2 16 red:label"
+_DRAW_SCREEN = re.compile(r'\s*:\s*(?:screen\s*(\d+)|card)\s*$', re.I)
+_DRAW_SCREEN_EARLY = re.compile(r'([^:]*?)\s*:\s*(?:screen\s*(\d+)(?=[\s:]|$)|card(?=\s*(?:-?\d|:|$)))', re.I)   # "circle 315,480:screen2 16 red:label"
+_DRAW_CARD_MID = re.compile(r'\s*:\s*card\s*(?=:|$|(?:around|repeat)\b)', re.I)
+_DRAW_COPIES = re.compile(r'\b(around|repeat)\s*(\d+)\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)', re.I)   # Plip sketch copies: gear teeth, spokes, a row
+CARD = (600, 380)   # a [DRAW:…:card] tag's points: a solid card on the Request screen, for an idea with nothing on screen to mark
 _DRAW_CLOSE = re.compile(r'\](?=\s)')
 _SENTENCE_END = re.compile(r'[.!?…]+["\'”’)\]]*\s|\n')
 
@@ -8235,13 +8232,18 @@ def parse_draw(raw):
     whole = _DRAW_WHOLE.fullmatch(raw.strip())
     if not whole: return None
     body, screen = whole[1], None
-    if found := _DRAW_SCREEN.search(body): screen, body = int(found[1]), body[:found.start()]
-    elif early := _DRAW_SCREEN_EARLY.match(body): screen, body = int(early[2]), early[1] + ' ' + body[early.end():]
+    if found := _DRAW_SCREEN.search(body): screen, body = int(found[1]) if found[1] else 'card', body[:found.start()]
+    elif early := _DRAW_SCREEN_EARLY.match(body): screen, body = int(early[2]) if early[2] else 'card', early[1] + ' ' + body[early.end():]
+    body, mid = _DRAW_CARD_MID.subn(' ', body)   # "fill:tooth:card around 12 200,190"
+    screen = screen or ('card' if mid else None)
     head = re.match(r'\s*([a-z]+)\b', body, re.I)
     shape = _DRAW_ALIASES.get(head[1].lower(), head[1].lower()) if head else ''
     if shape == 'clear': return 'clear'
     if shape not in _DRAW_NEEDS: return None
     args, _, label = body[head.end():].partition(':')
+    copies = _DRAW_COPIES.search(args)
+    if copies: args = args[:copies.start()] + ' ' + args[copies.end():]
+    elif copies := _DRAW_COPIES.search(label): label = label[:copies.start()] + ' ' + label[copies.end():]   # written after the label
     label = ' '.join(label.split()).strip(' "\'')
     points = [[float(x), float(y)] for x, y in _DRAW_PAIR.findall(args)][:24]
     words = {w.lower() for w in re.findall(r'[a-z]+', _DRAW_PAIR.sub(' ', args), re.I)}
@@ -8255,6 +8257,7 @@ def parse_draw(raw):
         tone = tone or _DRAW_TONES.get(tail, '')   # style written after the label is still style
         dashed = dashed or tail == 'dashed'
         label = label[:-len(tail)].rstrip(' ,;')
+    if shape != 'text' and ':' in label: label = label.rpartition(':')[2].strip() or label.replace(':', ' ').strip()   # "Tooth:card around …:Big teeth"
     label = _short(label, 52 if shape == 'text' else 32)
     if len(points) < _DRAW_NEEDS[shape] or shape == 'text' and not label: return None
     pen = {'color': tone or ('yellow' if shape == 'highlight' else 'blue')}
@@ -8295,9 +8298,35 @@ def parse_draw(raw):
     else:   # line, curve
         shapes = [{'kind': 'line', 'points': points, **pen}] if len(points) == 2 else [{'kind': 'path', 'points': points, **pen, **({'smooth': True} if shape == 'curve' else {})}]
         anchor = points[-1]
+    if words & {'fill', 'filled', 'solid'}: shapes = [{**s, 'fill': True} if s['kind'] in ('rect', 'circle', 'path') else s for s in shapes]
     if dashed: shapes = [{**s, 'dashed': True} if s['kind'] in ('line', 'arrow', 'path', 'circle') or s['kind'] == 'rect' and not s.get('fill') else s for s in shapes]
+    if copies: shapes = _copied(shapes, copies[1].lower(), int(copies[2]), [float(copies[3]), float(copies[4])])
     if label: shapes.append({'kind': 'label', 'at': anchor, 'text': label, **pen})
     return {'screen': screen, 'shapes': shapes, **({'wait': True} if 'click' in words else {})}
+
+
+def _copied(shapes, how, n, at):
+    """Plip's copies: around N x,y turns n copies (the mark included) evenly about x,y; repeat N dx,dy steps them in a row."""
+    n = max(1, min(n, 36 if how == 'around' else 32, 36 // max(1, len(shapes))))
+    def move(p, k):
+        if how == 'repeat': return [p[0] + k * at[0], p[1] + k * at[1]]
+        t, (dx, dy) = 2 * math.pi * k / n, (p[0] - at[0], p[1] - at[1])
+        return [at[0] + dx * math.cos(t) - dy * math.sin(t), at[1] + dx * math.sin(t) + dy * math.cos(t)]
+    out = []
+    for k in range(n):
+        for s in shapes:
+            c = {**s}
+            if 'at' in s: c['at'] = move(s['at'], k)
+            if 'points' in s: c['points'] = [move(p, k) for p in s['points']]
+            if 'rect' in s and k:
+                x, y, w, h = s['rect']
+                if s['kind'] == 'rect' and how == 'around':   # a turned box is its four corners
+                    c = {'kind': 'path', 'points': [move(p, k) for p in ([x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y])],
+                         **{key: s[key] for key in ('color', 'fill', 'dashed') if key in s}}
+                else:
+                    cx, cy = move([x + w / 2, y + h / 2], k); c['rect'] = [cx - w / 2, cy - h / 2, w, h]
+            out.append(c)
+    return out
 
 
 def _click_area(shapes, frames):
@@ -8325,233 +8354,6 @@ def _in_picture(shape, pixels):
     return out
 
 
-# Plip v0.13.1 buddy/explain_draw.py DRAW_SKETCH / partial_spec (MIT), using Atticus's primitives.
-SKETCH_GUIDE = '''Draw one clear flat textbook sketch for the spoken plan. Return only JSON: {"parts":[...]}.
-Canvas: 600 by 380, x right, y down. Keep all ink and labels within x=30..570, y=30..350.
-Fixed primitives, no code, HTML, links, 3D or perspective:
-- rect/circle: {"kind":"circle","rect":[x,y,width,height],"fill":true,"color":"blue"}. Circle can be an ellipse.
-- path: {"kind":"path","points":[[x,y],...],"fill":true}; 3-24 points around a silhouette; optional smooth:true.
-- line/arrow: "points":[[x,y],[x,y]]. Arrows show flow, motion or force. Leave room beside them for labels.
-- label: {"kind":"label","at":[x,y],"text":"Short name","size":"m"}; at is the CENTER of the text. Never overlap ink or other labels.
-  A label away from its part gets a leader: a line from a point on the part's edge to just beside the label.
-Colors: blue, green, red, yellow, white. Optional dashed:true on geometry; fill:true on rect/circle/path.
-Copies on geometry: "repeat":{"n":8,"step":[20,0]} translates a row including the base;
-"around":{"n":12,"center":[300,190]} rotates copies evenly about a center including the base.
-At most 40 parts, 160 copies total; repeat n<=32, around n<=36. Never repeat labels.
-Draw back to front: silhouette/body first, then what's inside or on it, arrows, then labels last.
-Choose the clearest real side or cutaway. The silhouette should identify the subject; use its real proportions.
-Parts touch where they join. For an organ, cell or engine: outer layer first, then each interior space in its own color.
-Use a few large shapes, plenty of air, 8-25 parts and at most 8 labels, one to three words each.
-Color by component and keep its meaning: hot red, cold blue. A flowchart uses aligned boxes with arrows between them.
-A plan with "steps": give every part "step":N (from 1), the caption that brings it in, and write the parts in step order;
-  step 1 is the base figure, each later step adds only what its caption explains (its labels too).
-Worked example, a pump cutaway:
-{"parts":[{"kind":"rect","rect":[240,80,120,220],"fill":true,"color":"blue"},
-{"kind":"rect","rect":[250,150,100,20],"fill":true,"color":"green"},
-{"kind":"line","points":[[300,150],[300,45]],"color":"white"},
-{"kind":"line","points":[[270,45],[330,45]],"color":"white"},
-{"kind":"arrow","points":[[300,200],[300,270]],"color":"yellow"},
-{"kind":"line","points":[[360,280],[450,280]],"color":"blue"},
-{"kind":"label","at":[165,110],"text":"Barrel","color":"blue"},
-{"kind":"label","at":[420,160],"text":"Piston","color":"green"},
-{"kind":"label","at":[430,310],"text":"Air out","color":"blue"}]}
-'''
-
-
-def sketch_parts(raw):
-    """Only whole objects from the parts array; a half-written part never reaches the renderer."""
-    match = re.match(r'\s*(?:```[a-z]*\s*)?\{\s*"parts"\s*:\s*\[', raw)   # Haiku sometimes fences its JSON
-    if not match or len(raw) > 60000: return []
-    parts, pos, decoder = [], match.end(), json.JSONDecoder()
-    while len(parts) < 40:
-        gap = re.match(r'\s*,?\s*', raw[pos:]); pos += gap.end()
-        if pos >= len(raw) or raw[pos] != '{': break
-        try: part, pos = decoder.raw_decode(raw, pos)
-        except ValueError: break
-        parts.append(part)
-    return parts
-
-
-def sketch_shapes(parts):
-    """Bounded row/radial copies, expanded before the existing coordinate validator and stroke renderer.
-    A bad part is dropped on its own (Plip _flat_part), so one slip never costs the whole picture.
-    Each shape keeps its part's "step", never below an earlier part's, so earlier steps stay a prefix of the ink."""
-    if not isinstance(parts, list) or not 1 <= len(parts) <= 40: raise ValueError('Use 1-40 sketch parts')
-    out, step = [], 1
-    for part in parts:
-        if isinstance(part, dict) and type(part.get('step')) is int: step = max(step, min(part['step'], 6))
-        try: out += [{**shape, 'step': step} for shape in sketch_copies(part, 160 - len(out))]
-        except (ValueError, TypeError, KeyError): pass
-    if not out: raise ValueError('No valid sketch parts')
-    for i, shape in enumerate(out):
-        if shape['kind'] == 'line' and len(shape.get('points', ())) == 2: sketch_leader(shape, out[:i])
-    return out
-
-
-def sketch_outline(shape):
-    """(polyline, filled) for a part's ink, in canvas points."""
-    if 'rect' in shape:
-        x, y, w, h = shape['rect']
-        line = ([[x+w/2+w/2*math.cos(k*math.pi/24), y+h/2+h/2*math.sin(k*math.pi/24)] for k in range(49)] if shape['kind'] == 'circle'
-                else [[x,y], [x+w,y], [x+w,y+h], [x,y+h], [x,y]])
-    elif shape.get('points'):
-        line = shape['points'] + (shape['points'][:1] if shape.get('fill') else [])
-    else: return [], False
-    return line, bool(shape.get('fill'))
-
-
-def sketch_leader(shape, earlier):
-    """A leader whose ends both miss the earlier ink gets its nearer end moved onto that ink (Plip draws leaders to the nearest
-    point of the part's ink). Only earlier parts count, so a streamed update never moves a line that was already drawn."""
-    outlines = [sketch_outline(s) for s in earlier if s['kind'] != 'label']
-    def nearest(p):
-        best = (math.inf, p)
-        for line, filled in outlines:
-            if filled and len(line) > 2 and sum((a[1] > p[1]) != (b[1] > p[1]) and p[0] < a[0]+(p[1]-a[1])*(b[0]-a[0])/(b[1]-a[1])
-                                                for a, b in zip(line, line[1:]+line[:1])) % 2: return 0, p
-            for a, b in zip(line, line[1:]):
-                dx, dy = b[0]-a[0], b[1]-a[1]
-                t = max(0, min(1, ((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(dx*dx+dy*dy))) if dx or dy else 0
-                q = [a[0]+t*dx, a[1]+t*dy]
-                best = min(best, (math.dist(p, q), q))
-        return best
-    ends = [nearest(p) for p in shape['points']]
-    if not outlines or min(d for d, _ in ends) <= 3: return
-    end = min((0, 1), key=lambda k: ends[k][0])
-    if ends[end][0] <= 48: shape['points'][end] = ends[end][1]
-
-
-def sketch_copies(part, room):
-    if not isinstance(part, dict): raise ValueError('Invalid sketch part')
-    out = []
-    base = {k: v for k, v in part.items() if k not in ('repeat', 'around', 'step')}
-    if base.get('kind') not in ('rect', 'circle', 'path', 'line', 'arrow', 'label'): raise ValueError('Invalid sketch primitive')
-    base = drawing({'steps': [{'say': '.', 'shapes': [base]}]})['steps'][0]['shapes'][0]
-    counts = []
-    for key, field, limit in [('repeat', 'step', 32), ('around', 'center', 36)]:
-        value = part.get(key, {'n': 1, field: [0, 0]})
-        if (not isinstance(value, dict) or set(value) != {'n', field} or type(value['n']) is not int or not 1 <= value['n'] <= limit or
-            not isinstance(value[field], list) or len(value[field]) != 2 or
-            any(type(v) not in (int, float) or not -10000 <= v <= 10000 for v in value[field])):
-            raise ValueError('Invalid sketch copies')
-        counts.append(value)
-    row, ring = counts
-    if base['kind'] == 'label' and ('repeat' in part or 'around' in part): raise ValueError('Do not copy labels')
-    if row['n'] * ring['n'] > room: raise ValueError('Too many sketch copies')
-    for i in range(row['n']):
-        for j in range(ring['n']):
-            angle = j * 2 * math.pi / ring['n']; cx, cy = ring['center']
-            def point(p):
-                x, y = p[0] + i * row['step'][0] - cx, p[1] + i * row['step'][1] - cy
-                return [cx + x * math.cos(angle) - y * math.sin(angle), cy + x * math.sin(angle) + y * math.cos(angle)]
-            shape = dict(base)
-            if 'rect' in shape:
-                x, y, w, h = shape['rect']
-                if j:
-                    points = ([[x+w/2+w/2*math.cos(k*math.pi/16), y+h/2+h/2*math.sin(k*math.pi/16)] for k in range(33)]
-                              if shape['kind'] == 'circle' else [[x,y], [x+w,y], [x+w,y+h], [x,y+h], [x,y]])
-                    shape.pop('rect'); shape.update(kind='path', points=[point(p) for p in points])
-                else: shape['rect'] = point([x,y]) + [w,h]
-            elif 'points' in shape: shape['points'] = [point(p) for p in shape['points']]
-            else: shape['at'] = point(shape['at'])
-            points = shape.get('points', [shape.get('at')]) if 'rect' not in shape else [shape['rect'][:2], [shape['rect'][0]+shape['rect'][2], shape['rect'][1]+shape['rect'][3]]]
-            if any(p is None or any(not 0 <= v <= bound for v, bound in zip(p, [600,380])) for p in points): raise ValueError('Sketch outside canvas')
-            out.append(shape)
-    return out
-
-
-class SketchDrawing:
-    """An ask-owned, tool-free Haiku stream. Speech never joins this worker."""
-    def __init__(self, plan, guide=None):
-        self.plan, self.guide = plan, guide or uuid.uuid4().hex
-        self.ask = os.environ.get('ATTICUS_ASK', '')
-        self.stopped = threading.Event()
-        self.thread = None
-
-    def cancel(self): self.stopped.set()
-
-    def start(self):
-        # Non-daemon: stdout remains open for the last picture even after the spoken answer is delivered.
-        self.thread = threading.Thread(target=self.draw)
-        self.thread.start()
-
-    def cancelled(self):
-        return self.stopped.is_set() or not self.ask or not os.path.isdir(self.ask) or any(os.path.exists(os.path.join(self.ask, name)) for name in ('guide-cancelled', 'declined', 'handed-off'))
-
-    def payload(self, parts):
-        shapes = sketch_shapes(parts)
-        if not hasattr(self, 'frame'):
-            displays = screens(visible=True)
-            name = os.environ.get('ATTICUS_SCREEN')
-            display = next((d for d in displays if d[0] == name), displays[0] if displays else None)
-            if not display: raise ValueError('No sketch display')
-            x, y, w, h = display[1:5]
-            scale = min(1, (w-64)/600, (h-160)/380)
-            if scale <= 0: raise ValueError('No room for sketch')
-            self.frame = [x+(w-600*scale)/2, y+64, 600*scale, 380*scale]
-        x, y, w, h = self.frame; scale = w/600
-        for shape in shapes:
-            if 'rect' in shape:
-                a,b,c,d = shape['rect']; shape['rect'] = [x+a*scale,y+b*scale,c*scale,d*scale]
-            if 'at' in shape: shape['at'] = [x+shape['at'][0]*scale,y+shape['at'][1]*scale]
-            if 'points' in shape: shape['points'] = [[x+a*scale,y+b*scale] for a,b in shape['points']]
-        captions = self.plan.get('steps') or [self.plan['title']]   # every step from the start: the voice may reach one before its ink
-        steps = [{'say': say, 'shapes': [s for s in shapes if min(s['step'], len(captions)) == n]} for n, say in enumerate(captions, 1)]
-        for shape in shapes: shape.pop('step')
-        return {'steps': steps, 'teaching': True, 'sketch': self.frame,
-                'target': {'pid': os.getpid(), 'windowID': '1', 'windowFrame': self.frame}, 'state': '', 'guide': self.guide,
-                'cancelFile': os.path.join(self.ask, 'guide-cancelled')}
-
-    def draw(self):
-        p = None
-        done = threading.Event()
-        def watch():
-            deadline = time.monotonic() + 60
-            while not done.wait(.1):
-                if self.cancelled() or time.monotonic() >= deadline:
-                    self.cancel()
-                    if p: stop_claude(p)
-                    return
-        try:
-            if self.cancelled(): return
-            p = start_claude('haiku', sketch=True)
-            if not p: return
-            watcher = threading.Thread(target=watch, daemon=True); watcher.start()
-            message = {'type': 'user', 'message': {'role': 'user', 'content': [{'type': 'text', 'text': json.dumps(self.plan)}]}}
-            p.stdin.write(json.dumps(message)+'\n'); p.stdin.close()
-            raw, count, sent = '', 0, time.monotonic()
-            for line in p.stdout:
-                if self.cancelled(): break
-                try: event = json.loads(line)
-                except ValueError: continue
-                if not isinstance(event, dict): continue
-                final = event.get('type') == 'result'
-                if final:
-                    if event.get('is_error') or not isinstance(event.get('result'), str): break
-                    parts = sketch_parts(event['result'])
-                else:
-                    delta = event.get('event', {}).get('delta', {})
-                    if delta.get('type') != 'text_delta' or not isinstance(delta.get('text'), str): continue
-                    raw += delta['text']
-                    if len(raw) > 60000: break
-                    if '}' not in delta['text']: continue
-                    parts = sketch_parts(raw)
-                    if len(parts) < count+2 or time.monotonic()-sent < .9: continue
-                payload = self.payload(parts)
-                if not self.cancelled(): say('✎', json.dumps(payload, ensure_ascii=False))
-                count, sent = len(parts), time.monotonic()
-                if final: break
-        except (OSError, ValueError, TypeError, KeyError):
-            pass   # keep any valid partial sketch; the spoken explanation is independent
-        finally:
-            done.set()
-            if p:
-                stop_claude(p)
-                try: p.wait(timeout=3)
-                except subprocess.TimeoutExpired: pass
-                p.stdout.close(); p.errors.close()
-
-
 class InlineDrawing:
     """The [DRAW:…] tags of one streamed reply, as one guide whose steps come out with their sentences.
     Tags with only space between them are one step; its caption is the text after them. feed() returns the reply
@@ -8559,8 +8361,7 @@ class InlineDrawing:
     that), and [(the reply up to a new step's tag, ✎ payload)] in order, so the marks show as that sentence starts."""
     def __init__(self):
         self.guide, self.clears, self.sent, self.cache, self.snapshot, self.target = uuid.uuid4().hex, 0, [], {}, None, None
-        self.walkthrough = None
-        self.sketch_plan, self.sketch_guide, self.cued = None, self.guide + '-sketch', 0
+        self.walkthrough, self.card = None, None
 
     def screens(self):
         if self.snapshot is None:
@@ -8574,7 +8375,23 @@ class InlineDrawing:
         if tag not in self.cache:
             parsed, mappings, kept = parse_draw(tag), self.screens(), []
             log_draw_source('tag', tag, isinstance(parsed, dict) and bool(parsed.get('wait')))
-            if isinstance(parsed, dict) and mappings:
+            if isinstance(parsed, dict) and parsed['screen'] == 'card' and self.card_frame():
+                x, y, w, h = self.card; k = w / CARD[0]; dx, dy, dw, dh = self.card_display
+                def place(p):   # past 600x380 the card grows to hold it (Swift cardFrame); off its display it can't be drawn
+                    q = [x + p[0] * k, y + p[1] * k]
+                    if not (dx + 8 <= q[0] <= dx + dw - 8 and dy + 8 <= q[1] <= dy + dh - 8): raise ValueError('Point off the display')
+                    return q
+                for shape in parsed['shapes']:
+                    s = {**shape}
+                    try:
+                        if 'at' in s: s['at'] = place(s['at'])
+                        if 'points' in s: s['points'] = [place(p) for p in s['points']]
+                        if 'rect' in s:
+                            rx, ry, rw, rh = s['rect']; place([rx + rw, ry + rh])
+                            s['rect'] = place([rx, ry]) + [rw * k, rh * k]
+                        kept += drawing({'steps': [{'say': '.', 'shapes': [s]}]}, trace=True, raw_shapes=[shape])['steps'][0]['shapes']
+                    except ValueError: pass
+            elif isinstance(parsed, dict) and parsed['screen'] != 'card' and mappings:
                 named = next((n for n, m in mappings.items() if m.get('name') == os.environ.get('ATTICUS_SCREEN')), None)
                 n = str(parsed['screen'] or named or min(mappings, key=int))
                 body = _DRAW_WHOLE.fullmatch(tag.strip())[1]
@@ -8586,32 +8403,31 @@ class InlineDrawing:
             self.cache[tag] = kept
         return self.cache[tag]
 
+    def card_frame(self):
+        """The card in Quartz points, Plip's spot: centred near the top of the Request screen, at most 600x380."""
+        if self.card is None:
+            named = os.environ.get('ATTICUS_SCREEN')
+            frame = next((m['frame'] for m in self.screens().values() if named and m.get('name') == named), None)
+            if not frame:
+                displays = screens(visible=True)
+                frame = next((d[1:5] for d in displays if d[0] == named), displays[0][1:5] if displays else None)
+            x, y, w, h = self.card_display = frame or (0, 0, 0, 0)
+            k = min(1, (w - 64) / CARD[0], (h - 160) / CARD[1])
+            self.card = [x + (w - CARD[0] * k) / 2, y + 64, CARD[0] * k, CARD[1] * k] if k > 0 else False
+        return self.card
+
     def payload(self, steps):
-        if self.target is None:
-            try: self.target = (self.snapshot or {}).get('target') or draw_target()
+        if self.target is None:   # a card needs no window under it
+            try: self.target = (self.snapshot or {}).get('target') or ({'pid': os.getpid(), 'windowID': '1', 'windowFrame': self.card} if self.card else draw_target())
             except (OSError, ValueError, subprocess.TimeoutExpired): self.target = False; report_error('guide', stage='target')
-        return {'steps': steps, 'teaching': True, 'target': self.target, 'state': hands_state(), 'guide': f'{self.guide}-{self.clears}',
+        return {'steps': steps, 'teaching': True, 'target': self.target, 'state': hands_state(), 'guide': f'{self.guide}-{self.clears}', **({'card': self.card} if self.card else {}),
                 **({'cancelFile': os.path.join(os.environ['ATTICUS_ASK'], 'guide-cancelled')} if os.environ.get('ATTICUS_ASK') else {})} if self.target else None
 
     def feed(self, raw, final=False):
         chunks, tags, arriving = _drawing_parts(raw, final)   # chunks[i]: before tags[i]; chunks[-1]: after the last
         drawing_tags, drawing_chunks = [], [chunks[0]]
-        total, plan, done, step, cues = None, [], False, None, []
+        total, plan, done, step = None, [], False, None
         for i, tag in enumerate(tags):
-            if re.match(r'\[\s*EXPLAIN\s*:', tag, re.I):
-                try:
-                    value = json.loads(tag[tag.index(':')+1:-1])
-                    if (isinstance(value, dict) and set(value) - {'steps'} == {'title', 'draw'} and
-                        all(isinstance(value[k], str) and 0 < len(value[k]) <= limit for k, limit in [('title', 60), ('draw', 600)])):
-                        captions = value.get('steps')
-                        ok = isinstance(captions, list) and 2 <= len(captions) <= 6 and all(isinstance(c, str) and 0 < len(c) <= 80 for c in captions)
-                        self.sketch_plan = {'title': value['title'], 'draw': value['draw'], **({'steps': captions} if ok else {})}
-                    elif (isinstance(value, dict) and set(value) == {'step'} and type(value['step']) is int and not drawing_tags and
-                          2 <= value['step'] <= len((self.sketch_plan or {}).get('steps', ())) and value['step'] - 1 > (cues[-1][1] if cues else 0)):
-                        cues.append((drawing_chunks[-1], value['step'] - 1))   # the reply up to the sentence that reaches this step
-                except ValueError: pass
-                drawing_chunks[-1] += chunks[i + 1]
-                continue
             control = re.fullmatch(r'\[\s*(STEPS?|PLAN)\s*:(.*?)\]|\[\s*(DONE)\s*\]', tag, re.I | re.S)
             if not control:
                 drawing_tags.append(tag); drawing_chunks.append(chunks[i + 1]); continue
@@ -8651,8 +8467,6 @@ class InlineDrawing:
         events = [(None, self.payload(steps[:old]))] if old and [s['say'] for s in steps[:old]] != self.sent[:old] else []
         events += [(befores[i], self.payload(steps[:i + 1])) for i in range(old, len(steps))]
         self.sent = [s['say'] for s in steps] + self.sent[len(steps):]
-        events += [(before, {'guide': self.sketch_guide, 'cue': k}) for before, k in cues if k > self.cued and os.environ.get('ATTICUS_UI') == '1']
-        self.cued = max([self.cued] + [k for _, k in cues])
         return out, [(before, payload) for before, payload in events if payload]
 
 

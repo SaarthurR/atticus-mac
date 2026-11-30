@@ -5,10 +5,10 @@
   Atticus moves your windows, finds your files, reads your screen and gets it done.
 </p>
 
-<p align="center"><a href="https://ko-fi.com/saarthr"><b>☕ Leave a tip</b></a> · Atticus is free; tips keep it going.</p>
+<p align="center"><a href="https://ko-fi.com/saarthr"><b>Leave a tip</b></a> · Atticus is free; tips keep it going.</p>
 
 <p align="center">
-  <b>🧠 Learns as you use it</b> &nbsp;·&nbsp; <b>⚡ Fast</b> &nbsp;·&nbsp; <b>🔑 No API key</b> &nbsp;·&nbsp; <b>Free and open source</b>
+  <b>Learns as you use it</b> &nbsp;·&nbsp; <b>Fast</b> &nbsp;·&nbsp; <b>No API key</b> &nbsp;·&nbsp; <b>Free and open source</b>
 </p>
 
 https://github.com/user-attachments/assets/26822ad2-6281-477d-b676-2f490a4a207b
@@ -70,7 +70,7 @@ Needs **macOS 26** and an AI client: Claude Code on a Claude plan, Devin, Pi or 
 
 - **Learns.** Ask once and it works out the steps. Ask again and it runs in a blink, with no AI. Actions start and talk back faster than before.
 - **Sees your screen.** Ask about anything on it. Point or circle with your mouse while you hold the shortcut, or use **Point at your screen** to mark a spot first.
-- **Teaches and draws.** "Teach me…" points at each spot, one step at a time. "Explain this and draw it" builds a labeled sketch step by step as it talks, with Back and Next.
+- **Teaches and draws.** "Teach me…" points at each spot, one step at a time. "Explain this and draw it" builds a labeled sketch step by step as it talks, with Back and Next. An idea with nothing on screen (a cell, a gear) is drawn on its own card, and Play again replays it.
 - **Picks the right model.** Easy asks go to a quick model; harder ones go to a stronger one. Change it in Settings → Intelligence.
 - **Dictate anywhere.** Hold fn, talk, let go. Your words land in any text field, cleaned up. One switch in Settings turns it off.
 - **Stays out of the way.** A minimized answer box shrinks to a small circle. To keep the bar with more info, turn on **More info when minimized** in Settings → Box & Display.
