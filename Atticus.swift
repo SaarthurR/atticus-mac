@@ -8082,6 +8082,7 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
     }
 
     func windowDidResignKey(_ n: Notification) { app.foldPreview(false); if monitor != nil { done(nil) } }
+    func windowDidBecomeKey(_ n: Notification) { if web?.isLoading == false { push() } }   // back to an open Settings: show routines a chat made meanwhile
 
     func windowWillClose(_ n: Notification) {
         app.foldPreview(false)
