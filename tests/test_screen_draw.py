@@ -209,6 +209,19 @@ class DrawingTests(unittest.TestCase):
         self.assertIn('text "text" (one large line',atticus.DRAW_HELP)
         self.assertIn('Drawings stay through later asks',atticus.DRAW_HELP)
 
+    def test_words_print_where_the_figure_puts_them(self):
+        # A Punnett cell or axis number is a word at its point; text lines still stack on the whiteboard panel.
+        cells = [atticus.parse_draw(t)['shapes'][0] for t in ('[DRAW:word 262,155 green:BB:card]', '[DRAW:word 412,275 yellow:bb:card]', '[DRAW:word 60,300:Red]')]
+        self.assertEqual(cells, [{'kind':'word','at':[262.0,155.0],'text':'BB','color':'green'}, {'kind':'word','at':[412.0,275.0],'text':'bb','color':'yellow'},
+                                 {'kind':'word','at':[60.0,300.0],'text':'Red'}])
+        self.assertEqual(atticus.drawing({'steps':[{'say':'Fill the grid.','shapes':cells}]})['steps'][0]['shapes'], cells)
+        self.assertIsNone(atticus.parse_draw('[DRAW:word 10,10]'))
+        for bad in ({'kind':'word','text':'BB'}, {'kind':'word','at':[1,2],'text':'x'*41}, {'kind':'word','at':[1,2],'text':'x','size':'xl'}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                atticus.drawing({'steps':[{'say':'s','shapes':[bad]}]})
+        self.assertIn('- word x,y:words', atticus.DRAWING)
+        self.assertIn('word "at":[x,y]', atticus.DRAW_HELP)
+
     def test_filled_diagram_parts_and_sized_labels(self):
         shapes = [{'kind':'circle','rect':[100,100,300,220],'color':'green','fill':True},
                   {'kind':'rect','rect':[130,130,240,160],'color':'blue','fill':False},

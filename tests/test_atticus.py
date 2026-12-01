@@ -831,6 +831,22 @@ print(json.dumps({{"type": "result", "is_error": True, "result": "Authentication
             with patch.object(atticus, 'failed_action_reply', return_value=True):
                 self.assertNotIn('Support: ', ask({}, 'Could not join Zoom.'))   # never right after a miss
 
+    def test_keep_ready_tip_only_while_the_setting_is_off(self):
+        for on in (False, True):
+            prefs = {'keepReady': on, 'support': False}
+            with tempfile.TemporaryDirectory() as d, patch.object(atticus, 'DIR', d), patch.dict(os.environ, {'ATTICUS_UI': '1'}), \
+                 patch.object(atticus, 'pref', side_effect=lambda k, v: prefs.get(k, v)):
+                Path(d, 'kofi').touch()
+                seen = ''
+                for _ in range(len(atticus.TIPS) + 1):
+                    Path(d, 'tip').exists() or Path(d, 'tip').write_text('0')
+                    old = time.time() - 7 * 3600
+                    os.utime(Path(d, 'tip'), (old, old))
+                    with patch('sys.stdout', new_callable=io.StringIO) as out:
+                        atticus.tip('Done.')
+                    seen += out.getvalue()
+                self.assertEqual(atticus.READY_TIP in seen, not on)
+
     def test_domain_dots_and_url_case_survive(self):
         with patch.object(atticus, 'skills', return_value={}), \
              patch.object(atticus.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)) as run:

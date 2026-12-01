@@ -451,13 +451,13 @@
   }
   #updated { margin-top: 8px; color: var(--fg2); font: 11px -apple-system, system-ui, sans-serif; }
   #updated button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
-  #updated-box:not([hidden]) { display: block; margin-top: 2px; text-align: left; text-decoration: none; }
+  #updated-box:not([hidden]), #updated-ready:not([hidden]) { display: block; margin-top: 2px; text-align: left; text-decoration: none; }
   body.dictate #updated { display: none; }
 </style></head>
 <body>
 <div id="card">
   <div id="head"><canvas id="orb"></canvas><div id="status"></div><button id="agents-pill" hidden><i></i><span></span></button><div id="mode" role="button" tabindex="0" title="Safe mode is off. Click to turn it on.">Full access</div><button id="fold" title="Minimize answer" aria-label="Minimize answer" aria-expanded="true"><svg viewBox="0 0 16 16"><path d="M3.5 8h9"/></svg></button><div id="x"><svg viewBox="0 0 10 10"><path d="M1 1L9 9M9 1L1 9"/></svg></div></div>
-  <div id="updated" role="status" hidden><span></span> · <button type="button">What’s new</button><button type="button" id="updated-box" hidden>Boxes now minimize to a small circle. To keep the bar, turn on More info when minimized in Settings → Box &amp; Display.</button></div>
+  <div id="updated" role="status" hidden><span></span> · <button type="button">What’s new</button><button type="button" id="updated-box" hidden>Boxes now minimize to a small circle. To keep the bar, turn on More info when minimized in Settings → Box &amp; Display.</button><button type="button" id="updated-ready" hidden>Asks can start faster: turn on Keep Claude ready in Settings → General.</button></div>
   <span id="dictwave" role="img" aria-label="Listening"></span>
   <div id="thread"></div>
   <svg id="lock" viewBox="0 0 10 13" role="img" aria-label="Locked. Press the shortcut to finish."><path d="M2.5 6V4a2.5 2.5 0 0 1 5 0v2"/><rect x="0" y="5.5" width="10" height="7.5" rx="2"/></svg>
@@ -960,8 +960,10 @@
   document.addEventListener('keydown',e=>{const b=defaultButton();if(b&&e.key==='Enter'&&!e.isComposing&&!e.target.closest('button,[role=button],input,textarea,select,a,[contenteditable=true]')){e.preventDefault();e.stopPropagation();b.click();}},true);
   $('updated').querySelector('button').onclick = () => post({ updateNews: true });
   $('updated-box').onclick = () => post({ updateBox: true });
+  $('updated-ready').onclick = () => post({ updateReady: true });
   window.ui = {
-    updated(version) { $('updated').hidden = !version; $('updated').querySelector('span').textContent = version ? 'Updated to ' + version : ''; $('updated-box').hidden = version !== '2.1.0'; fit(false); },
+    updated(version) { $('updated').hidden = !version; $('updated').querySelector('span').textContent = version ? 'Updated to ' + version : ''; $('updated-box').hidden = version !== '2.1.0'; $('updated-ready').hidden = true; fit(false); },
+    readyNote() { $('updated-ready').hidden = false; fit(false); },
     autoMinimize(on) { autoMinimize = !!on; },
     tiny(on) {
       if (tinyFold === !!on) return;

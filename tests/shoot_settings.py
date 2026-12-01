@@ -12,7 +12,7 @@ PREFS = {'hotkeyLabel': '⌃⌥Space', 'login': True, 'paused': False, 'volume':
          'routing': 'balanced', 'microphone': 'automatic', 'agentModel': 'sonnet', 'agentUserTools': True, 'screen': 'auto',
          'speak': False, 'hideWhenSharing': True, 'menuIcon': True, 'autoUpdate': True, 'safe': True, 'meeting': False,
          'meetingSave': True, 'learnMe': True, 'stats': True, 'tips': True, 'draw': True, 'dictateMode': 'verbatim',
-         'dictate': True, 'dictateHotkeyLabel': '', 'dictateHistory': True, 'typeRight': True, 'talkMode': 'hold', 'speechModel': 'speech',
+         'dictate': True, 'keepReady': False, 'dictateHotkeyLabel': '', 'dictateHistory': True, 'typeRight': True, 'talkMode': 'hold', 'speechModel': 'speech',
          'improve': False, 'drawModel': 'sonnet', 'modelSuggestions': True, 'voiceRate': 196}
 STATE = {'today': {'asks': 3, 'usd': .004, 'secs': 3}, 'week': {'asks': 21, 'usd': .03, 'secs': 3.4}, 'all': {'asks': 140, 'usd': .2, 'secs': 3.8},
          'rules': ['When I say focus mode, close Slack and open Notes'], 'skills': [{'say': 'standup', 'reply': 'Opened Zoom and the standup notes'}],

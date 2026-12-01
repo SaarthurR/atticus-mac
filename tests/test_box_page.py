@@ -234,6 +234,24 @@ return out;
         self.assertTrue(r['cleared'])
         self.assertEqual([p for p in got['posts'] if isinstance(p, dict) and p.get('updateBox')], [{'updateBox': True}])
 
+    def test_ready_note_shows_only_when_asked_and_opens_general(self):
+        got = self.render(r'''
+const line = document.getElementById('updated-ready'), out = {};
+ui.listen(); ui.words('Hello'); ui.line('✓ Ready.'); ui.updated('2.1.2'); out.before = line.hidden;
+ui.readyNote(); out.shown = !line.hidden;
+out.look = ['font', 'color'].map(k => getComputedStyle(line)[k] === getComputedStyle(document.getElementById('updated'))[k]);
+document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).forEach(a => a.finish());
+const r = line.getBoundingClientRect(); ui.tap([r.x + r.width / 2, r.y + r.height / 2]);
+ui.updated(''); out.cleared = line.hidden;
+return out;
+''')
+        r = got['result']
+        self.assertTrue(r['before'], 'the note waits for readyNote (sent only when Keep Claude ready is off)')
+        self.assertTrue(r['shown'])
+        self.assertEqual(r['look'], [True, True], 'same font and colour as the Updated line')
+        self.assertTrue(r['cleared'])
+        self.assertEqual([p for p in got['posts'] if isinstance(p, dict) and p.get('updateReady')], [{'updateReady': True}])
+
     @unittest.skipUnless(os.environ.get('ATTICUS_VM'), 'a real window: VM only')
     def test_a_long_streamed_answer_glides_to_its_start_and_stays_there(self):
         got = self.render(windowed=True, script=r'''

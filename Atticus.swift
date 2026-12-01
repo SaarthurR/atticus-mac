@@ -197,7 +197,7 @@ enum Prefs {
         "selection": true, "ahead": true, "aheadDelay": 0.7, "live": true, "screen": "auto", "openOn": "here", "workIn": "back", "miniScreen": true, "draw": true, "guideSteps": "auto", "pageJS": false,
         "speak": true, "showAnswers": "stream", "autoCopy": false, "hideWhenSharing": true, "menuIcon": true, "circlePreview": true, "autoUpdate": true,
         "learn": true, "safe": true, "pointer": false, "meeting": true, "meetingOnByDefault": true, "meetingSave": true, "meetingAuto": "sure", "meetingNudge": false, "meetingDetect": true, "learnMe": true, "saveChats": true, "stats": true, "tips": true, "support": true, "comeBack": true, "askMe": true, "meetingSummary": true, "typeRight": true, "talkMode": "hold", "uiLanguage": "auto", "speechModel": "speech", "whisperModel": "turbo", "whisperLanguage": "auto", "improve": false, "improveAsked": false, "draftInsert": "ask",
-        "dictate": true, "dictateHotkeyCode": -1, "dictateHotkeyMods": 0, "dictateHotkeyLabel": "", "dictateMode": "cleanup", "dictateHistory": true, "dictateLearn": true, "dictateWords": [], "dictateFixes": [String: String](), "boxW": 500, "boxH": 420, "autoMinimize": true, "fullFold": false, "followPointer": true,
+        "dictate": true, "keepReady": false, "dictateHotkeyCode": -1, "dictateHotkeyMods": 0, "dictateHotkeyLabel": "", "dictateMode": "cleanup", "dictateHistory": true, "dictateLearn": true, "dictateWords": [], "dictateFixes": [String: String](), "boxW": 500, "boxH": 420, "autoMinimize": true, "fullFold": false, "followPointer": true,
         "voiceRate": 196]   // say's words a minute; its own 175 dragged through spoken steps
     static let retiredKeys = ["quietAudio", "quietLevel", "autoCopy", "askMe", "corner", "linger", "soundStart", "soundRelease", "soundDone", "soundStop",
         "instant", "live", "ahead", "aheadDelay", "learn", "selection", "guideSteps", "workIn", "openOn", "draftInsert",
@@ -1690,6 +1690,17 @@ final class DrawingView: NSView {
                 }
             } else if let at = shape.at {
                 let point = CGPoint(x:at[0],y:at[1])
+                if shape.kind == "word" {   // printed centered on its point, no pill or leader: a table cell, an axis number
+                    let size = ScreenDrawing.labelSize(shape.size,display:bounds.height) * (DrawingMath.contains(shape.text ?? "") ? 1.6 : 1.25)
+                    let plain = NSFont.systemFont(ofSize:size,weight:.semibold), font = plain.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor:$0,size:size) } ?? plain
+                    let text = NSAttributedString(string:shape.text ?? "",attributes:[.font:font,.foregroundColor:shape.color.flatMap { colors[$0] } ?? .white])
+                    let image = DrawingMath.image(text,width:bounds.width-30)
+                    let measured = image?.size ?? text.boundingRect(with:CGSize(width:bounds.width-30,height:.greatestFiniteMagnitude),options:[.usesLineFragmentOrigin,.usesFontLeading]).size
+                    let fit = CGSize(width:ceil(measured.width)+2,height:ceil(measured.height))
+                    let box = CGRect(x:point.x-fit.width/2-origin.x,y:point.y-fit.height/2-origin.y,width:fit.width,height:fit.height)
+                    let word = DrawingMath.layer(text,image:image); word.contentsScale = window?.backingScaleFactor ?? 2; word.zPosition = 1; word.frame = box
+                    add(word,box,quiet:false); hit(CGPath(rect:box,transform:nil),i); pop(word); pen += 0.18; continue
+                }
                 if shape.kind == "label" {
                     guard screen.contains(point) else { continue }
                     guard let layout = labels[i] else { continue }
@@ -2009,6 +2020,7 @@ final class ScreenDrawing {
                 let p = beside(CGPoint(x:at[0],y:at[1]),targets)
                 return CGRect(x:p.x-10,y:p.y-10,width:20,height:20)
             }
+            if s.kind == "word", let at = s.at { return CGRect(x:at[0]-30,y:at[1]-16,width:60,height:32) }   // keeps names off a cell's words
             return nil
         }
     }
@@ -2245,9 +2257,9 @@ final class ScreenDrawing {
                   step.hit.map(validRect) ?? true, step.wait != true || step.target != nil || step.hit != nil else { return false }
             return step.shapes.allSatisfy { s in
                 guard ["red","blue","green","yellow","white"].contains(s.color ?? "red"),
-                      s.rect == nil || ["rect","circle"].contains(s.kind), s.at == nil || ["pointer","label","text"].contains(s.kind),
-                      s.points == nil || ["arrow","line","path"].contains(s.kind), s.text == nil || ["label","text"].contains(s.kind),
-                      s.size == nil || ["label","text"].contains(s.kind) && ["s","m","l"].contains(s.size!),
+                      s.rect == nil || ["rect","circle"].contains(s.kind), s.at == nil || ["pointer","label","text","word"].contains(s.kind),
+                      s.points == nil || ["arrow","line","path"].contains(s.kind), s.text == nil || ["label","text","word"].contains(s.kind),
+                      s.size == nil || ["label","text","word"].contains(s.kind) && ["s","m","l"].contains(s.size!),
                       s.fill == nil || ["rect","circle","path"].contains(s.kind),
                       s.curve == nil || s.kind == "path", s.smooth == nil || s.kind == "path",
                       s.curve != true || s.smooth != true else { return false }
@@ -2255,6 +2267,7 @@ final class ScreenDrawing {
                 case "rect","circle": return s.rect.map(validRect) ?? (step.target != nil)
                 case "pointer","label": return (s.at.map { numbers($0,2) } ?? (step.target != nil)) && (s.kind != "label" || (1...120).contains(s.text?.count ?? 0))
                 case "text": return (s.at.map { numbers($0,2) } ?? true) && (1...300).contains(s.text?.count ?? 0)
+                case "word": return s.at.map { numbers($0,2) } == true && (1...40).contains(s.text?.count ?? 0)
                 case "arrow","line","path": return s.points.map { (2...(s.kind == "path" ? 256 : 2)).contains($0.count) && $0.allSatisfy { numbers($0,2) } && (s.curve != true || $0.count >= 4 && $0.count <= 64 && ($0.count-1) % 3 == 0) } ?? false
                 default: return false
                 }
@@ -3892,6 +3905,7 @@ final class App: NSObject, WKScriptMessageHandler {
     var defaultKeys: [EventHotKeyRef] = []
     var defaultWanted = false, defaultObservers: [NSObjectProtocol] = []
     var proc: Process?, escRef: EventHotKeyRef?, warm: (p: Process, input: FileHandle, commit: String)?
+    var spare: (p: Process, input: FileHandle, commit: String)?, quitting = false   // Settings → Keep Claude ready: started before any key, waiting for an ask's values
     var commit = "", listenID = 0
     var consumed = 0, fastBusy = false, did: [String] = [], pause: DispatchWorkItem?   // "Act while I'm talking": commands done mid-sentence
     var fastProc: Process?, consumedText = "", liveRevised = false, targetScreen = ""
@@ -4518,6 +4532,7 @@ final class App: NSObject, WKScriptMessageHandler {
             if b["kofi"] != nil { openTipJar("overlay") }
             if b["updateNews"] != nil { NSWorkspace.shared.open(Updater.news) }
             if b["updateBox"] != nil { hide(after: 0); Atticus.settings.open(tab: "box") }
+            if b["updateReady"] != nil { hide(after: 0); Atticus.settings.open(tab: "general") }
             if b["replace"] != nil, !busy { applyReplacement() }
             if b["retry"] != nil, !busy, !engine.isRunning { typed(text, keep: true) }
             if let choice = b["upgrade"] as? [String:String], let id = choice["id"], let action = choice["action"] {
@@ -4538,7 +4553,7 @@ final class App: NSObject, WKScriptMessageHandler {
             if b["pointCoached"] != nil { Prefs.set("pointCoached", true) }
             if b["mic"] != nil && (!busy || retryOffer) && (!engine.isRunning || quietFollowUp) { if quietFollowUp { hush() }; clickMicrophone() }
             if let on = b["autoMinimize"] as? Bool { Atticus.settings.apply("autoMinimize", on); Atticus.settings.push() }
-            if b["ready"] != nil { js("autoMinimize", Prefs.bool("autoMinimize")); js("tiny", !Prefs.bool("fullFold")); pageReady = true; if panel.isVisible && !pillOn { js("updated", Updater.takeNotice()) }; js("size", Prefs.num("boxH")); if Prefs.bool("tips") && !Prefs.bool("pointCoached") { js("pointCoach") } }
+            if b["ready"] != nil { js("autoMinimize", Prefs.bool("autoMinimize")); js("tiny", !Prefs.bool("fullFold")); pageReady = true; if panel.isVisible && !pillOn { let n = Updater.takeNotice(); js("updated", n); if !n.isEmpty && !Prefs.bool("keepReady") { js("readyNote") } }; js("size", Prefs.num("boxH")); if Prefs.bool("tips") && !Prefs.bool("pointCoached") { js("pointCoach") } }
             if b["safe"] != nil { Prefs.set("safe", true); js("mode", true); Atticus.settings.push() }
             if let m = b["model"] as? String {   // picked in the box: the same setting Settings shows; a worker warmed on the old model goes
                 Atticus.settings.apply(Prefs.str("apiBase").isEmpty ? "routing" : "apiModel", m); Atticus.settings.push()
@@ -4610,7 +4625,7 @@ final class App: NSObject, WKScriptMessageHandler {
     func show() {
         if foldPreviewing && !previewShowing { foldPreviewing = false; if !previewOverOpen { panel.orderOut(nil); tiny = false }; js("foldPreview", false) }   // a real show takes the box from Settings' preview: it opens as from hidden (or stays where it was open), the page back to its own fold
         gen += 1; js("visible", true); js("mode", Prefs.bool("safe")); js("models", modelChoices())
-        if pageReady && !panel.isVisible && !pillOn && !previewShowing { js("updated", Updater.takeNotice()) }   // a Settings preview keeps the notice for the real box
+        if pageReady && !panel.isVisible && !pillOn && !previewShowing { let n = Updater.takeNotice(); js("updated", n); if !n.isEmpty && !Prefs.bool("keepReady") { js("readyNote") } }   // a Settings preview keeps the notice for the real box
         startFollowingPointerScreen()
         if panel.isVisible {   // still up: stay where the user dragged it
             Motion.run(Motion.base) { panel.animator().alphaValue = 1 }
@@ -4779,6 +4794,7 @@ final class App: NSObject, WKScriptMessageHandler {
         Task { await an?.cancelAndFinishNow(); await next?.cancelAndFinishNow() }
         busy = false   // an early start dropped above never reports back (its exit handler sees proc changed)
         releaseKeys()
+        keepReady()
     }
 
     // Hands the keys back to the user's app with the box still up: ordering it out and back blinked the box on every release,
@@ -5839,13 +5855,37 @@ final class App: NSObject, WKScriptMessageHandler {
 
     // atticus.py --wait, started at key-down so Claude is up by the time the user lets go; run() hands it the words.
     func spawn() -> (p: Process, input: FileHandle, commit: String)? {
-        let commit = NSTemporaryDirectory() + "atticus-commit-" + UUID().uuidString
         warmSel = selKey
-        let p = py(["--wait"], ["ATTICUS_UI": "1", "ATTICUS_FRONT": mine, "ATTICUS_SCREEN": targetScreen, "ATTICUS_COMMIT": commit, "ATTICUS_SELECTION": warmSel == "\u{1}" ? "" : warmSel, "ATTICUS_CARET": warmSel == "\u{1}" ? "1" : "", "ATTICUS_FOCUS_GUARD": "1"])
-        let pipe = Pipe(), inp = Pipe(); p.standardOutput = pipe; p.standardInput = inp
-        fcntl(inp.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)   // a worker can exit before we write; let the catch handle EPIPE
+        let ask = ["ATTICUS_FRONT": mine, "ATTICUS_SCREEN": targetScreen, "ATTICUS_SELECTION": warmSel == "\u{1}" ? "" : warmSel, "ATTICUS_CARET": warmSel == "\u{1}" ? "1" : ""]
         walkthroughActive = false
         speechSentences = SpeechSentences(); speechMuted = false; spokenSoFar = ""; drawQueued = ("", 0); pendingDrawings.removeAll(); voiceTimed = false
+        if let s = spare {
+            spare = nil
+            if s.p.isRunning, var line = try? JSONSerialization.data(withJSONObject: ["env": ask]) {
+                line.append(10)
+                if (try? s.input.write(contentsOf: line)) != nil { return s }
+            }
+            s.p.terminate()
+        }
+        return launch(ask)
+    }
+
+    // Settings → Keep Claude ready: one spare waits before any key (after launch, each ask, turning it on). Off or paused: none runs.
+    func keepReady(after delay: Double = 1) {
+        guard Prefs.bool("keepReady"), !Prefs.bool("paused"), !quitting else { return dropSpare() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in   // after the ask settles, off the user's next key-down
+            guard let self, Prefs.bool("keepReady"), !Prefs.bool("paused"), !self.quitting, self.spare?.p.isRunning != true,
+                  self.proc == nil, self.warm == nil, !self.busy, !self.engine.isRunning, !self.dictating else { return }
+            self.spare = self.launch(["ATTICUS_SPARE": "1"])
+        }
+    }
+    func dropSpare() { spare?.p.terminate(); spare = nil }
+
+    func launch(_ env: [String: String]) -> (p: Process, input: FileHandle, commit: String)? {
+        let commit = NSTemporaryDirectory() + "atticus-commit-" + UUID().uuidString
+        let p = py(["--wait"], env.merging(["ATTICUS_UI": "1", "ATTICUS_COMMIT": commit, "ATTICUS_FOCUS_GUARD": "1"]) { $1 })
+        let pipe = Pipe(), inp = Pipe(); p.standardOutput = pipe; p.standardInput = inp
+        fcntl(inp.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)   // a worker can exit before we write; let the catch handle EPIPE
         var buffer = Data(), guided = false   // guided: this ask put a guide on screen, whose callouts carry the explanation
         let feed = { [weak self] (d: Data) in
             DispatchQueue.main.async {
@@ -5963,6 +6003,7 @@ final class App: NSObject, WKScriptMessageHandler {
                 if !self.showAgent.isEmpty { agentsUI.show(self.showAgent); self.showAgent = "" }
                 Apps.q.async { Apps.sync() }
                 self.hide(after: self.linger(max(6, min(30, Double(self.answer.count) / 12))))   // longer answers stay longer
+                self.keepReady()
             }
         }
         do { try p.run() } catch { return nil }
@@ -6007,7 +6048,7 @@ final class App: NSObject, WKScriptMessageHandler {
             catch { cancel(); js("msg", "Could not confirm the request. Please try again."); return }
         }
         do {
-            var request: [String:Any] = ["front":mine, "task":t]
+            var request: [String:Any] = ["front":mine, "task":t, "released":Date().timeIntervalSince1970]
             if let remaining { request["remaining"] = remaining; request["done"] = did }
             if !speculative && !talkPath.isEmpty { request["pointerPath"] = talkPath }
             if !speculative { talkPath = [] }
@@ -7416,7 +7457,7 @@ enum Updater {
 // Opening Atticus again (Spotlight, Finder, Dock) while it runs: setup the first time, Settings after (Agents is the first item there).
 final class Delegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        meeting.discard(); app.hush(); app.drawing.clear(); app.quietAudio.end(immediate: true); app.shush()
+        meeting.discard(); app.quitting = true; app.hush(); app.dropSpare(); app.drawing.clear(); app.quietAudio.end(immediate: true); app.shush()
         MeetingArchive.writes.notify(queue: .main) { sender.reply(toApplicationShouldTerminate: true) }
         return .terminateLater
     }
@@ -7503,7 +7544,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
     }
     @objc func toggleMeeting() { meeting.running ? meeting.stop() : meeting.open() }
     @objc func ask() { if meeting.running { return meeting.focus() }; app.clickTalk = true; app.start(); if !app.engine.isRunning { app.clickTalk = false } }   // the same box as the shortcut, like its mic button
-    @objc func pause() { Prefs.set("paused", !Prefs.bool("paused")); if Prefs.bool("paused") { meeting.stop(paused: true); app.close(clear: false); agentsUI.stopAll() }; paint(); settings.push() }
+    @objc func pause() { Prefs.set("paused", !Prefs.bool("paused")); if Prefs.bool("paused") { meeting.stop(paused: true); app.close(clear: false); agentsUI.stopAll() }; app.keepReady(after: 0); paint(); settings.push() }
     @objc func openSettings() { settings.open() }
     @objc func dictationHistory() { settings.open(tab: "dictation") }
     @objc func pasteDictation() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { app.pasteLastDictation() } }   // after the menu closes and focus returns
@@ -7905,6 +7946,7 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
         }
         if k == "microphone" { app.stopWake() }
         if k == "dictate" { registerDictateHotkey(); registerPasteHotkey() }
+        if k == "keepReady" || k == "paused" { app.keepReady(after: 0) }
         if k == "draw", v as? Bool == false { app.drawing.clear(); app.unwarm() }
         if k == "meetingSave" { meeting.savingChanged(v as? Bool == true) }
         if k == "meeting", v as? Bool == false { meeting.stop() }
@@ -10911,6 +10953,7 @@ NSApplication.shared.delegate = delegate
 if !hotkeyRegistered || !dictateHotkeyRegistered { DispatchQueue.main.async { settings.open() } }   // another app owns a saved shortcut: show the warning, not a silent dead key
 Updater.noteLaunch()
 Updater.schedule()
+app.keepReady(after: 5)
 telemetry(["crashes"])   // app crashes macOS saved since the last launch
 
 // Test hook: `defaults write com.atticus.app demo -string "<request>"` then restart runs it once without the mic.

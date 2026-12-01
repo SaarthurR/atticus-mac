@@ -37,6 +37,13 @@ from pathlib import Path
 
 HOME = os.path.expanduser('~')
 DIR = os.environ.get('ATTICUS_DIR') or os.path.join(HOME, '.config/atticus')   # ATTICUS_DIR: tests keep off the user's chat and rules
+# A spare worker (Settings → Keep Claude ready) started its Claude before the key: this ask's front app, screen and selection
+# arrive later, in its ask folder, for the hooks and helpers that Claude runs with its older environment (ATTICUS_SPARE=1).
+ASK_ENV = 'ask-env.json'
+try:
+    if os.environ.get('ATTICUS_SPARE') == '1':
+        with open(os.path.join(os.environ['ATTICUS_ASK'], ASK_ENV)) as f: os.environ.update({k: str(v) for k, v in json.load(f).items() if k.startswith('ATTICUS_')})
+except (KeyError, OSError, ValueError, AttributeError): pass
 ME = os.path.abspath(__file__)   # inside Atticus.app once built, so the AI's helper commands point here
 PLACE, LOOK, SEARCH, READ, SHOW, REMEMBER, FORGET, TYPE, PLAY, QUEUE, ABOUT, SHORTCUT, FRONT, WATCH, PICK, SET, WEB, HISTORY, HANDS, WINDOW, ROUTINE, CLI_HELP = (shlex.quote(ME) + f' --{c}' for c in ('place', 'look', 'search', 'read', 'show', 'remember', 'forget', 'type', 'play', 'queue', 'me add', 'shortcut', 'front', 'watch', 'pick', 'set', 'web', 'history', 'hands', 'window', 'routine', 'cli-help'))
 DRAW = shlex.quote(ME) + " --draw"
@@ -789,7 +796,7 @@ Each caption must describe marks already visible in that step (including earlier
 For real objects, draw recognizable silhouettes and important internal parts with several path strokes, not labeled boxes. Use a few strokes per part (aim for 4-12 per object), curves for rounded contours, and arrows only for motion or connections. Build parts across steps; use the transparent screen overlay, never an image card. Limits: 1-12 steps, 1-40 shapes per step; keep coordinates compact and omit tiny details.
 Generic outline + detail example (place in clear screen space): {{"steps":[{{"say":"The curved outline encloses the inner stroke.","shapes":[{{"kind":"path","curve":true,"fill":true,"points":[[100,160],[100,100],[220,100],[220,160],[220,220],[100,220],[100,160]]}},{{"kind":"path","points":[[130,160],[190,160]]}}]}}]}}.
 Speech follows the voice-output setting. Drawn text/labels accept Unicode and TeX math inside $…$ or $$…$$ (fractions, roots, scripts, aligned steps); escape backslashes in JSON. Target anchors rect/circle/label/pointer to fresh AX frames. Otherwise use Quartz top-left screen points, or put "screen":N on the step (never in a shape) for last --look pixels.
-Shape keys, no others: rect/circle "rect":[x,y,w,h] (circle may be an ellipse; add "fill":true for a translucent diagram part at those exact bounds); arrow/line "points":[[x,y],[x,y]] (exactly 2; path for more); path "points":[[x,y],...] (2-256 points; use "smooth":true for a smooth curve through these points, omit for sharp corners; optional "curve":true instead uses cubic Béziers: start, control1, control2, end, then groups of control1, control2, end, 4-64 points total; optional "fill":true closes the outline with translucent fill); label "at":[x,y],"text" (short tag), optional "size":"s"|"m"|"l"; pointer "at"; text "text" (one large line; every step's text lines stack on one panel, whiteboard style: use them for practice problems and worked math, one step per line; "size":"s"|"m"|"l", default m; the first may set "at":[x,y], the panel's top-left in empty space); any shape "color": red/blue/green/yellow/white. Optional step "hit":[x,y,w,h] (screenshot area); "timeout" 5-120. Drawings stay through later asks until Close, Esc or your next draw, which replaces them. Don't repeat captions or claim it appeared unless this returns "Guide shown". Re-read after layout changes.
+Shape keys, no others: rect/circle "rect":[x,y,w,h] (circle may be an ellipse; add "fill":true for a translucent diagram part at those exact bounds); arrow/line "points":[[x,y],[x,y]] (exactly 2; path for more); path "points":[[x,y],...] (2-256 points; use "smooth":true for a smooth curve through these points, omit for sharp corners; optional "curve":true instead uses cubic Béziers: start, control1, control2, end, then groups of control1, control2, end, 4-64 points total; optional "fill":true closes the outline with translucent fill); label "at":[x,y],"text" (short tag), optional "size":"s"|"m"|"l"; pointer "at"; word "at":[x,y],"text" (1-3 words centered on that point inside a figure: table cells, axis numbers); text "text" (one large line; every step's text lines stack on one panel, whiteboard style: use them for practice problems and worked math, one step per line; "size":"s"|"m"|"l", default m; the first may set "at":[x,y], the panel's top-left in empty space); any shape "color": red/blue/green/yellow/white. Optional step "hit":[x,y,w,h] (screenshot area); "timeout" 5-120. Drawings stay through later asks until Close, Esc or your next draw, which replaces them. Don't repeat captions or claim it appeared unless this returns "Guide shown". Re-read after layout changes.
 """
 
 DRAW_TOOL = f"""
@@ -802,7 +809,8 @@ Drawing: draw in your answer like a teacher at a whiteboard, no tool, whenever t
 [DRAW:shape points style:label] e.g. [DRAW:circle 420,180 40 yellow:Sun], [DRAW:circle 140,30 20 yellow click:Insert] Click Insert., [DRAW:circle 300,190 90 blue fill:Gear:card] (your own figure).
 - points: x,y picture pixels; add :screenN unless on Request screen. No picture yet: --look first.
 - arrow x1,y1 x2,y2 (a middle point bends it) · line x1,y1 x2,y2 ... · curve x1,y1 x2,y2 ... (graphs) · circle x,y r or x1,y1 x2,y2 · box x1,y1 x2,y2 · highlight x1,y1 x2,y2 (a whole term) · dot x,y · angle vx,vy ax,ay bx,by.
-- text x,y:words: one line of working (<45 chars; $TeX$ ok). Lines stack below the first, one step each (a synthetic division row, the next equation), signs kept.
+- text x,y:words: one line of working (<45 chars; $TeX$ ok). Lines stack below the first, one step each (a synthetic division row, the next equation), signs kept; never in a figure.
+- word x,y:words: 1-3 words printed centered on x,y, in the figure: a table or Punnett cell, an axis number, a value on a part.
 - style: green right, red mistake, yellow look here, white axes, else blue. label: 1-4 words not printed there.
 - Nothing on screen to mark (an object, a cell, a gear, a process, a proof), screen picture or not, follow-up or not: end every tag with :card after its label, points on a blank 600x380 card (x 30-570, y 30-350), no --look. Draw it like a flat textbook figure: real silhouette and proportions, back to front (body, insides, arrows), parts touch where they join, 8-25 marks; several tags before one sentence build its part. fill = solid part; around N x,y copies a mark round a centre (teeth, spokes); repeat N dx,dy copies it in a row.
 Check every number first. Mark exactly what each sentence names: rings hug, arrows stop short, nothing crosses text they need; your own figure goes in empty space. Explaining: what it is in a sentence, then each part in order, a tag starting almost every sentence; one idea per plain sentence, no lists or headings, past the 3-sentence limit if needed; end with a short question that has them use it. Work a problem to the end on the board. At most 12 tagged sentences; [DRAW:clear] starts over.
@@ -5107,7 +5115,8 @@ def checkpoint(**values):
     if not TURN: return
     TURN.update(values)
     keys = ['id', 'pid', 'status', 'step_times', 'confirmed', 'model', 'escalated', 'escalate_why', 'attempt_usd', 'attempt_usage',
-            'first_answer_secs', 'done_secs', 'handoff_secs', 'handoff_ids', 'outcome', 'first_token_secs', 'first_voice_secs', 'draw_step_secs']
+            'first_answer_secs', 'done_secs', 'handoff_secs', 'handoff_ids', 'outcome', 'first_token_secs', 'first_voice_secs', 'draw_step_secs',
+            'ready_worker', 'worker_wait_secs', 'model_guess_wrong']
     if not TURN.get('_checkpointed'):
         keys += ['at', 'task', 'live', 'cursor', 'started']
         TURN['_checkpointed'] = True
@@ -5172,7 +5181,11 @@ TIPS = ['Say "remember …" and Atticus keeps it as a rule.',
         'Say "when I say study mode, open …" to make your own instant command.',
         'Ask "where do I click to …" and a ring marks the spot.',
         'Press the shortcut and start typing to ask in words.',
-        'Sonnet gives better answers on hard tasks. Settings → Intelligence → Balanced uses it for real work.']
+        'Sonnet gives better answers on hard tasks. Settings → Intelligence → Balanced uses it for real work.',
+        'Hold the shortcut, circle anything on screen and ask "what is this?"',
+        'Say "explain this and draw it" for a step-by-step sketch.',
+        'In a call, press ⌘↩ for what to say next.']
+READY_TIP = 'Asks can start faster: turn on Keep Claude ready in Settings → General. It uses about 250 MB of memory.'
 SUPPORT = ['Enjoying Atticus? Leave a tip →',
            'Atticus is free. A small tip keeps it that way →',
            'Made by one person. A tip helps a lot →',
@@ -5255,7 +5268,8 @@ def tip(reply, taught=''):
     if not tips or time.time() - os.path.getmtime(stamp) < 6 * 3600:
         return
     Path(stamp).write_text(str(n + 1))
-    say('i', TIPS[n % len(TIPS)])
+    pool = TIPS + ([] if pref('keepReady', False) else [READY_TIP])
+    say('i', pool[n % len(pool)])
 
 
 def plan():
@@ -6811,6 +6825,31 @@ def start_ai(model=None, *, walkthrough=False):
     return start_claude(model or ask_model(), walkthrough=walkthrough)
 
 
+def spare_wait(warm):
+    """Settings → Keep Claude ready: this --wait started before any key and waits for the key-down line, {"env": this ask's values}.
+    Until then its Claude is replaced when the settings it was built from change or it is 10 minutes old (sign-in tokens refresh).
+    Atticus quitting or crashing closes stdin, which ends it and its Claude. Returns (Claude, whether the one waiting was still good)."""
+    def built():
+        model = ask_model()
+        return client(), model, do_prompt(system_prompt(ASK_FIRST if pref('safe', True) else NEVER, model)), server()
+    key, born, line, good = built(), time.time(), '', True
+    while not line:
+        if os.getppid() == 1: sys.exit(0)   # Atticus is gone
+        if select.select([sys.stdin], [], [], 10)[0]:
+            line = sys.stdin.readline()
+            if not line: sys.exit(0)
+            try: env = {k: str(v) for k, v in json.loads(line)['env'].items() if k.startswith('ATTICUS_')}
+            except (ValueError, KeyError, TypeError, AttributeError): env = {}
+            private_json(os.path.join(os.environ['ATTICUS_ASK'], ASK_ENV), env)
+            os.environ.update(env); os.environ.pop('ATTICUS_SPARE', None)   # a Claude started from here on gets this ask's values directly
+        now = built()
+        good = now == key and not (warm and time.time() - born >= 600)
+        if not good:
+            if warm: stop_claude(warm)
+            warm, key, born = start_ai(), now, time.time()
+    return warm, good
+
+
 def start_claude(model=None, agent=None, *, walkthrough=False):
     """`claude -p` started ahead, waiting for the request on stdin: its ~1 s startup happens while the user is still talking."""
     claude = os.environ.get('ATTICUS_CLAUDE') or shutil.which('claude')
@@ -7124,6 +7163,7 @@ def run(task, p=None, shots=(), *, request=None, main_only=False, routing_retry=
                 say('!', 'setup')
                 return c['text'] + ' Open Atticus Settings to finish setup.', 0, []
             if getattr(p, 'ask', ''): save_request(p.ask, main_ask(task, request)[0])
+    wrote = time.monotonic()
     p.waiting = threading.Event()
     if getattr(p, 'ask', '') and getattr(p, 'relaying', False) is not True and os.environ.get('ATTICUS_RELAY_ACTIVE') != str(os.getpid()):
         p.relaying = True
@@ -7235,6 +7275,8 @@ def run(task, p=None, shots=(), *, request=None, main_only=False, routing_retry=
         move.thread = threading.Thread(target=move.watch, daemon=True); move.thread.start()
     try:
         for line in p.stdout:
+            if '_worker_wait' in TURN:   # Claude's first line (init) comes once it is up and has the request
+                TURN['worker_wait_secs'] = round(TURN.pop('_worker_wait') + max(0, time.monotonic() - wrote), 2)
             try:
                 j = json.loads(line)
             except ValueError:
@@ -8083,8 +8125,8 @@ def drawing(data, mappings=None, *, trace=False, raw_shapes=None):
         for shape in shapes:
             if not isinstance(shape,dict) or set(shape) - {'kind','rect','at','points','text','color','size','fill','curve','smooth','dashed'}: raise ValueError('Invalid shape')
             kind = shape.get('kind')
-            if kind not in ('rect','circle','arrow','line','path','label','pointer','text'): raise ValueError('Invalid shape kind')
-            fields = {'rect','fill','dashed'} if kind in ('rect','circle') else {'at','text','size'} if kind in ('label','text') else {'at'} if kind == 'pointer' else {'points','curve','smooth','fill','dashed'} if kind == 'path' else {'points','dashed'}
+            if kind not in ('rect','circle','arrow','line','path','label','pointer','text','word'): raise ValueError('Invalid shape kind')
+            fields = {'rect','fill','dashed'} if kind in ('rect','circle') else {'at','text','size'} if kind in ('label','text','word') else {'at'} if kind == 'pointer' else {'points','curve','smooth','fill','dashed'} if kind == 'path' else {'points','dashed'}
             if set(shape) - {'kind','color'} - fields: raise ValueError('Coordinates do not match shape kind')
             if shape.get('color','red') not in ('red','blue','green','yellow','white'): raise ValueError('Invalid color')
             if 'fill' in shape and type(shape['fill']) is not bool: raise ValueError('Fill must be true or false')
@@ -8100,6 +8142,10 @@ def drawing(data, mappings=None, *, trace=False, raw_shapes=None):
                 if 'at' in shape: value['at'] = point(shape['at'])
                 if not isinstance(shape.get('text'),str) or not 1 <= len(shape['text']) <= 300: raise ValueError('Invalid text')
                 if shape.get('size','m') not in ('s','m','l'): raise ValueError('Text size is s, m or l')
+            elif kind == 'word':   # short words centered on their point: a table cell, an axis number
+                value['at'] = point(shape.get('at'))
+                if not isinstance(shape.get('text'),str) or not 1 <= len(shape['text']) <= 40: raise ValueError('Invalid word')
+                if shape.get('size','m') not in ('s','m','l'): raise ValueError('Word size is s, m or l')
             elif kind in ('pointer','label'):
                 if 'at' in shape: value['at'] = point(shape['at'])
                 elif not step.get('target'): raise ValueError('Shape needs at or AX target')
@@ -8174,7 +8220,7 @@ _DRAW_ALIASES = {'underline': 'line', 'ring': 'circle', 'oval': 'circle', 'ellip
                  'marker': 'highlight', 'point': 'dot', 'label': 'text', 'note': 'text', 'path': 'curve', 'erase': 'clear'}
 _DRAW_TONES = {'blue': 'blue', 'green': 'green', 'good': 'green', 'red': 'red', 'bad': 'red', 'threat': 'red', 'white': 'white', 'yellow': 'yellow',
                'purple': 'yellow', 'violet': 'yellow', 'amber': 'yellow', 'orange': 'yellow', 'warn': 'yellow'}   # Atticus's own five colors
-_DRAW_NEEDS = {'arrow': 2, 'line': 2, 'curve': 2, 'box': 2, 'highlight': 2, 'dot': 1, 'angle': 3, 'text': 1, 'circle': 1}
+_DRAW_NEEDS = {'arrow': 2, 'line': 2, 'curve': 2, 'box': 2, 'highlight': 2, 'dot': 1, 'angle': 3, 'text': 1, 'word': 1, 'circle': 1}
 _GUIDE_START = re.compile(r'\[\s*(?:(?:DRAW|STEPS?|PLAN)\s*(?::|$)|DONE\s*(?:\]|$))', re.I)
 _DRAW_PARTIAL = re.compile(r'\[\s*(?:D(?:R(?:A(?:W)?)?|O(?:N(?:E)?)?)?|S(?:T(?:E(?:P(?:S)?)?)?)?|P(?:L(?:A(?:N)?)?)?)?\s*$', re.I)   # a tag's first characters, still arriving
 _DRAW_WHOLE = re.compile(r'\[\s*DRAW\s*:(.*)\]', re.I | re.S)
@@ -8253,16 +8299,17 @@ def parse_draw(raw):
     if separator and caption.strip() and prefix.strip().lower() in _DRAW_TONES:
         tone = tone or _DRAW_TONES[prefix.strip().lower()]
         label = caption.strip()   # a colon-delimited style field is not part of the caption
-    while label and (tail := label.rsplit(' ', 1)[-1].lower()) in {*_DRAW_TONES, 'dashed', 'bold'} and (' ' in label or shape != 'text'):
+    while label and (tail := label.rsplit(' ', 1)[-1].lower()) in {*_DRAW_TONES, 'dashed', 'bold'} and (' ' in label or shape not in ('text', 'word')):
         tone = tone or _DRAW_TONES.get(tail, '')   # style written after the label is still style
         dashed = dashed or tail == 'dashed'
         label = label[:-len(tail)].rstrip(' ,;')
     if shape != 'text' and ':' in label: label = label.rpartition(':')[2].strip() or label.replace(':', ' ').strip()   # "Tooth:card around …:Big teeth"
     label = _short(label, 52 if shape == 'text' else 32)
-    if len(points) < _DRAW_NEEDS[shape] or shape == 'text' and not label: return None
+    if len(points) < _DRAW_NEEDS[shape] or shape in ('text', 'word') and not label: return None
     pen = {'color': tone or ('yellow' if shape == 'highlight' else 'blue')}
     def box(a, b): return [min(a[0], b[0]), min(a[1], b[1]), abs(b[0] - a[0]) or 1, abs(b[1] - a[1]) or 1]
     if shape == 'text': return {'screen': screen, 'shapes': [{'kind': 'text', 'at': points[0], 'text': label, **({'color': tone} if tone else {})}]}
+    if shape == 'word': return {'screen': screen, 'shapes': [{'kind': 'word', 'at': points[0], 'text': label[:40], **({'color': tone} if tone else {})}]}
     if shape == 'circle':
         if len(points) == 1:
             radius = _DRAW_RADIUS.search(_DRAW_PAIR.sub(' ', args))
@@ -9927,8 +9974,10 @@ def main():
     state_dir = tempfile.mkdtemp(prefix='atticus-hands-')
     atexit.register(shutil.rmtree, state_dir, True)
     os.environ['ATTICUS_HANDS_STATE'] = os.path.join(state_dir, 'hands.json')
+    spare = args == ['--wait'] and os.environ.get('ATTICUS_SPARE') == '1'
     warm = start_ai() if args == ['--wait'] else None   # Atticus.app: started at key-down, request comes on stdin at release
     os.environ['ATTICUS_ASK'] = warm.ask if warm else state_dir
+    if spare: warm, spare = spare_wait(warm)
     shots = []
     snap = threading.Thread(target=lambda: shots.extend(look()), daemon=True)   # only started when readable context is thin
     snap.shots = shots
@@ -9959,10 +10008,12 @@ def main():
     displays = threading.Thread(target=lambda: displays.screens.extend(screens()), daemon=True)   # key-down too: off the path to the model
     displays.screens = []; displays.start()
     remaining, done, marks, drawn, card, pointer = None, [], None, None, '', []
+    released = ready = time.time()
     if args == ['--wait']:   # "<app the user is in now>\t<request>", even if Claude could not start
         line = sys.stdin.readline().strip()
         if line.startswith('{'):
             request = json.loads(line)
+            if type(request.get('released')) in (int, float): released = request['released']
             front_now, task = request['front'], request['task']
             if not isinstance(front_now, str): front_now = ''
             remaining, done, marks, drawn = request.get('remaining'), request.get('done', []), request.get('point'), request.get('drawing')
@@ -9978,6 +10029,7 @@ def main():
         atexit.register(lambda p=path: os.path.exists(p) and os.remove(p))
     confirmed_task = task
     begin_turn(task)
+    if args == ['--wait']: TURN.update(ready_worker=spare, _worker_wait=max(0, ready - released))   # this Python started after the release
     if not reading_started and not selection_context() and pref('screen', 'auto') != 'never':
         reading.start()
         reading_started = True
@@ -10028,6 +10080,7 @@ def main():
     route = 'work' if marked or drawn or pointer else ask_route(confirmed_task)
     model = ask_model(route)
     TURN['model'] = model
+    if warm: TURN['model_guess_wrong'] = warm.atticus_model != model
     if (warm.atticus_model if warm else main_model()) != model:   # the key-down worker guessed before the words; the startup overlaps the reads below
         if warm: stop_claude(warm)
         warm = start_ai(model)
