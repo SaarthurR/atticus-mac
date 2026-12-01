@@ -1,8 +1,8 @@
 <!doctype html>
 <html><head><meta charset="utf-8">
-<!-- Atticus first-run window, ten steps: welcome, AI, work model (Claude plans only), Mac access, try it, dictation, show me how, improve, tip and all set. Atticus.swift loads this (orbs.js goes in place of
-     the marker), calls ob.set({...}) every second with which permissions are on, mirrors the box's calls into ob.app(call, arg),
-     and gets {do:'grant', id} / {do:'provider', ...} / {do:'done'} back. -->
+<!-- Atticus first-run window, eleven steps: welcome, AI, Mac access, try it (a first task), work model (Claude plans only), dictation, show me how, Meeting Copilot, improve, tip and all set.
+     Atticus.swift loads this (orbs.js goes in place of the marker), calls ob.set({...}) every second with which permissions are on, mirrors the box's
+     calls into ob.app(call, arg), and gets {do:'grant', id} / {do:'provider', ...} / {do:'task', task, outcome} / {do:'done'} back. -->
 <style>
 /*TOKENS*/
   :root {
@@ -153,7 +153,8 @@
     box-shadow: 0 0 0 .5px rgba(var(--black-rgb),.3), 0 0 0 4px rgba(var(--blue-rgb),.18), 0 0 24px rgba(var(--blue-rgb),.45); }
   .key.yes { color: rgb(var(--white-rgb)); background: linear-gradient(rgb(var(--green-top-rgb)), var(--green));
     box-shadow: 0 0 0 .5px rgba(var(--black-rgb),.3), 0 0 0 4px rgba(var(--green-traffic-rgb),.16), 0 0 24px rgba(var(--green-traffic-rgb),.4); transition-duration: var(--t-slow); }
-  #live-title { margin-top: 22px; font: 600 16px/1.3 system-ui; letter-spacing: -.01em; animation: rise var(--t-slow) var(--ease); }
+  #live-title, #tryask, #dictate-say { font: 600 16px/1.3 system-ui; letter-spacing: -.01em; color: var(--fg); }   /* what to say is the step's main line, not a hint */
+  #live-title { margin-top: 22px; animation: rise var(--t-slow) var(--ease); }
   #live-said { margin-top: 4px; min-height: 18px; font-size: 13px; line-height: 1.4; color: var(--fg2);
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   #live.listen #live-title { color: var(--accent); } #live.done #live-title { color: var(--ok-text); } #live.error #live-title { color: var(--warn); }
@@ -164,6 +165,9 @@
   .says { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; align-items: center; margin-top: 14px; }
   .says span { font-size: 12px; color: var(--fg3); margin-right: 2px; }
   .says i { font: 12px system-ui; font-style: normal; padding: 5px 11px; border-radius: 13px; color: var(--fg2); background: var(--card); box-shadow: inset 0 0 0 .5px var(--line); }
+  #tryask { margin-top: 18px; } #tryask :is(span, i) { font: inherit; color: inherit; margin: 0; padding: 0; background: none; box-shadow: none; }
+  #tryask .check { width: 20px; height: 20px; } #tryask.ok .check { display: block; } #try .stage { margin-top: 18px; }
+  #dictate-say { margin: 24px 0 0; max-width: 420px; text-wrap: balance; }
 
   /* show me how: one held ask on a small screen, built from Atticus's own parts at their real sizes, scaled to fit (--s): the shortcut
      keys, the box in its corner (ui.html's card on the native glass tint), and TalkPen's fading trail around a photo the mouse circles.
@@ -202,8 +206,41 @@
   .demo .elapsed { margin-top: 16px; font-size: 10.5px; line-height: 16px; color: var(--fg2); }
   .demo .pen { left: 0; top: 0; width: 640px; height: 300px; }
   .demo .cursor { left: 0; top: 0; filter: drop-shadow(0 1px 1.5px rgba(var(--black-rgb),.35)); }
-  #showkeys { margin-top: 16px; gap: 8px; }
-  #showkeys .key { height: 36px; min-width: 36px; padding: 0 10px; border-radius: 8px; font-size: 15px; } #showkeys .key.wide { min-width: 100px; font-size: 13px; }
+  #showkeys, #meetkeys { margin-top: 16px; gap: 8px; }
+  :is(#showkeys, #meetkeys) .key { height: 36px; min-width: 36px; padding: 0 10px; border-radius: 8px; font-size: 15px; } #showkeys .key.wide { min-width: 100px; font-size: 13px; }
+  /* Meeting Copilot: a call with live captions, then ⌘↩ and the panel's answer card, at meeting.html's own sizes. drawMeet paints each moment */
+  .demo .call { left: 14px; top: 23px; width: 330px; height: 254px; border-radius: 12px; overflow: hidden; color: rgb(var(--gray-96-rgb)); background: rgb(var(--gray-15-rgb));
+    box-shadow: 0 0 0 .5px rgba(var(--black-rgb),.3), 0 8px 24px rgba(var(--black-rgb),.18); }
+  .demo .call > i { position: absolute; top: 11px; left: 12px; width: 10px; height: 10px; border-radius: 50%; background: rgba(var(--white-rgb),.18); }
+  .demo .call > i + i { left: 28px; } .demo .call > i + i + i { left: 44px; }
+  .demo .call > span { position: absolute; top: 8px; left: 0; right: 0; text-align: center; font: 500 11px/16px system-ui; color: rgb(var(--gray-63-rgb)); }
+  .demo .tiles { position: absolute; left: 10px; right: 10px; top: 32px; height: 112px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .demo .tile { position: relative; display: grid; place-items: center; border-radius: 8px; background: rgba(var(--white-rgb),.06); transition: box-shadow var(--t-base) var(--ease); }
+  .demo .tile.talk { box-shadow: inset 0 0 0 1.5px rgb(var(--green-rgb)); }
+  .demo .tile b { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font: 600 16px system-ui; color: rgb(var(--white-rgb)); background: var(--c); }
+  .demo .tile span { position: absolute; left: 8px; bottom: 6px; font-size: 10px; color: rgb(var(--gray-78-rgb)); }
+  .demo .cc { position: absolute; left: 10px; right: 10px; top: 154px; height: 56px; border-radius: 8px; overflow: hidden; background: rgba(var(--black-rgb),.55); }
+  .demo .cc div { position: absolute; left: 12px; right: 12px; top: 10px; height: 36px; overflow: hidden; }
+  .demo .cc p { margin: 0; font-size: 12px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .demo .cc b { margin-right: 5px; font-weight: 600; color: rgb(var(--gray-78-rgb)); }
+  .demo .ctl { position: absolute; left: 0; right: 0; bottom: 12px; display: flex; gap: 8px; justify-content: center; }
+  .demo .ctl i { width: 22px; height: 22px; border-radius: 11px; background: rgba(var(--white-rgb),.12); } .demo .ctl i:last-child { width: 36px; background: rgb(var(--red-rgb)); }
+  .demo .cop { left: 356px; top: 23px; width: 270px; height: 254px; box-sizing: border-box; padding: 12px 14px; border-radius: 16px; overflow: hidden; font-size: 13px; line-height: 1.4;
+    color: rgb(var(--gray-96-rgb)); background: rgba(var(--gray-7-rgb),.85); -webkit-backdrop-filter: blur(24px) saturate(1.6); backdrop-filter: blur(24px) saturate(1.6);
+    box-shadow: 0 0 0 .5px rgba(var(--black-rgb),.3), 0 12px 32px rgba(var(--black-rgb),.35); --fg3: rgb(var(--gray-56-rgb)); --line: rgba(var(--white-rgb),.12); }
+  .demo .cop header { display: flex; align-items: center; gap: 8px; min-height: 34px; }
+  .demo .cop canvas { width: 30px; height: 30px; flex: none; margin-left: -3px; }
+  .demo .cop header b { display: block; font-size: 13px; font-weight: 600; letter-spacing: -.1px; }
+  .demo .cop header span { display: block; font-size: 11.5px; color: rgb(var(--gray-63-rgb)); font-variant-numeric: tabular-nums; }
+  .demo .question { padding: 12px; margin: 12px 0 0; border-radius: 11px; opacity: 0; background: rgba(var(--white-rgb),.06); box-shadow: inset 0 0 0 .5px var(--line); }
+  .demo .question .meta { font-size: 11px; color: var(--fg3); font-variant-numeric: tabular-nums; }
+  .demo .question p { margin: 4px 0 0; font-size: 12.5px; line-height: 1.4; }
+  .demo .question .wait { margin-top: 9px; font-size: 12px; color: var(--fg3); }
+  .demo .response { margin-top: 10px; padding-top: 10px; border-top: .5px solid var(--line); }
+  .demo .response :is(strong, span) { display: block; font-size: 12.5px; line-height: 1.45; }
+  .demo .response strong { font-weight: 600; }
+  .demo .response span { position: relative; margin-top: 3px; padding-left: 12px; }
+  .demo .response span::before { content: ""; position: absolute; left: 2px; top: .62em; width: 4px; height: 4px; border-radius: 50%; background: var(--fg3); }
   @keyframes in { from { opacity: 0; transform: translateY(5px); } }
   @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
   @keyframes blink { 50% { opacity: 0; } }
@@ -323,6 +360,27 @@
   </div></div>
 </section>
 
+<section class="page" id="perms">
+  <h2 class="r">Set up Mac access</h2>
+  <p class="sub r">Allow Atticus to hear you, see your screen and control your Mac.</p>
+  <div class="list r" id="list"></div>
+  <div class="note r" id="perms-note">Still says Allow after you switched it on? Click Allow again.</div>
+  <div id="perms-done" class="r">Mac access is ready.</div>
+</section>
+
+
+<section class="page" id="try">
+  <h2 class="r" id="try-h">Now try it</h2>
+  <p class="sub r" id="try-talk">Hold the keys, say what you want, then let go.</p>
+  <div id="block" hidden><span id="block-text"></span><button class="allow" id="block-fix"></button></div>
+  <div class="says r" id="tryask"><span>Say</span><i>“What’s on my screen?”</i><svg class="check" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="11"/><path d="M6.5 11.3l3 3 6-6.3"/></svg></div>
+  <div class="stage r idle" id="live" aria-live="polite">
+    <div class="keys" id="trykeys"><div class="key">⌃</div><div class="key">⌥</div><div class="key wide">Space</div></div>
+    <div id="live-title">Ready</div>
+    <div id="live-said"></div>
+  </div>
+</section>
+
 <section class="page" id="model">
   <h2 class="r" id="model-h">Pick a work model</h2>
   <p class="sub r">Atticus uses it for bigger asks.</p>
@@ -342,32 +400,12 @@
   </div>
 </section>
 
-<section class="page" id="perms">
-  <h2 class="r">Set up Mac access</h2>
-  <p class="sub r">Allow Atticus to hear you, see your screen and control your Mac.</p>
-  <div class="list r" id="list"></div>
-  <div class="note r" id="perms-note">Still says Allow after you switched it on? Click Allow again.</div>
-  <div id="perms-done" class="r">Mac access is ready.</div>
-</section>
-
-
-<section class="page" id="try">
-  <h2 class="r">Now try it</h2>
-  <p class="sub r" id="try-talk">Hold the keys, say what you want, then let go.</p>
-  <div id="block" hidden><span id="block-text"></span><button class="allow" id="block-fix"></button></div>
-  <div class="stage r idle" id="live" aria-live="polite">
-    <div class="keys" id="trykeys"><div class="key">⌃</div><div class="key">⌥</div><div class="key wide">Space</div></div>
-    <div id="live-title">Ready</div>
-    <div id="live-said"></div>
-  </div>
-  <div class="says r"><span>Try</span><i>“Hey Atticus, what’s up?”</i></div>
-</section>
-
 <section class="page" id="dictate">
   <h2 class="r">Dictation</h2>
   <p class="sub r" id="dictate-talk"></p>
   <div class="keys r" id="dictatekeys" style="margin-top:24px"></div>
-  <textarea class="fld r" id="dictate-field" aria-label="Dictation practice" placeholder="Try dictating here" style="max-width:480px;height:140px;padding:12px;margin-top:24px;resize:none"></textarea>
+  <p class="r" id="dictate-say" hidden><span>Hold</span> <span id="dictate-key"></span> <span>and say:</span> “Hey, running five minutes late, see you soon.”</p>
+  <textarea class="fld r" id="dictate-field" aria-label="Dictation practice" placeholder="Try dictating here" style="max-width:480px;height:140px;padding:12px;margin-top:12px;resize:none"></textarea>
 </section>
 
 <section class="page" id="show">
@@ -422,6 +460,29 @@
     <span hidden id="show-q">What is this?</span><span hidden id="show-a">A flat white, with a latte-art heart on top.</span>
   </div></div>
   <div class="keys r" id="showkeys"><div class="key">⌃</div><div class="key">⌥</div><div class="key wide">Space</div></div>
+</section>
+
+<section class="page" id="meeting">
+  <h2 class="r">Meeting Copilot</h2>
+  <p class="sub r">On a call, press ⌘↩ and Atticus tells you what to say.</p>
+  <div class="demo r" aria-hidden="true"><div class="scr">
+    <div class="call"><i></i><i></i><i></i><span>Weekly sync</span>
+      <div class="tiles"><div class="tile" style="--c:rgb(var(--teal-rgb))"><b>D</b><span>Dana</span></div><div class="tile" style="--c:rgb(var(--indigo-rgb))"><b>Y</b><span>You</span></div></div>
+      <div class="cc"><div>
+        <p><b>Dana</b>Thanks, that demo was really helpful.</p>
+        <p><b>Dana</b>Before we go, one quick question.</p>
+        <p><b>Dana</b>How long does setup usually take?</p>
+      </div></div>
+      <div class="ctl"><i></i><i></i><i></i></div>
+    </div>
+    <div class="cop">
+      <header><canvas></canvas><div><b>Meeting Copilot</b><span>Listening · 12:04</span></div></header>
+      <article class="question"><div class="meta">You asked · 12:04</div><p>“What should I say?”</p><div class="wait">Waiting…</div>
+        <div class="response"><strong>About a week for most teams.</strong><span>Day one: connect your accounts.</span><span>We handle the data import for you.</span></div></article>
+    </div>
+  </div></div>
+  <div class="keys r" id="meetkeys"><div class="key">⌘</div><div class="key">↩</div></div>
+  <p class="note r">It’s on. You can turn it off in Settings → Meetings.</p>
 </section>
 
 <section class="page" id="improve">
@@ -481,7 +542,7 @@
 <script type="module">
   const $ = id => document.getElementById(id);
   const post = m => window.webkit?.messageHandlers.ob.postMessage(m);
-  const pages = ['welcome', 'ai', 'model', 'perms', 'try', 'dictate', 'show', 'improve', 'tip', 'done'];
+  const pages = ['welcome', 'ai', 'perms', 'try', 'model', 'dictate', 'show', 'meeting', 'improve', 'tip', 'done'];
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let practice = null;
   let cur = '', orbWake = null, ahead = 0, arrivedReady = false, askedLocal = false, ideaTimer = 0, ideaAt = 0;
@@ -515,7 +576,7 @@
     if (id === 'ai' && !askedLocal && !saved.apiBase) { askedLocal = true; post({ do: 'localServers' }); }
     paint();
     if (id === 'dictate') $('dictate-field').focus();
-    if (id === 'show') playDemo(); else cancelAnimationFrame(demoFrame);
+    if (demos[id]) playDemo(); else cancelAnimationFrame(demoFrame);
   };
   // Once its job is done, a step moves on by itself, unless it was already done when you got there.
   const autoAhead = (id, ms) => {
@@ -554,7 +615,7 @@
 
   // Back and Continue: Continue is the main button once the step's job is done; until then it says you can come back to it.
   const paint = () => {
-    const done = cur === 'try' ? tried : ['model', 'dictate', 'show', 'improve', 'tip', 'done'].includes(cur) || ready(cur);
+    const done = cur === 'try' ? tried : ['model', 'dictate', 'show', 'meeting', 'improve', 'tip', 'done'].includes(cur) || ready(cur);
     $('later').hidden = cur !== 'improve';
     $('next').textContent = cur === 'improve' ? 'Help Improve' : cur === 'tip' ? 'Next' : cur === 'done' ? doneNext : done ? 'Continue' : cur === 'try' ? 'Try It Later' : 'Skip for Now';
     $('next').classList.toggle('quiet', !done);
@@ -627,11 +688,12 @@
       paintProv(); if ($('srv-base').value) probe(); else $('srv-base').focus();
     } else if (pick !== provider) use(pick);
   });
-  // Plip web/index.html Segmented (d_), MIT, LICENSE-Plip: providers are one keyboard choice.
-  document.querySelector('#ai [role=radiogroup]').onkeydown = e => {
+  // Plip web/index.html Segmented (d_), MIT, LICENSE-Plip: the providers are one keyboard choice.
+  const providers = document.querySelector('#ai [role=radiogroup]');
+  providers.onkeydown = e => {
     const step = ['ArrowRight', 'ArrowDown'].includes(e.key) ? 1 : ['ArrowLeft', 'ArrowUp'].includes(e.key) ? -1 : 0;
-    if (!step || !e.target.matches('.opt')) return;
-    e.preventDefault(); const options = [...document.querySelectorAll('.opt')], i = options.indexOf(e.target);
+    if (!step || !e.target.matches('[role=radio]')) return;
+    e.preventDefault(); const options = [...providers.querySelectorAll('[role=radio]')], i = options.indexOf(e.target);
     const next = options[(i + step + options.length) % options.length]; next.click(); next.focus();
   };
   document.querySelectorAll('#srv .chip').forEach(c => c.onclick = () => { $('srv-base').value = c.dataset.base; $('srv-model').value = ''; paintProv(); probe(); });
@@ -651,6 +713,13 @@
     $('block-text').textContent = b[0];
     if (!$('block-fix').classList.contains('wait')) $('block-fix').textContent = b[1];
     $('block-fix').onclick = typeof b[2] === 'function' ? b[2] : () => grant($('block-fix'), b[2]);
+  };
+  // One first task to say (Plip tour.py's TASKS), and how each ask on this step went (its RESULTS), saved by Atticus.swift.
+  const task = 'explain'; let asking = false;
+  const result = outcome => {   // done, failed or stopped: once per ask
+    if (!asking) return;
+    asking = false; post({ do: 'task', task, outcome });
+    if (outcome === 'done') $('tryask').classList.add('ok');
   };
   // The live line follows the box: Atticus.swift mirrors each of the box's calls here while setup is open.
   let liveState = 'idle', liveSaid = '';
@@ -713,14 +782,16 @@
     app(call, v) {   // the box's own calls, mirrored
       if (cur !== 'try') return;
       const tag = call === 'line' && typeof v === 'string' ? v[0] : '';   // ui.line's tags: … the answer arriving, ✓ the final one; steps, points and tips stay in the box
+      if (call === 'stopped' && v) result('stopped');   // Esc or the shortcut cut it off; an empty one is nothing heard
+      if (call === 'listen') asking = v !== 'dict';   // an ask starts; dictation isn't one
       if (call === 'listen' && v !== 'dict') live('listen', '');
       else if (call === 'words' && ['listen', 'think'].includes(liveState)) live(liveState, String(v || ''));
       else if (call === 'think') live('think');
       else if (tag === '…' && v.length > 2) live('answer', v.slice(2));
-      else if (tag === '✓') live('done', v.slice(2));
-      else if (call === 'finished' && ['think', 'answer'].includes(liveState)) live('done');   // the worker always exits: an error or a ✓ already said how it went
-      else if (call === 'msg' && v) live('error', String(v));
-      else if ((call === 'msg' || call === 'stopped') && ['listen', 'think'].includes(liveState)) live('idle', '');
+      else if (tag === '✓') { live('done', v.slice(2)); result('done'); }
+      else if (call === 'finished' && ['think', 'answer'].includes(liveState)) { live('done'); result('done'); }   // the worker always exits: an error or a ✓ already said how it went
+      else if (call === 'msg' && v) { live('error', String(v)); result('failed'); }
+      else if ((call === 'msg' || call === 'stopped') && ['listen', 'think'].includes(liveState)) { live('idle', ''); asking = false; }   // nothing heard: no ask to count
     },
     plan(c) {   // the AI client: installed, signed in, paid plan? The row says which, the button fixes it
       if (want && c.client !== want) return; want = null;
@@ -759,6 +830,7 @@
       const key = p.dictateHotkeyLabel;
       const reason = !key ? 'Choose a dictation shortcut in Settings.' : p.dictateHotkeyTaken ? 'This shortcut is in use by another app.' : p.globeTaken ? 'Set the Globe key to Do Nothing in Keyboard Settings.' : p.paused ? 'Atticus is paused.' : last && !last.ax ? 'Allow Accessibility on the Mac access page.' : '';
       $('dictate-talk').textContent = reason || 'Hold the keys and say anything.';
+      $('dictate-key').textContent = key || ''; $('dictate-say').hidden = !!reason;
       if ($('dictatekeys').textContent !== (key || '')) $('dictatekeys').replaceChildren(...capsOf(key || '').map(c => Object.assign(document.createElement('div'), { className: c.length > 3 ? 'key wide' : 'key', textContent: c })));
       $('idea-dict').hidden = !key; $('idea-key').replaceChildren(...capsOf(key || '').map(c => Object.assign(document.createElement('kbd'), { textContent: c })));
       if (p.hotkeyLabel && p.hotkeyLabel !== talkLabel) {   // the talk shortcut as set; redrawn only when it changes, so held keys stay lit
@@ -797,8 +869,8 @@
   const SPRING = [0, .057, .184, .334, .48, .61, .717, .801, .865, .912, .946, .969, .984, .993, .999, 1.002, 1];   // --spring
   const spring = p => { const x = Math.min(1, Math.max(0, p)) * (SPRING.length - 1), i = Math.min(SPRING.length - 2, Math.floor(x)); return SPRING[i] + (SPRING[i + 1] - SPRING[i]) * (x - i); };
   const span = (t, from, ms) => Math.min(1, Math.max(0, (t - from) / ms));
-  // still: Reduce Motion's one frame, the trail sweeping round the cup with the question heard
-  const D = { press: 300, box: 450, move: 700, drawn: 2700, release: 3200, answer: 3800, back: 5600, home: 6300, out: 7000, loop: 7700, still: 2500,
+  // still: Reduce Motion's one frame, the ring round the cup (it snaps at 2.2 s, lit once the hand stops at 2.7 s) with the question heard
+  const D = { press: 300, box: 450, move: 700, drawn: 2700, release: 3200, answer: 3800, back: 5600, home: 6300, out: 7000, loop: 7700, still: 3100,
     from: [150, 268], around: [470, 204, 96, 70] };
   const demo = $('show').querySelector('.demo'), scr = demo.querySelector('.scr'), box = scr.querySelector('.box'), pen = scr.querySelector('.pen');
   const arrow = scr.querySelector('.cursor');
@@ -840,33 +912,312 @@
   };
   let restAt = D.release / 1000;
   for (const [t] of samples) if (restingAt(t)) { restAt = t; break; }
-  // Plip gesture.smooth: a centered 50 ms moving average
-  const smooth = s => s.map(p => { const w = s.filter(q => Math.abs(q[0] - p[0]) <= .025); return [w.reduce((a, q) => a + q[1], 0) / w.length, w.reduce((a, q) => a + q[2], 0) / w.length]; });
-  const resample = (pts, step) => {
-    const out = [pts[0]]; let carry = 0;
-    for (let i = 1; i < pts.length; i++) {
-      const [a, b] = [pts[i - 1], pts[i]], length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      for (let pos = step - carry; pos <= length; pos += step) out.push([a[0] + (b[0] - a[0]) * pos / length, a[1] + (b[1] - a[1]) * pos / length]);
-      carry = (carry + length) % step;
+  // TalkPen.smoothToHead: Plip's centered 50 ms average, narrowing to nothing at the newest sample, applied as 2a - b
+  const smoothToHead = s => {
+    const average = s => s.map(([t]) => { const h = Math.min(.025, s.at(-1)[0] - t), w = s.filter(q => Math.abs(q[0] - t) <= h);
+      return [t, w.reduce((a, q) => a + q[1], 0) / w.length, w.reduce((a, q) => a + q[2], 0) / w.length]; });
+    const a = average(s), b = average(a);
+    return a.map((p, i) => [2 * p[1] - b[i][1], 2 * p[2] - b[i][2]]);
+  };
+  // TalkPen.simplify: points where the stroke turns, not at even spacing, at most 2 * budget + 2 of them
+  const simplify = (pts, budget) => {
+    if (pts.length < 3) return pts;
+    const turn = i => { const [a, b, c] = [pts[i - 1], pts[i], pts[i + 1]];
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-6 || Math.hypot(c[0] - b[0], c[1] - b[1]) < 1e-6) return 0;
+      let d = Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]); d -= 2 * Math.PI * Math.round(d / (2 * Math.PI)); return Math.abs(d); };
+    const turns = pts.map((p, i) => i && i < pts.length - 1 ? turn(i) : 0);
+    const length = pts.slice(1).reduce((a, p, i) => a + Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]), 0);
+    const gap = Math.max(2, length / budget), step = Math.max(.05, turns.reduce((a, b) => a + b, 0) / budget), out = [pts[0]];
+    let cost = 0;
+    for (let i = 1; i < pts.length - 1; i++) {
+      cost += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]) / gap + turns[i] / step;
+      if (cost >= 1) { out.push(pts[i]); cost = 0; }
     }
-    if (out.at(-1) !== pts.at(-1)) out.push(pts.at(-1));
+    return [...out, pts.at(-1)];
+  };
+  // TalkPen.curve: centripetal Catmull-Rom, so a quick circle stays round
+  const curve = pts => {
+    if (pts.length < 3) return pts;
+    const out = [pts[0]], knot = (a, b) => Math.max(Math.sqrt(Math.hypot(b[0] - a[0], b[1] - a[1])), 1e-3);
+    const lerp = (a, b, ta, tb, t) => { const u = (t - ta) / (tb - ta); return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]; };
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p1 = pts[i], p2 = pts[i + 1], p0 = i ? pts[i - 1] : [2 * p1[0] - p2[0], 2 * p1[1] - p2[1]], p3 = i + 2 < pts.length ? pts[i + 2] : [2 * p2[0] - p1[0], 2 * p2[1] - p1[1]];
+      const t1 = knot(p0, p1), t2 = t1 + knot(p1, p2), t3 = t2 + knot(p2, p3), steps = Math.min(8, Math.max(1, Math.floor(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / 3)));
+      for (let k = 1; k < steps; k++) {
+        const t = t1 + (t2 - t1) * k / steps, a1 = lerp(p0, p1, 0, t1, t), a2 = lerp(p1, p2, t1, t2, t), a3 = lerp(p2, p3, t2, t3, t);
+        out.push(lerp(lerp(a1, a2, 0, t2, t), lerp(a2, a3, t1, t3, t), t1, t2, t));
+      }
+      out.push(p2);
+    }
     return out;
   };
-  const drawPen = (c, nowMs, alpha) => {   // TalkPen.render, its bands, widths and fades
+  // TalkPen.taper: where each point sits along the stroke (0 the tail, 1 the cursor) and its radius, thinning to nothing
+  const taper = (pts, head, grow) => {
+    const run = [0]; for (let i = 1; i < pts.length; i++) run.push(run[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    const total = Math.max(run.at(-1), 1e-6);
+    return [run.map(d => d / total), run.map(d => (head + grow) * (d / total) ** .6)];
+  };
+  // TalkPen.fade: full over the newest 35% of the stroke, fading to nothing at the tail, along the stroke
+  const fade = along => Math.min(1, along / .65) ** 1.4;
+  // TalkPen.ribbon's pieces: the disc at a point and the quad along the outer tangents back to the one before
+  const piece = (c, a, b, ra, rb) => {
+    c.moveTo(b[0] + rb, b[1]); c.arc(b[0], b[1], rb, 0, 2 * Math.PI, true); c.closePath();
+    const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (d <= Math.abs(rb - ra) + 1e-6) return;   // one disc inside the other
+    const ux = (b[0] - a[0]) / d, uy = (b[1] - a[1]) / d, s = (rb - ra) / d, k = Math.sqrt(1 - s * s);
+    const px = -uy * k - ux * s, py = ux * k - uy * s, qx = uy * k - ux * s, qy = -ux * k - uy * s;   // the two outer normals
+    c.moveTo(a[0] + px * ra, a[1] + py * ra); c.lineTo(b[0] + px * rb, b[1] + py * rb);
+    c.lineTo(b[0] + qx * rb, b[1] + qy * rb); c.lineTo(a[0] + qx * ra, a[1] + qy * ra); c.closePath();
+  };
+  // TalkPen.ribbon: every piece in one path, wound alike, so one nonzero fill is their union
+  const ribbon = (c, pts, head, grow) => ribbonOf(c, pts, taper(pts, head, grow)[1]);
+  const ribbonOf = (c, pts, r) => { c.beginPath(); pts.forEach((q, i) => piece(c, pts[Math.max(0, i - 1)], q, r[Math.max(0, i - 1)], r[i])); };
+  // TalkPen.field: the fade at half resolution, drawn tail to head, 4 points wider than the stroke. Here 'lighten'
+  // keeps the brighter of what is there and each piece (the fade only rises toward the head), then the level becomes alpha.
+  const fieldCanvas = document.createElement('canvas'), layers = [0, 1].map(() => document.createElement('canvas'));
+  const field = pts => { const [along, r] = taper(pts, 3, .9); return fieldOf(pts, along.slice(1).map((a, i) => fade((along[i] + a) / 2)), r); };
+  const fieldOf = (pts, values, r) => {   // values: each piece's ink, 0 to 1
+    const f = fieldCanvas, c = f.getContext('2d', { willReadFrequently: true });
+    if (f.width !== 320) { f.width = 320; f.height = 150; }
+    c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'source-over'; c.fillStyle = 'black'; c.fillRect(0, 0, 320, 150);
+    c.setTransform(.5, 0, 0, .5, 0, 0); c.globalCompositeOperation = 'lighten'; c.lineCap = 'round';
+    for (let i = 0; i < pts.length - 1; i++) {
+      const v = Math.round(255 * Math.min(1, Math.max(0, values[i])));
+      c.strokeStyle = `rgb(${v},${v},${v})`; c.lineWidth = 2 * (Math.max(r[i], r[i + 1]) + 4);
+      c.beginPath(); c.moveTo(pts[i][0], pts[i][1]); c.lineTo(pts[i + 1][0], pts[i + 1][1]); c.stroke();
+    }
+    const img = c.getImageData(0, 0, 320, 150), d = img.data;
+    for (let k = 0; k < d.length; k += 4) { d[k + 3] = d[k]; d[k] = d[k + 1] = d[k + 2] = 255; }
+    c.putImageData(img, 0, 0);
+    return f;
+  };
+  // the stroke's shape, sharp at full resolution, in its colour, keeping only as much of it as the fade says
+  const masked = (o, pts, grow, rgb, fadeImage) => {   // grow: the taper's, or the radius at each point
+    if (o.width !== 640 * 2) { o.width = 640 * 2; o.height = 300 * 2; }
+    const c = o.getContext('2d');
+    c.setTransform(2, 0, 0, 2, 0, 0); c.clearRect(0, 0, 640, 300);
+    c.globalCompositeOperation = 'source-over'; c.fillStyle = `rgb(${rgb})`; if (Array.isArray(grow)) ribbonOf(c, pts, grow); else ribbon(c, pts, 3, grow); c.fill();
+    c.globalCompositeOperation = 'destination-in'; c.drawImage(fadeImage, 0, 0, 640, 300);
+    c.globalCompositeOperation = 'source-over';
+    return o;
+  };
+  // TalkPen.closedLoop: the gesture reader's circle (atticus.py CLOSE, MIN_LOOP_AREA, ROUND, SMOOTH), closed by the newest steady point
+  const CLOSE = 36, MIN_LOOP_AREA = 1600, ROUND = .55, SMOOTH = .1;
+  const signedArea = p => p.reduce((a, q, i) => { const n = p[(i + 1) % p.length]; return a + q[0] * n[1] - n[0] * q[1]; }, 0) / 2;
+  const perimeter = (p, closed) => p.slice(closed ? 0 : 1).reduce((a, q, i) => { const m = closed ? p[(i + 1) % p.length] : p[i]; return a + Math.hypot(m[0] - q[0], m[1] - q[1]); }, 0);
+  const closedLoop = (s, now, from, than) => {
+    s = s.filter(q => q[0] >= Math.max(from, now - 4));   // the samples are already Plip's 60 Hz
+    if (s.length <= 8) return null;
+    const p = s.filter(q => q[0] <= now - SMOOTH / 2).map(([t]) => { const w = s.filter(q => Math.abs(q[0] - t) <= SMOOTH / 2);
+      return [w.reduce((a, q) => a + q[1], 0) / w.length, w.reduce((a, q) => a + q[2], 0) / w.length]; });
+    const end = p.at(-1);
+    for (let i = 0; i < p.length - 7; i++) {
+      if (Math.hypot(p[i][0] - end[0], p[i][1] - end[1]) > CLOSE) continue;
+      const loop = p.slice(i), area = Math.abs(signedArea(loop)), around = perimeter(loop, true);
+      if (area > Math.max(MIN_LOOP_AREA, than) && perimeter(loop, false) > 3 * CLOSE && 4 * Math.PI * area / around ** 2 >= ROUND) return [loop, s[i][0]];
+    }
+    return null;
+  };
+  // TalkPen.even: n points evenly along a polyline, both ends kept, and where each falls between its points
+  const even = (line, n) => {
+    const len = line.slice(1).map((q, i) => Math.hypot(q[0] - line[i][0], q[1] - line[i][1])), total = len.reduce((a, b) => a + b, 0), out = [];
+    let i = 0, at = 0;
+    for (let k = 0; k <= n; k++) {
+      const want = total * k / n;
+      while (i < len.length - 1 && at + len[i] < want) { at += len[i]; i++; }
+      const u = len[i] > 0 ? Math.min(1, Math.max(0, (want - at) / len[i])) : 0;
+      out.push({ p: [line[i][0] + (line[i + 1][0] - line[i][0]) * u, line[i][1] + (line[i + 1][1] - line[i][1]) * u], i, u });
+    }
+    return out;
+  };
+  // TalkPen.snapShapes, ellipse and ellipsePoints: the loop as drawn, evenly from its start to its end, and its ellipse (tilt
+  // and axes from the spread of evenly spaced points, sized to the loop's own area), evenly along it and turned to sit nearest
+  const snapShapes = (loop, n = 72) => { const from = even(loop, n).map(e => e.p); return [from, ellipsePoints(ellipseOf(loop, n), from, [1, -1])]; };
+  const ellipseOf = (loop, n = 72) => {
+    const area = Math.abs(signedArea(loop)), round = even([...loop, loop[0]], n).slice(0, -1).map(e => e.p);
+    const cx = round.reduce((a, p) => a + p[0], 0) / n, cy = round.reduce((a, p) => a + p[1], 0) / n;
+    let xx = 0, yy = 0, xy = 0;
+    for (const [x, y] of round) { xx += (x - cx) ** 2 / n; yy += (y - cy) ** 2 / n; xy += (x - cx) * (y - cy) / n; }
+    const tilt = .5 * Math.atan2(2 * xy, xx - yy), mid = (xx + yy) / 2, spread = Math.sqrt((xx - yy) ** 2 / 4 + xy * xy);
+    let a = Math.sqrt(2 * (mid + spread)), b = Math.sqrt(2 * Math.max(mid - spread, 0));
+    if (!(a > 1 && b > 1 && area > 0)) return null;
+    const fit = Math.sqrt(area / (Math.PI * a * b)); a *= fit; b *= fit;
+    return { cx, cy, a, b, tilt };
+  };
+  const ellipsePoints = ({ cx, cy, a, b, tilt }, from, turns, around) => {   // flubber's matching, each way in turns; around: only near the first point's
+    const cos = Math.cos(tilt), sin = Math.sin(tilt), fine = 4 * (from.length - 1);
+    const dense = Array.from({ length: 721 }, (_, k) => { const t = 2 * Math.PI * k / 720, ex = a * Math.cos(t), ey = b * Math.sin(t); return [cx + ex * cos - ey * sin, cy + ex * sin + ey * cos]; });
+    const ring = even(dense, fine).slice(0, -1).map(e => e.p), gap = (p, q) => (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2;
+    let shifts = ring.map((_, i) => i);
+    if (around) { const seed = shifts.reduce((m, i) => gap(ring[i], from[0]) < gap(ring[m], from[0]) ? i : m, 0); shifts = Array.from({ length: 2 * around + 1 }, (_, i) => ((seed - around + i) % fine + fine) % fine); }
+    let best = [Infinity, 1, 0];
+    for (const turn of turns) for (const shift of shifts) {
+      const cost = from.reduce((s, q, k) => s + gap(q, ring[((shift + turn * 4 * k) % fine + fine) % fine]), 0);
+      if (cost < best[0]) best = [cost, turn, shift];
+    }
+    return from.map((_, k) => ring[((best[2] + best[1] * 4 * k) % fine + fine) % fine]);
+  };
+  // TalkPen.snap: the trail's width and ink at each point of the loop as drawn when it closed; a part let go starts at nothing
+  const snapOf = (s, now, [loop, since], after, until) => {
+    const last = s.at(-1), moving = s.findLast(p => far(p, last, 3))?.[0] ?? s[0][0];
+    const settled = Math.min(1, Math.max(0, (now - moving - .08) / .28)), cut = Math.max(now - .9 * (1 - settled * settled * (3 - 2 * settled)), after);
+    const recent = s.slice(Math.max(0, s.findLastIndex(p => p[0] < Math.min(cut, since) - .03))), sm = smoothToHead(recent);
+    const drawn = recent.map((_, i) => i).filter(i => recent[i][0] >= since && recent[i][0] <= until), travelled = [0];
+    sm.slice(1).forEach((q, i) => travelled.push(travelled[i] + Math.hypot(q[0] - sm[i][0], q[1] - sm[i][1])));
+    let tail = recent.findIndex(p => p[0] >= cut); if (tail < 0) tail = recent.length - 1;
+    const length = Math.max(travelled.at(-1) - travelled[tail], 1e-6), line = drawn.map(i => sm[i]);
+    const along = drawn.map(i => recent[i][0] < cut ? 0 : (travelled[i] - travelled[tail]) / length), [from, to] = snapShapes(line);
+    const at = even(line, 72).map(e => along[e.i] + (along[Math.min(e.i + 1, along.length - 1)] - along[e.i]) * e.u);
+    return { from, to, ink: at.map(a => 3 * a ** .6), edge: at.map(a => 3.9 * a ** .6), level: at.map(fade) };
+  };
+  // TalkPen.morphed: a spring from rest, about 1% over; Reduce Motion: a plain fade over 200 ms
+  const morphed = (t, still) => {
+    if (still) { const u = Math.min(1, Math.max(0, t / .2)); return u * u * (3 - 2 * u); }
+    if (t >= .6) return 1;
+    const w = 2 * Math.PI / .36, z = .82, wd = w * Math.sqrt(1 - z * z);
+    return 1 - Math.exp(-z * w * Math.max(0, t)) * (Math.cos(wd * t) + z * w / wd * Math.sin(wd * t));
+  };
+  // TalkPen.spring: one exact step of that spring toward its target (x the offset, v its speed); damping 1 never passes it
+  const springStep = (x, v, dt, response = .36, z = .82) => {
+    const w = 2 * Math.PI / response, e = Math.exp(-z * w * dt);
+    if (z >= 1) { const c = v + w * x; return [(x + c * dt) * e, (v - w * c * dt) * e]; }
+    const wd = w * Math.sqrt(1 - z * z), cs = Math.cos(wd * dt), sn = Math.sin(wd * dt), b = (v + z * w * x) / wd;
+    return [e * (x * cs + b * sn), e * (-z * w * (x * cs + b * sn) + wd * (b * cs - x * sn))];
+  };
+  // TalkPen's live ring: dim and thinner while the hand circles, full after it stops (see the constants there)
+  const LIVE_INK = .4, LIVE_RADIUS = 1.5, TURN_WINDOW = .2, TURNING = 10 * Math.PI / 180, STOP_BEAT = .12, NEAR_RING = .6, SIZE_RATIO = 2, LIT_RESPONSE = .36, REFIT_GAP = 4;
+  const smooth = s => s.map(([t]) => { const w = s.filter(q => Math.abs(q[0] - t) <= .025); return [w.reduce((a, q) => a + q[1], 0) / w.length, w.reduce((a, q) => a + q[2], 0) / w.length]; });
+  const turnOf = (p, until, step) => {   // TalkPen.turn: the heading's running turn at each point it counts (under step on: skipped), and the length
+    if (!p.length) return [[], [], 0];
+    const kept = [p[0]], turned = [0]; let heading = null, sum = 0, length = 0;
+    for (const q of p.slice(1)) {
+      const a = kept.at(-1), d = Math.hypot(q[0] - a[0], q[1] - a[1]);
+      if (d < step) continue;
+      const h = Math.atan2(q[1] - a[1], q[0] - a[0]); length += d;
+      if (heading !== null) { let dh = h - heading; dh -= 2 * Math.PI * Math.round(dh / (2 * Math.PI)); sum += dh; }
+      heading = h; kept.push(q); turned.push(sum);
+      if (Math.abs(sum) >= until) break;
+    }
+    return [kept, turned, length];
+  };
+  const circling = (s, now) => {
+    const w = s.filter(q => q[0] >= now - TURN_WINDOW - .03), sm = smooth(w), [, turned, length] = turnOf(sm.filter((_, i) => w[i][0] >= now - TURN_WINDOW), Infinity, 3);
+    return Math.abs(turned.at(-1) ?? 0) >= TURNING && length >= 12;
+  };
+  const lastTurn = (s, now) => {   // TalkPen.lastTurn: the points the latest full turn counted, to just before 2π
+    const [kept, turned] = turnOf(smooth(s.filter(q => q[0] >= now - 4)).reverse(), 2 * Math.PI, 8), k = turned.findIndex(a => Math.abs(a) >= 2 * Math.PI);
+    return k < 0 ? null : kept.slice(0, k).reverse();
+  };
+  const ringLevel = lit => LIVE_INK + (1 - LIVE_INK) * lit, ringRadius = lit => LIVE_RADIUS + (2 - LIVE_RADIUS) * lit;
+  const middleOf = r => {
+    const q = r.points.slice(0, -1), cx = q.reduce((a, p) => a + p[0], 0) / q.length, cy = q.reduce((a, p) => a + p[1], 0) / q.length;
+    return [cx, cy, q.reduce((a, p) => a + Math.hypot(p[0] - cx, p[1] - cy), 0) / q.length];
+  };
+  const near = (r, e) => {
+    const [cx, cy, size] = middleOf(r), other = Math.sqrt(e.a * e.b);
+    return Math.hypot(e.cx - cx, e.cy - cy) <= NEAR_RING * size && other <= size * SIZE_RATIO && other * SIZE_RATIO >= size;
+  };
+  const stepRing = (r, s, now, still) => {   // TalkPen.Ring.step: dim while the hand circles round it, the latest turn's fit once there is one
+    const dt = Math.min(Math.max(now - r.tick, 0), 1 / 30); r.tick = now;
+    if (circling(s, now)) {
+      const [cx, cy, size] = middleOf(r), hand = s.at(-1), loop = lastTurn(s, now), e = loop && ellipseOf(loop);
+      if (Math.abs(Math.hypot(hand[1] - cx, hand[2] - cy) - size) <= NEAR_RING * size) r.circled = now;
+      if (e && near(r, e)) r.target = ellipsePoints(e, r.points, [signedArea(r.points.slice(0, -1)) > 0 ? 1 : -1], 12);
+    }
+    const want = now - r.circled >= STOP_BEAT ? 1 : 0, [l, lv] = springStep(r.lit - want, r.litSpeed, dt, still ? .2 : LIT_RESPONSE, 1);
+    r.lit = want + l; r.litSpeed = lv;
+    if (still) {
+      const off = r.points.reduce((a, p, i) => a + Math.hypot(r.target[i][0] - p[0], r.target[i][1] - p[1]), 0) / r.points.length;
+      if (off > REFIT_GAP && now - r.fitAt >= .2 && now - r.snap.at >= .2) { r.before = r.points; r.points = r.target; r.fitAt = now; }
+      return;
+    }
+    r.points = r.points.map((p, i) => {
+      const [x, vx] = springStep(p[0] - r.target[i][0], r.speed[i][0], dt), [y, vy] = springStep(p[1] - r.target[i][1], r.speed[i][1], dt);
+      r.speed[i] = [vx, vy]; return [r.target[i][0] + x, r.target[i][1] + y];
+    });
+  };
+  // TalkPen.advance, tick by tick over the demo's fixed path: a loop closed somewhere new snaps a ring, a loop round it is the
+  // hand circling it, which the ring follows. One run per Reduce Motion setting, made when first drawn.
+  const runs = {};
+  const ringRun = still => runs[still] ??= (() => {
+    const out = []; let r = null;
+    for (let k = 1, after = 0; k <= samples.length; k++) {
+      const s = samples.slice(0, k), now = s.at(-1)[0], loop = closedLoop(s, now, after, 0), e = loop && ellipseOf(loop[0]);
+      if (loop && !(r && e && near(r, e))) {
+        const snap = { ...snapOf(s, now, loop, after, now - SMOOTH / 2), at: now, after: now - SMOOTH / 2 };
+        r = { snap, prior: r && { points: r.points, level: ringLevel(r.lit), radius: ringRadius(r.lit) }, points: snap.to, speed: snap.to.map(() => [0, 0]), target: snap.to,
+              lit: 0, litSpeed: 0, circled: now, tick: now, before: null, fitAt: -Infinity };
+        after = snap.after;
+      }
+      if (r) stepRing(r, s, now, still);
+      out.push(r && { ...r, speed: null });
+    }
+    return out;
+  })();
+  const drawRing = (c, pts, alpha, radius) => {   // a ring: its ink and soft dark edge, the held ring's at radius 2
+    c.globalAlpha = alpha;
+    for (const [rgb, peak, w] of [['0,0,0', .3, 2 * (radius + .9)], ['255,255,255', .95, 2 * radius]]) {
+      c.strokeStyle = `rgba(${rgb},${peak})`; c.lineWidth = w; c.lineJoin = 'round';
+      c.beginPath(); pts.slice(0, -1).forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath(); c.stroke();
+    }
+  };
+  // TalkPen.Ring.frame, show and morph: the loop as the trail drew it springs into the live ring, its width and ink easing to
+  // the ring's, and a ring it replaces fades as it forms; then the ring, dim while the hand circles. Pen up eases it to full
+  // as the pen fades. Reduce Motion: the loop fades where it is, the ring fades in, and each new fit crossfades over the last.
+  const drawLive = (c, r, nowMs, alpha) => {
+    const still = reduced.matches, t = Math.min(nowMs, D.release) / 1000 - r.snap.at, snap = r.snap;
+    const lit = r.lit + (1 - r.lit) * ease(span(nowMs, D.release, 280)), level = ringLevel(lit), radius = ringRadius(lit);
+    if (t >= (still ? .2 : .6)) {
+      const u = Math.min(1, Math.max(0, (Math.min(nowMs, D.release) / 1000 - r.fitAt) / .2)), k = u * u * (3 - 2 * u);
+      if (r.before && u < 1) { drawRing(c, r.before, alpha * level * (1 - k), radius); drawRing(c, r.points, alpha * level * k, radius); }
+      else drawRing(c, r.points, alpha * level, radius);
+      c.globalAlpha = alpha; return;
+    }
+    const p = morphed(t, still), k = Math.min(1, Math.max(0, p));
+    if (r.prior) drawRing(c, r.prior.points, alpha * r.prior.level * (1 - k), r.prior.radius);
+    if (still) drawRing(c, r.points, alpha * level * k, radius);
+    const pts = still ? snap.from : snap.from.map((q, i) => [q[0] + (r.points[i][0] - q[0]) * p, q[1] + (r.points[i][1] - q[1]) * p]);
+    const ink = still ? snap.ink : snap.ink.map(w => w + (radius - w) * k), edge = still ? snap.edge : snap.edge.map(w => w + (radius + .9 - w) * k);
+    const fades = still ? snap.level.map(v => v * (1 - k)) : snap.level.map(v => v + (level - v) * k);
+    const fadeImage = fieldOf(pts, fades.slice(1).map((v, i) => (fades[i] + v) / 2), edge);
+    for (const [o, rgb, peak, w] of [[layers[0], '0,0,0', .3, edge], [layers[1], '255,255,255', .95, ink]]) {
+      c.globalAlpha = alpha * peak; c.drawImage(masked(o, pts, w, rgb, fadeImage), 0, 0, 640, 300);
+    }
+    c.globalAlpha = alpha;
+  };
+  // the live ring at a moment: the tick before it, and on to the next tick's points and ink (the demo ticks at 60 Hz)
+  const ringAt = now => {
+    const run = ringRun(reduced.matches), k = Math.min(run.length - 1, Math.max(0, Math.floor((now - samples[0][0]) * 60 + 1e-6))), r = run[k], n = run[k + 1];
+    if (!r || !n || n.snap !== r.snap || reduced.matches) return r;
+    const u = Math.min(1, Math.max(0, (now - samples[k][0]) * 60));
+    return { ...r, lit: r.lit + (n.lit - r.lit) * u, points: r.points.map((q, i) => [q[0] + (n.points[i][0] - q[0]) * u, q[1] + (n.points[i][1] - q[1]) * u]) };
+  };
+  const drawPen = (c, nowMs, alpha) => {   // TalkPen.stroke and draw: its curve, taper and fade
     const now = Math.min(nowMs, D.release) / 1000, s = samples.filter(p => p[0] <= now), last = s.at(-1);
     if (!last || !s.some(p => far(p, s[0], 24))) return;   // its windows open once the mouse has moved
     c.globalAlpha = alpha;
+    const live = ringAt(now), snap = live?.snap;
+    if (live) drawLive(c, live, nowMs, alpha);   // under the live trail
     const moving = s.findLast(p => far(p, last, 3))?.[0] ?? s[0][0];
     const settled = Math.min(1, Math.max(0, (now - moving - .08) / .28)), tail = .9 * (1 - settled * settled * (3 - 2 * settled));
-    let pts = smooth(s.filter(p => now - p[0] <= tail + .06)); pts.push([last[1], last[2]]);
+    // the cut is interpolated, so the tail slides back instead of dropping a sample at a time
+    const cut = Math.max(now - tail, snap?.after ?? 0), recent = s.slice(Math.max(0, s.findLastIndex(p => p[0] < cut - .03))), sm = smoothToHead(recent);
+    let pts = [];
+    recent.forEach((p, i) => {
+      if (p[0] < cut) return;
+      if (!pts.length && i) { const a = recent[i - 1][0], t = (cut - a) / Math.max(p[0] - a, 1e-6); pts.push([sm[i - 1][0] + (sm[i][0] - sm[i - 1][0]) * t, sm[i - 1][1] + (sm[i][1] - sm[i - 1][1]) * t]); }
+      pts.push(sm[i]);
+    });
+    if (pts.at(-1)?.[0] !== last[1] || pts.at(-1)?.[1] !== last[2]) pts.push([last[1], last[2]]);
+    pts = curve(pts);
     const length = pts.slice(1).reduce((a, p, i) => a + Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]), 0);
-    pts = resample(pts, Math.max(3, length / 120));
-    if (pts.length > 1 && tail > 0 && length >= 6) for (const [rgb, peak, width] of [['0,0,0', .3, 7.5], ['255,255,255', .95, 6]]) {   // all edges under all ink
-      for (let band = 0; band < 8; band++) {
-        const target = peak * ((band + 1) / 8) ** 1.6, below = peak * (band / 8) ** 1.6, line = pts.slice(Math.round(.6 * band / 7 * (pts.length - 1)));
-        c.strokeStyle = `rgba(${rgb},${1 - (1 - target) / (1 - below)})`; c.lineWidth = width; c.lineCap = c.lineJoin = 'round';
-        c.beginPath(); line.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.stroke();
+    pts = simplify(pts, 96);
+    if (pts.length > 1 && tail > 0 && length >= 6) {   // the edge under the ink, each fading along the stroke
+      const fadeImage = field(pts);
+      for (const [o, rgb, peak, grow] of [[layers[0], '0,0,0', .3, .9], [layers[1], '255,255,255', .95, 0]]) {
+        c.globalAlpha = alpha * peak; c.drawImage(masked(o, pts, grow, rgb, fadeImage), 0, 0, 640, 300);
       }
+      c.globalAlpha = alpha;
     }
     if (now < restAt) return;   // resting: a soft white dot on a dark glow, and one ripple
     const still = s.filter(p => restAt - p[0] <= .35 && p[0] <= restAt), gx = still.reduce((a, p) => a + p[1], 0) / still.length, gy = still.reduce((a, p) => a + p[2], 0) / still.length;
@@ -903,18 +1254,36 @@
     const cur = scr.querySelector('.cursor'), [mx, my] = at(t);
     cur.style.transform = `translate(${mx - (+cur.dataset.x || 2)}px, ${my - (+cur.dataset.y || 2)}px)`;
   };
+  // Meeting Copilot: the same kind of loop. Captions arrive, ⌘↩, the card rises in waiting, then its answer line and two bullets.
+  const M = { lines: [300, 1300, 2300], press: 3300, card: 3450, answer: 4300, out: 7300, loop: 8000, still: 5200 };
+  const meet = $('meeting').querySelector('.demo'), meetCall = meet.querySelector('.call'), card = meet.querySelector('.question');
+  const drawMeet = t => {
+    const out = 1 - ease(span(t, M.out, 280));
+    const scroll = -18 * M.lines.slice(2).reduce((a, at) => a + ease(span(t, at, 280)), 0);   // two lines show; a third scrolls them up
+    meetCall.querySelectorAll('.cc p').forEach((p, i) => { p.style.opacity = ease(span(t, M.lines[i], 200)) * out; p.style.transform = `translateY(${scroll}px)`; });
+    meetCall.querySelector('.tile').classList.toggle('talk', t >= M.lines[0] && t < M.press);
+    [...$('meetkeys').children].forEach((k, i) => k.classList.toggle('lit', t >= M.press + i * 90 && t < M.press + 400));
+    const pop = spring(span(t, M.card, 280));
+    card.style.opacity = Math.min(1, span(t, M.card, 120) * 2) * out;
+    card.style.transform = `translateY(${6 * (1 - pop)}px) scale(${.96 + .04 * pop})`;
+    card.querySelector('.wait').hidden = t >= M.answer; card.querySelector('.response').hidden = t < M.answer;
+    card.querySelectorAll('.response > *').forEach((e, i) => { const p = ease(span(t, M.answer + i * 120, 280)); e.style.opacity = p; e.style.transform = `translateY(${4 * (1 - p)}px)`; });
+    demoOrb?.(meet.querySelector('canvas'), t >= M.card && t < M.answer ? 'solving' : 'listening', t / 1000);
+  };
+  const demos = { show: [draw, D], meeting: [drawMeet, M] };
   const tick = now => {
     demoFrame = 0;
-    if (cur !== 'show') return;
-    draw(demoHold ?? (reduced.matches ? D.still : (now - demoStart) % D.loop));
+    const [paint, times] = demos[cur] || [];
+    if (!paint) return;
+    paint(demoHold ?? (reduced.matches ? times.still : (now - demoStart) % times.loop));
     if (demoHold === null && !reduced.matches) demoFrame = requestAnimationFrame(tick);
   };
   const playDemo = () => { cancelAnimationFrame(demoFrame); demoStart = performance.now(); tick(demoStart); };
-  new ResizeObserver(() => demo.style.setProperty('--s', demo.clientWidth / 640)).observe(demo);
-  ob.showAt = ms => { demoHold = ms; playDemo(); };   // one fixed moment (null plays again): screenshots
+  for (const d of [demo, meet]) new ResizeObserver(() => d.style.setProperty('--s', d.clientWidth / 640)).observe(d);
+  ob.showAt = ms => { demoHold = ms; playDemo(); };   // one fixed moment of this step's loop (null plays again): screenshots
 
   paintProv(); go(pages.includes(window.obStart) ? window.obStart : 'welcome');
-  reduced.addEventListener('change', () => { orbWake?.(); orbWake = null; welcomeGeneration++; keys().forEach(k => k.classList.remove('down')); clearTimeout(ideaTimer); document.querySelectorAll('.idea').forEach(e => e.classList.remove('hi')); if (!reduced.matches) { setTimeout(press, 1200); if (cur === 'done') ideaTimer = setTimeout(shine, 1600); } if (cur === 'show') playDemo(); });
+  reduced.addEventListener('change', () => { orbWake?.(); orbWake = null; welcomeGeneration++; keys().forEach(k => k.classList.remove('down')); clearTimeout(ideaTimer); document.querySelectorAll('.idea').forEach(e => e.classList.remove('hi')); if (!reduced.matches) { setTimeout(press, 1200); if (cur === 'done') ideaTimer = setTimeout(shine, 1600); } if (demos[cur]) playDemo(); });
 
   // The same orb as the overlay, breathing, on the first and last steps.
   try {
@@ -933,7 +1302,7 @@
       const c = canvas.getContext('2d'), p = E.r(state, S); if (canvas.width !== S * 2) canvas.width = canvas.height = S * 2;
       c.setTransform(2, 0, 0, 2, 0, 0); c.clearRect(0, 0, S, S); E.p(c, E.M[p.mode](S, reduced.matches ? 0 : secs * p.speed, p.opts), true, null);
     };
-    if (cur === 'show') playDemo();
+    if (demos[cur]) playDemo();
   } catch (e) {}
 </script>
 </body></html>

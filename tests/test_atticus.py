@@ -416,13 +416,27 @@ print(json.dumps({{"type": "result", "is_error": True, "result": "Authentication
         self.assertIn('[explain] to show, explain or teach', atticus.MODEL_OFFER)
         self.assertTrue(atticus.agent_routing_result('[explain]'))
 
+    def test_plain_math_answers_with_no_model(self):
+        # Nov 26: "16 times 5." and "910 times 305." waited ~3 s for a model start
+        with patch.dict(os.environ, {'ATTICUS_LIVE': ''}):
+            for said, reply in [('16 times 5.', '16 × 5 = 80'), ('910 times 305.', '910 × 305 = 277,550'), ('12 divided by 4', '12 ÷ 4 = 3'),
+                                ('3 squared plus 4', '3² + 4 = 13'), ("What's 15 percent of 80?", '15% of 80 = 12'),
+                                ('2026-1977.', '2026 - 1977 = 49'), ('(3 + 4) x 2', '(3 + 4) × 2 = 14'), ('10 over 4', '10 ÷ 4 = 2.5'),
+                                ('what is 0.1 plus 0.2', '0.1 + 0.2 = 0.3'), ('123456789 times 987654321', '123456789 × 987654321 = 121,932,631,112,635,269')]:
+                with self.subTest(said=said): self.assertEqual(atticus.fast(said), reply)
+        with patch.dict(os.environ, {'ATTICUS_LIVE': '1'}): self.assertIsNone(atticus.fast('16 times 5'))   # the words may go on
+        for said in ('solve x plus 2 = 5', '910 over 305 plus P is equal to 66', 'open 1Password', '2026', '5 divided by 0', '9 ^ 9999',
+                     '3 miles plus 4', '100 - 15%', 'version 2.0.2', '__import__("os")', '2 ** 3 ** 99',
+                     'what is the time', '5 reasons to learn Python', 'minus 5', '10 over 3', '2 ^ 0.5'):   # no sum, or no exact answer
+            with self.subTest(said=said): self.assertIsNone(atticus.arithmetic(atticus.plain(said)))
+
     def test_balanced_picks_the_model_from_the_ask_before_it_runs(self):
         # Nov 16: "Teach me how to use orca." stayed on Haiku, which skipped [explain] and listed text instead of pointing
         asks = {'show': ['Teach me how to use orca.', 'Can you teach me how to use orga', 'explain how to use these apps',
                          'how do i solve problem 21', 'can you show me on my screen how to do problem 36'],
                 'easy': ["Hey, how's it going?", 'Hey, what’s up?', 'Open Notes', 'Atticus, can you open up Spotify?', 'turn dark mode off',
                          'Can you skip?', 'What does CRT mean in trading?', 'How much is 50 Celsius in Fahrenheit?', '2026-1977.',
-                         'type see you at five',
+                         'type see you at five', '16 times 5.', '910 times 305.', '12 divided by 4', '3 squared plus 4',
                          # Nov 21: one-step asks in other words went to the work model
                          'what app is in front', "Yo, how's it going bro?", 'hey whats up', 'And then what is an H-O-R-I?', 'Can you quit? Zoom.', 'Unpause.'],
                 'work': ['answer problem 30', 'How do you calculate discriminant?', 'Is x squared minus 2 x plus 4 factorable?',
@@ -816,6 +830,22 @@ print(json.dumps({{"type": "result", "is_error": True, "result": "Authentication
             self.assertNotIn('Support: ', ask({'tips': False}))   # tips turned off before the tip jar existed: it stays off too
             with patch.object(atticus, 'failed_action_reply', return_value=True):
                 self.assertNotIn('Support: ', ask({}, 'Could not join Zoom.'))   # never right after a miss
+
+    def test_keep_ready_tip_only_while_the_setting_is_off(self):
+        for on in (False, True):
+            prefs = {'keepReady': on, 'support': False}
+            with tempfile.TemporaryDirectory() as d, patch.object(atticus, 'DIR', d), patch.dict(os.environ, {'ATTICUS_UI': '1'}), \
+                 patch.object(atticus, 'pref', side_effect=lambda k, v: prefs.get(k, v)):
+                Path(d, 'kofi').touch()
+                seen = ''
+                for _ in range(len(atticus.TIPS) + 1):
+                    Path(d, 'tip').exists() or Path(d, 'tip').write_text('0')
+                    old = time.time() - 7 * 3600
+                    os.utime(Path(d, 'tip'), (old, old))
+                    with patch('sys.stdout', new_callable=io.StringIO) as out:
+                        atticus.tip('Done.')
+                    seen += out.getvalue()
+                self.assertEqual(atticus.READY_TIP in seen, not on)
 
     def test_domain_dots_and_url_case_survive(self):
         with patch.object(atticus, 'skills', return_value={}), \

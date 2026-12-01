@@ -215,6 +215,76 @@ return document.getElementById('ask') === document.activeElement;
         self.assertFalse(got['result'], 'What’s new must not open the composer')
         self.assertEqual([p for p in got['posts'] if isinstance(p, dict) and p.get('updateNews')], [{'updateNews': True}])
 
+    def test_2_1_0_notice_says_boxes_minimize_small_and_opens_the_setting(self):
+        got = self.render(r'''
+const line = document.getElementById('updated-box'), out = {};
+ui.listen(); ui.words('Hello'); ui.line('✓ Ready.'); ui.updated('2.0.2'); out.older = line.hidden;
+ui.updated('2.1.0'); out.shown = !line.hidden; out.text = line.textContent;
+out.look = ['font', 'color'].map(k => getComputedStyle(line)[k] === getComputedStyle(document.getElementById('updated'))[k]);
+document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).forEach(a => a.finish());
+const r = line.getBoundingClientRect(); ui.tap([r.x + r.width / 2, r.y + r.height / 2]);
+ui.updated(''); out.cleared = line.offsetParent === null;
+return out;
+''')
+        r = got['result']
+        self.assertTrue(r['older'], 'only the 2.1.0 notice carries the line')
+        self.assertTrue(r['shown'])
+        self.assertIn('Settings → Box & Display', r['text'])
+        self.assertEqual(r['look'], [True, True], 'same font and colour as the Updated line')
+        self.assertTrue(r['cleared'])
+        self.assertEqual([p for p in got['posts'] if isinstance(p, dict) and p.get('updateBox')], [{'updateBox': True}])
+
+    def test_ready_note_shows_only_when_asked_and_opens_general(self):
+        got = self.render(r'''
+const line = document.getElementById('updated-ready'), out = {};
+ui.listen(); ui.words('Hello'); ui.line('✓ Ready.'); ui.updated('2.1.2'); out.before = line.hidden;
+ui.readyNote(); out.shown = !line.hidden;
+out.look = ['font', 'color'].map(k => getComputedStyle(line)[k] === getComputedStyle(document.getElementById('updated'))[k]);
+document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).forEach(a => a.finish());
+const r = line.getBoundingClientRect(); ui.tap([r.x + r.width / 2, r.y + r.height / 2]);
+ui.updated(''); out.cleared = line.hidden;
+return out;
+''')
+        r = got['result']
+        self.assertTrue(r['before'], 'the note waits for readyNote (sent only when Keep Claude ready is off)')
+        self.assertTrue(r['shown'])
+        self.assertEqual(r['look'], [True, True], 'same font and colour as the Updated line')
+        self.assertTrue(r['cleared'])
+        self.assertEqual([p for p in got['posts'] if isinstance(p, dict) and p.get('updateReady')], [{'updateReady': True}])
+
+    @unittest.skipUnless(os.environ.get('ATTICUS_VM'), 'a real window: VM only')
+    def test_a_long_streamed_answer_glides_to_its_start_and_stays_there(self):
+        got = self.render(windowed=True, script=r'''
+const thread = document.getElementById('thread'), wait = ms => new Promise(r => setTimeout(r, ms)), out = {};
+const para = i => `Paragraph ${i} explains one more part of the idea in a plain sentence that wraps across the box.`;
+const view = () => { const a = document.querySelector('#thread .turn:last-child .a'); return [Math.round(a.getBoundingClientRect().top - thread.getBoundingClientRect().top), Math.round(thread.scrollTop), thread.scrollHeight - thread.clientHeight]; };
+for (const fold of [false, true]) {
+  ui.listen(); ui.words('an earlier question'); ui.think(); ui.line('✓ ' + [1, 2, 3, 4, 5, 6].map(para).join('\n\n'));   // the app sends a finished answer with real line breaks
+  await wait(400);
+  ui.listen(); ui.words('explain it at length'); ui.think();
+  if (fold) { document.getElementById('fold').click(); await wait(500); }
+  const seen = new Set(), trail = [], fading = [], words = Array.from({length: 14}, (_, i) => para(i + 1)).join('\n\n').split(' ');
+  let live = true;
+  const sample = () => { if (!live) return; if (!document.body.classList.contains('folded') && !document.body.classList.contains('fold-morph')) { trail.push(thread.scrollTop); seen.add(Math.round(thread.scrollTop)); }
+    fading.push([...document.querySelectorAll('#thread .turn:last-child .a .w')].filter(w => { const o = +getComputedStyle(w).opacity; return o > .05 && o < .95; }).length); requestAnimationFrame(sample); };
+  requestAnimationFrame(sample);
+  for (let n = 3; n <= words.length; n += 3) { ui.line('… ' + words.slice(0, n).join(' ').replace(/\n/g, '\u2028') + ' and'); await wait(30); }   // a few words per chunk, like the real stream
+  ui.line('✓ ' + words.join(' '));
+  await wait(900); live = false;
+  const back = trail.reduce((m, y, i) => i ? Math.max(m, trail[i - 1] - y) : 0, 0);
+  out[fold ? 'folded' : 'open'] = [...view(), seen.size, document.body.classList.contains('folded'), back, Math.max(...fading), document.querySelectorAll('#thread .turn:last-child .a .w').length];
+}
+return out;
+''')['result']
+        for name, (top, scroll, end, positions, folded, back, fading, words) in got.items():
+            self.assertFalse(folded, name)
+            self.assertTrue(8 <= top <= 24, f'{name}: the answer starts {top}px into the box, not at its top ({got})')
+            self.assertLess(scroll, end - 100, f'{name}: a long answer chased the bottom ({got})')
+            self.assertLessEqual(back, 1, f'{name}: the follow jumped backwards ({got})')
+            self.assertGreaterEqual(fading, 5, f'{name}: words faded in one at a time, not as a band ({got})')
+            self.assertGreater(words, 150, name)
+        self.assertGreater(got['open'][3], 12, f'the scroll jumped instead of gliding ({got})')
+
     def test_one_click_on_the_drawn_x_closes(self):
         # Nov 15: the lit, hover-grown × reaches below native's 42 pt × corner; a click there opened the typing box instead
         got = self.render(r'''
@@ -230,10 +300,15 @@ return [r.bottom - 2, document.getElementById('comp').classList.contains('open')
         self.assertIn({'close': True}, got['posts'])
         self.assertIn('if b["close"] != nil { close(clear: true) }', (ROOT / 'Atticus.swift').read_text())
 
-    def render(self, script):
+    def render(self, script, windowed=False):
         harness = HARNESS.replace('cfg.userContentController.add(h, name: "agents")', 'cfg.userContentController.add(h, name: "c"); cfg.userContentController.add(h, name: "h")')
         harness = harness.replace('?["action"] as? String == "ready"', '?["ready"] != nil')
         self.assertEqual(harness.count('name: "c"') + harness.count('["ready"] != nil'), 2)   # the shelf harness, pointed at the box's bridge
+        if windowed:   # timers and smooth scrolling run only in a window on a display, so it is VM only
+            anchor = 'h.web.loadHTMLString('
+            harness = harness.replace(anchor, 'h.web.frame = NSRect(x: 0, y: 0, width: 380, height: 640)\n'
+                                      'let win = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 380, height: 640), styleMask: .borderless, backing: .buffered, defer: false)\n'
+                                      'win.contentView = h.web; win.orderFrontRegardless()\n' + anchor)
         with tempfile.TemporaryDirectory() as tmp:
             page, src, binary = Path(tmp) / 'ui.html', Path(tmp) / 'page.swift', Path(tmp) / 'page'
             page.write_text((ROOT / 'ui/ui.html').read_text().replace('/*TOKENS*/', (ROOT / 'ui/tokens.css').read_text()).replace('/*ORBS*/', (ROOT / 'ui/orbs.js').read_text()))
@@ -431,7 +506,8 @@ ui.pointer([10, 10]); out.affordance = getComputedStyle(fold).opacity; ui.pointe
 const r = fold.getBoundingClientRect(); ui.pointer([r.x + r.width / 2, r.y + r.height / 2]); ui.tap([r.x + r.width / 2, r.y + r.height / 2]); await tick(350); settle(); out.restored = [thread.scrollTop === scroll, shown('mode'), fold.getAttribute('aria-expanded')];
 fold.click(); await tick(350); settle();
 ui.finished(); await tick(350); settle();
-out.done = [document.body.classList.contains('folded'), shown('thread'), thread.scrollHeight - thread.scrollTop - thread.clientHeight < 2];
+const start = document.querySelector('#thread .turn:last-child .a').getBoundingClientRect().top - thread.getBoundingClientRect().top;
+out.done = [document.body.classList.contains('folded'), shown('thread'), start >= 0 && start <= 32 && thread.scrollHeight - thread.scrollTop - thread.clientHeight > 100];   // a long answer opens at its start, not its last line
 fold.click(); await tick(350); settle(); ui.listen(); out.next = [document.body.classList.contains('folded'), shown('thread')];
 fold.click(); await tick(350); settle(); ui.compose(true); out.typing = !document.body.classList.contains('folded');
 return out;

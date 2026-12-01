@@ -30,8 +30,9 @@ class OnboardingMatchesAppTests(unittest.TestCase):
         self.assertIn('if relaunch { relaunchSoon() }', finish)
 
     def test_setup_order_and_optional_consent(self):
-        self.assertEqual(re.findall(r'<section class="page" id="(\w+)"', self.page), ['welcome', 'ai', 'model', 'perms', 'try', 'dictate', 'show', 'improve', 'tip', 'done'])
-        self.assertIn("const pages = ['welcome', 'ai', 'model', 'perms', 'try', 'dictate', 'show', 'improve', 'tip', 'done'];", self.page)
+        order = ['welcome', 'ai', 'perms', 'try', 'model', 'dictate', 'show', 'meeting', 'improve', 'tip', 'done']   # the first task right after the AI and Mac access
+        self.assertEqual(re.findall(r'<section class="page" id="(\w+)"', self.page), order)
+        self.assertIn('const pages = ' + repr(order).replace('"', "'") + ';', self.page)
         self.assertNotIn('data-k="improve"', self.page)
         self.assertIn("post({ do: 'set', k: 'improve', v: String(value) })", self.page)
         self.assertIn('"dictateHotkeyLabel": Prefs.str("dictateHotkeyLabel")', (ROOT / 'Atticus.swift').read_text())
@@ -68,7 +69,7 @@ class OnboardingMatchesAppTests(unittest.TestCase):
                    'When a task fails, Atticus can tell its maker what went wrong, so the next version gets it right.', 'You can change this anytime.',
                    'What you asked, the steps Atticus took, and why it didn’t work.', 'A random ID. Never your name, your screen, your files or passwords.',
                    'Emails, numbers, file paths and anything typed for you are removed before it leaves your Mac.',
-                   'Pick a work model', 'Atticus uses it for bigger asks.', 'Asked', '“Teach me the Pythagorean theorem.”',
+                   'It’s on. You can turn it off in Settings → Meetings.', 'Pick a work model', 'Atticus uses it for bigger asks.', 'Asked', '“Teach me the Pythagorean theorem.”',
                    'Quick, clear answers.', 'More detail, more steps.', 'Lighter on your plan', 'About 2× more of your plan',
                    'The two small squares add up to the big one.', '✎ Draws the triangle', '✎ Draws all three squares',
                    '9 + 16 = 25: the squares on the short sides fill the one on the long side.']
@@ -84,8 +85,42 @@ class OnboardingMatchesAppTests(unittest.TestCase):
         self.assertIn('NSColor(calibratedRed:18/255,green:18/255,blue:20/255,alpha:0.85)', swift); self.assertIn('background: rgba(var(--gray-7-rgb),.85)', self.page)
         self.assertIn('--gray-7-rgb: 18,18,20;', (ROOT / 'ui/tokens.css').read_text())
         self.assertIn('cornerRadius = 18', swift); self.assertIn('width: 340px; border-radius: 18px', self.page)
-        self.assertIn('edges = strokes(.black,contrast ? 0.6 : 0.3,contrast ? 8.5 : 7.5)\n        bands = strokes(.white,0.95,6)', swift)
-        self.assertIn("[['0,0,0', .3, 7.5], ['255,255,255', .95, 6]]", self.page)   # TalkPen's edge and ink
+        self.assertIn('(edgeFill, edge, contrast ? 0.6 : 0.3), (inkFill, ink, 0.95)', swift)
+        self.assertIn('let grow: CGFloat = contrast ? 1.25 : 0.9', swift)
+        self.assertIn("[[layers[0], '0,0,0', .3, .9], [layers[1], '255,255,255', .95, 0]]", self.page)   # TalkPen's edge and ink: alpha and edge growth
+        self.assertIn('inkFade:fades?.ink,edgeFade:fades?.edge', swift)   # white under the ink, black under the edge
+        self.assertIn('(head+grow)*CGFloat(pow($0/total,0.6))', swift); self.assertIn('(head + grow) * (d / total) ** .6', self.page)   # thins to nothing
+        self.assertIn('points = Self.simplify(points,budget:96)', swift); self.assertIn('pts = simplify(pts, 96)', self.page)
+        self.assertIn('let gap = max(2,length/budget), step = max(0.05,turns.reduce(0,+)/budget)', swift)
+        self.assertIn('gap = Math.max(2, length / budget), step = Math.max(.05, turns.reduce((a, b) => a + b, 0) / budget)', self.page)
+        self.assertIn('let t = s[i][0], h = min(0.025,end-t)', swift); self.assertIn('h = Math.min(.025, s.at(-1)[0] - t)', self.page)
+        self.assertIn('CGPoint(x:2*$0[1]-$1[1],y:2*$0[2]-$1[2])', swift); self.assertIn('[2 * p[1] - b[i][1], 2 * p[2] - b[i][2]]', self.page)
+        self.assertIn('pow(min(1,along/0.65),1.4)', swift); self.assertIn('Math.min(1, along / .65) ** 1.4', self.page)   # the fade, along the stroke
+        self.assertIn('let reach = (Double(max(radii[i],radii[i+1]))+4)/2', swift); self.assertIn('c.lineWidth = 2 * (Math.max(r[i], r[i + 1]) + 4)', self.page)   # 4 points past the stroke
+        self.assertIn('(size.width/2).rounded(.up)', swift); self.assertIn('f.width = 320; f.height = 150', self.page)   # half resolution
+        # the snap: the gesture reader's circle, the ring's look, the margin to replace it and its morph
+        reader = (ROOT / 'atticus.py').read_text()
+        for constant in ('CLOSE = 36.0', 'MIN_LOOP_AREA = 1600.0', 'ROUND = 0.55', 'SMOOTH = 0.1'): self.assertIn(constant, reader)
+        self.assertIn('static let close = 36.0, minLoopArea = 1600.0, roundness = 0.55, gestureSmooth = 0.1', swift)
+        self.assertIn('const CLOSE = 36, MIN_LOOP_AREA = 1600, ROUND = .55, SMOOTH = .1', self.page)
+        self.assertIn('(ringEdge, NSColor.black, contrast ? 0.6 : 0.3, 4+2*(contrast ? 1.25 : 0.9)), (ringInk, .white, 0.95, 4)', swift)
+        self.assertIn("[['0,0,0', .3, 2 * (radius + .9)], ['255,255,255', .95, 2 * radius]]", self.page); self.assertIn('ink.lineWidth = 2*shown.radius; edge.lineWidth = 2*(shown.radius+grow)', swift)
+        # the live ring: dim and thin while the hand circles, what counts as circling and stopping, round the ring or somewhere new
+        self.assertIn('static let liveInk = 0.4, liveRadius: CGFloat = 1.5', swift); self.assertIn('LIVE_INK = .4, LIVE_RADIUS = 1.5', self.page)
+        self.assertIn('static let turnWindow = 0.2, turning = 10*Double.pi/180, stopBeat = 0.12', swift); self.assertIn('TURN_WINDOW = .2, TURNING = 10 * Math.PI / 180, STOP_BEAT = .12', self.page)
+        self.assertIn('if abs(hypot(hand[1]-m.x,hand[2]-m.y)-m.size) <= TalkPen.nearRing*m.size { circled = now }', swift); self.assertIn('if (Math.abs(Math.hypot(hand[1] - cx, hand[2] - cy) - size) <= NEAR_RING * size) r.circled = now;', self.page)
+        self.assertIn('static let nearRing = 0.6, sizeRatio = 2.0', swift); self.assertIn('NEAR_RING = .6, SIZE_RATIO = 2', self.page)
+        self.assertIn('static let litResponse = 0.36, refitGap = 4.0', swift); self.assertIn('LIT_RESPONSE = .36, REFIT_GAP = 4', self.page)
+        self.assertIn('let want = now-circled >= TalkPen.stopBeat ? 1.0 : 0.0', swift); self.assertIn('const want = now - r.circled >= STOP_BEAT ? 1 : 0', self.page)
+        self.assertIn('turns:[TalkPen.signedArea(Array(points.dropLast())) > 0 ? 1 : -1],around:12', swift); self.assertIn('[signedArea(r.points.slice(0, -1)) > 0 ? 1 : -1], 12', self.page)   # never turned over
+        self.assertIn('guard z < 1 else { let c = v+w*x; return ((x+c*dt)*e,(v-w*c*dt)*e) }', swift); self.assertIn('if (z >= 1) { const c = v + w * x; return [(x + c * dt) * e, (v - w * c * dt) * e]; }', self.page)
+        self.assertIn('return (e*(x*cs+b*sn),e*(-z*w*(x*cs+b*sn)+wd*(b*cs-x*sn)))', swift); self.assertIn('return [e * (x * cs + b * sn), e * (-z * w * (x * cs + b * sn) + wd * (b * cs - x * sn))]', self.page)
+        self.assertIn('let w = 2*Double.pi/0.36, z = 0.82', swift); self.assertIn('const w = 2 * Math.PI / .36, z = .82', self.page)   # the morph's spring
+        self.assertIn('static let morphTime = 0.6', swift); self.assertIn('t >= (still ? .2 : .6)', self.page)
+        self.assertIn('s.ink.map { $0+(ring.radius-$0)*CGFloat(c) }', swift); self.assertIn('snap.ink.map(w => w + (radius - w) * k)', self.page)   # its width eases to the ring's
+        self.assertIn('ring[((best.shift+best.turn*4*$0) % fine + fine) % fine]', swift); self.assertIn('ring[((best[2] + best[1] * 4 * k) % fine + fine) % fine]', self.page)   # flubber's matching
+        self.assertIn('static func snapShapes(_ loop: [CGPoint], count n: Int = 72)', swift); self.assertIn('const snapShapes = (loop, n = 72)', self.page)
+        self.assertIn('ribbon(local,head:3,grow:0)', swift); self.assertIn('ribbon(c, pts, 3, grow)', self.page)
         self.assertIn('tail = 0.9*(1-settled*settled*(3-2*settled))', swift); self.assertIn('tail = .9 * (1 - settled * settled * (3 - 2 * settled))', self.page)
         self.assertIn('if let arrow = arrowCursorScript() { cfg.userContentController.addUserScript(arrow) }', swift)   # the system arrow, not a drawing of one
 
@@ -260,7 +295,6 @@ for (const [saved, page] of want) if (pick(saved) !== page) { console.error(save
         self.assertIn('voicePermissions(needs, dictate: dictate, quiet: quiet)', start)
         prepare = swift.split('    func prepareSpeech()', 1)[1].split('    var text =', 1)[0]
         self.assertIn('guard !preparingSpeech else { return }', prepare)
-        self.assertIn('await DictationTranscriber.supportedLocales', prepare)
         self.assertIn('await SpeechTranscriber.supportedLocales', prepare)
 
 

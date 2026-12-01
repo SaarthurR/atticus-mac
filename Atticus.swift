@@ -195,9 +195,9 @@ enum Prefs {
             ["name": "Technical", "text": "Precise terms, numbers and how it works. Name the tradeoff."],
             ["name": "Friendly", "text": "Warm and conversational, like talking to a colleague. Simple words."]],
         "selection": true, "ahead": true, "aheadDelay": 0.7, "live": true, "screen": "auto", "openOn": "here", "workIn": "back", "miniScreen": true, "draw": true, "guideSteps": "auto", "pageJS": false,
-        "speak": true, "showAnswers": "stream", "autoCopy": false, "hideWhenSharing": true, "menuIcon": true, "autoUpdate": true,
-        "learn": true, "safe": true, "pointer": false, "meeting": false, "meetingSave": true, "meetingAuto": "sure", "meetingNudge": false, "meetingDetect": true, "learnMe": true, "saveChats": true, "stats": true, "tips": true, "support": true, "comeBack": true, "askMe": true, "meetingSummary": true, "typeRight": true, "talkMode": "hold", "uiLanguage": "auto", "speechModel": "speech", "whisperModel": "turbo", "whisperLanguage": "auto", "improve": false, "improveAsked": false, "draftInsert": "ask",
-        "dictate": true, "dictateHotkeyCode": -1, "dictateHotkeyMods": 0, "dictateHotkeyLabel": "", "dictateMode": "cleanup", "dictateHistory": true, "dictateLearn": true, "dictateWords": [], "dictateFixes": [String: String](), "boxW": 500, "boxH": 420, "autoMinimize": true, "tinyFold": false, "escDot": false, "dotAlpha": 0.3, "noteMode": false, "noteText": "",
+        "speak": true, "showAnswers": "stream", "autoCopy": false, "hideWhenSharing": true, "menuIcon": true, "circlePreview": true, "autoUpdate": true,
+        "learn": true, "safe": true, "pointer": false, "meeting": true, "meetingOnByDefault": true, "meetingSave": true, "meetingAuto": "sure", "meetingNudge": false, "meetingDetect": true, "learnMe": true, "saveChats": true, "stats": true, "tips": true, "support": true, "comeBack": true, "askMe": true, "meetingSummary": true, "typeRight": true, "talkMode": "hold", "uiLanguage": "auto", "speechModel": "speech", "whisperModel": "turbo", "whisperLanguage": "auto", "improve": false, "improveAsked": false, "draftInsert": "ask",
+        "dictate": true, "keepReady": false, "dictateHotkeyCode": -1, "dictateHotkeyMods": 0, "dictateHotkeyLabel": "", "dictateMode": "cleanup", "dictateHistory": true, "dictateLearn": true, "dictateWords": [], "dictateFixes": [String: String](), "boxW": 500, "boxH": 420, "autoMinimize": true, "fullFold": false, "followPointer": true,
         "voiceRate": 196]   // say's words a minute; its own 175 dragged through spoken steps
     static let retiredKeys = ["quietAudio", "quietLevel", "autoCopy", "askMe", "corner", "linger", "soundStart", "soundRelease", "soundDone", "soundStop",
         "instant", "live", "ahead", "aheadDelay", "learn", "selection", "guideSteps", "workIn", "openOn", "draftInsert",
@@ -206,6 +206,11 @@ enum Prefs {
         let saved = (try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path)))) as? [String: Any] ?? [:]
         var values = defaults.merging(saved) { $1 }
         if saved["support"] == nil, saved["tips"] as? Bool == false { values["support"] = false }   // tips turned off before the tip jar existed: keep its line off too (atticus.py reads the same default)
+        if values["speechModel"] as? String == "dictation" { values["speechModel"] = "speech" }   // the retired Dictation model: Speech replaces it
+        // Meeting Copilot was off by default, and every write saved that off. A file from before it turned on by default (no meetingOnByDefault)
+        // kept it off by choice only if it was used: keys only its panel writes, or saved meetings.
+        if saved["meetingOnByDefault"] == nil, saved["meeting"] as? Bool == false, !["meetingPrep", "meetingFrames", "meetingSizes", "meetingDisplay"].contains(where: { saved[$0] != nil }),
+           !FileManager.default.fileExists(atPath: (path as NSString).deletingLastPathComponent + "/meetings") { values["meeting"] = true }
         if !["cheapest", "balanced", "capable"].contains(values["routing"] as? String ?? "") {
             values["routing"] = values["model"] as? String != "haiku" ? "capable" :
                 (values["escalate"] as? Bool != false && values["escalateAuto"] as? Bool != false ? "balanced" : "cheapest")
@@ -243,6 +248,11 @@ func supportedSpeechLocale(_ locales: [Locale], language: String = Prefs.str("ui
     return locale
 }
 
+// Some Macs on macOS 26 can't run SpeechTranscriber at all (no languages, or not available): DictationTranscriber stands in there.
+func speechTranscriberServes(_ locale: Locale, available: Bool, locales: [Locale]) -> Bool {
+    available && locales.contains { $0.identifier(.bcp47) == locale.identifier(.bcp47) }
+}
+
 func applySharing(_ window: NSWindow) {
     window.sharingType = Prefs.bool("hideWhenSharing") ? .none : .readOnly
 }
@@ -250,7 +260,7 @@ func applySharing(_ window: NSWindow) {
 func profileName(_ path: String) -> String {
     guard let profile = (try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path)))) as? [String: Any] else { return "" }
     guard let facts = profile["facts"] as? [[String: Any]] else { return profile["name"] as? String ?? "" }
-    for source in ["you", "contacts", "mail", "learned"] {
+    for source in ["you", "contacts", "mail", "learned", "ai"] {
         if let value = facts.first(where: { $0["category"] as? String == "basics" && ($0["kind"] as? String)?.lowercased() == "name" && $0["source"] as? String == source })?["value"] as? String {
             return value
         }
@@ -283,15 +293,22 @@ func microphones() -> [MicrophoneDevice] {
         return MicrophoneDevice(id: id, uid: uid, name: name, transport: audioProp(id, kAudioDevicePropertyTransportType, UInt32(0)).first ?? 0)
     }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
 }
-func chooseMic(_ preferred: String, _ devices: [MicrophoneDevice], _ defaultID: AudioDeviceID) -> MicrophoneDevice? {
+// With the lid closed the built-in mic hears nothing, so a Bluetooth default stays.
+func chooseMic(_ preferred: String, _ devices: [MicrophoneDevice], _ defaultID: AudioDeviceID, lidClosed: Bool = false) -> MicrophoneDevice? {
     if preferred != "automatic", let picked = devices.first(where: { $0.uid == preferred }) { return picked }
     guard let standard = devices.first(where: { $0.id == defaultID }) else { return devices.first }
     let bluetooth = [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE].contains(standard.transport)
-    return bluetooth ? devices.first(where: { $0.transport == kAudioDeviceTransportTypeBuiltIn }) ?? standard : standard
+    return bluetooth && !lidClosed ? devices.first(where: { $0.transport == kAudioDeviceTransportTypeBuiltIn }) ?? standard : standard
 }
 func listenMic() -> MicrophoneDevice? {
     let sys = AudioObjectID(kAudioObjectSystemObject)
-    return chooseMic(Prefs.str("microphone"), microphones(), audioProp(sys, kAudioHardwarePropertyDefaultInputDevice, AudioDeviceID(0)).first ?? 0)
+    return chooseMic(Prefs.str("microphone"), microphones(), audioProp(sys, kAudioHardwarePropertyDefaultInputDevice, AudioDeviceID(0)).first ?? 0, lidClosed: lidClosed())
+}
+func lidClosed() -> Bool {   // a Mac with no lid has no AppleClamshellState
+    let root = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
+    guard root != 0 else { return false }
+    defer { IOObjectRelease(root) }
+    return IORegistryEntryCreateCFProperty(root, "AppleClamshellState" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Bool == true
 }
 // Opt-in, text-free timing; never write the user's settings or transcript log.
 final class SpeechTrace: @unchecked Sendable {
@@ -768,13 +785,13 @@ struct SpeechSentences {
 func readAloudText(_ text: String) -> String {
     let clean = text.replacingOccurrences(of: #"(?m)^[ \t]*```graph[ \t]*(?:\n[\s\S]*?(?:^[ \t]*```[^\n]*|\z)|\z)"#, with: " Graph on screen. ", options: .regularExpression)
         .replacingOccurrences(of: #"```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`]*(?:`|$)"#, with: " ", options: .regularExpression)
+        .replacingOccurrences(of: #"(?m)^[ \t]*-{3,}[ \t]*$[\s\S]*"#, with: "", options: .regularExpression)   // the card's divider: what follows is shown, not said
         .replacingOccurrences(of: #"</?[A-Za-z][A-Za-z0-9]*(?:\s+[A-Za-z_:][A-Za-z0-9_:.-]*(?:\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+))?)*\s*/?>"#, with: " ", options: .regularExpression)
         .replacingOccurrences(of: #"!?\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
         .replacingOccurrences(of: #"(?i)<?\b(?:[a-z][a-z0-9+.-]*://|mailto:|www\.)[^\s<>]*>?"#, with: " ", options: .regularExpression)
         .replacingOccurrences(of: #"(?m)^[ \t]*(?:[-*+>]|\d+[.)])[ \t]+"#, with: "", options: .regularExpression)
     return spoken(clean) + (text.last?.isNewline == true ? "\n" : text.last?.isWhitespace == true ? " " : "")
 }
-
 // Read-aloud uses the Mac's saved voice explicitly: bare say can ignore Spoken Content.
 struct ReadAloudVoice {
     let name: String, language: String, quality: AVSpeechSynthesisVoiceQuality
@@ -848,6 +865,107 @@ func readAloudArguments(_ words: String, pick: (String) -> String? = usableReadA
     if voice == nil { compactTip() }
     return (voice.flatMap { $0.isEmpty ? nil : ["-v", $0] } ?? []) + (rate > 0 ? ["-r", String(Int(rate))] : []) + ["--", words]
 }
+// One sentence read aloud: made into a sound file first, then played from just before its first sound (the voice opens each
+// sentence with 0.2 to 0.4 s of quiet). The system voice (a saved Siri voice too) is made in this process: the same sound as bare
+// `say`, without loading the voice again for every sentence. A named Premium or Enhanced voice is made by `say -o`.
+// Both are made at 48 kHz: at say's and NSSpeechSynthesizer's 22 kHz file rate the voice loses everything above 11 kHz
+// (its s, t and f), so it sounds dull next to live `say`.
+final class SpokenSentence: NSObject, AVAudioPlayerDelegate {
+    let arguments: [String]
+    private(set) var isRunning = true, playing = false
+    private let file = FileManager.default.temporaryDirectory.appendingPathComponent("atticus-voice-\(UUID().uuidString).caf")
+    private var made: Bool?, channel: SpeechChannel?, output: ExtAudioFileRef?, poll: Timer?, maker: Process?, player: AVAudioPlayer?, fallback: Process?
+    private var started: (() -> Void)?, finished: (() -> Void)?
+    init(_ arguments: [String]) {
+        self.arguments = arguments; super.init()
+        let words = arguments.last ?? "", options = Array(arguments.dropLast())
+        if !options.contains("-v") {
+            let rate = options.firstIndex(of: "-r").flatMap { $0 + 1 < options.count ? Double(options[$0 + 1]) : nil }
+            makeHere(words, rate: rate)
+        }
+        if channel == nil {
+            let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/say"); p.arguments = ["-o", file.path, "--data-format=LEI16@48000"] + arguments
+            p.terminationHandler = { [weak self] p in DispatchQueue.main.async { self?.didMake(p.terminationStatus == 0) } }
+            if (try? p.run()) != nil { maker = p } else { made = false }
+        }
+        // a voice that never finishes making one sentence would hold every sentence after it
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4 + Double(words.count) / 8) { [weak self] in
+            guard let self, made == nil else { return }
+            closeChannel(); if maker?.isRunning == true { maker?.terminate() }; didMake(false)
+        }
+    }
+    private func makeHere(_ words: String, rate: Double?) {
+        var format = AudioStreamBasicDescription(mSampleRate: 48000, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
+                                                 mBytesPerPacket: 2, mFramesPerPacket: 1, mBytesPerFrame: 2, mChannelsPerFrame: 1, mBitsPerChannel: 16, mReserved: 0)
+        var c: SpeechChannel?, f: ExtAudioFileRef?
+        guard NewSpeechChannel(nil, &c) == noErr, let c else { return }
+        channel = c
+        // without its file the channel would speak out loud: the sentence is then made by say -o instead
+        guard ExtAudioFileCreateWithURL(file as CFURL, kAudioFileCAFType, &format, nil, AudioFileFlags.eraseFile.rawValue, &f) == noErr, let f else { closeChannel(); return }
+        output = f
+        guard SetSpeechProperty(c, kSpeechOutputToExtAudioFileProperty, NSNumber(value: Int(bitPattern: UnsafeRawPointer(f)))) == noErr,
+              rate.map({ SetSpeechProperty(c, kSpeechRateProperty, NSNumber(value: $0)) == noErr }) ?? true,
+              SpeakCFString(c, words as CFString, nil) == noErr else { closeChannel(); return }
+        poll = Timer.scheduledTimer(withTimeInterval: 0.01, repeats: true) { [weak self] _ in
+            guard let self, let channel else { return }
+            var status: CFTypeRef?
+            CopySpeechProperty(channel, kSpeechStatusProperty, &status)
+            guard ((status as? [String: Any])?[kSpeechStatusOutputBusy as String] as? Int ?? 0) == 0 else { return }
+            closeChannel(); didMake(true)
+        }
+    }
+    private func closeChannel() {
+        poll?.invalidate(); poll = nil
+        if let channel { StopSpeech(channel) }
+        if let output { ExtAudioFileDispose(output) }
+        if let channel { DisposeSpeechChannel(channel) }
+        channel = nil; output = nil
+    }
+    func play(started: @escaping () -> Void, finished: @escaping () -> Void) {
+        self.started = started; self.finished = finished
+        if made != nil { begin() }
+    }
+    func terminate() {
+        guard isRunning else { return }
+        isRunning = false; started = nil; finished = nil
+        closeChannel(); if maker?.isRunning == true { maker?.terminate() }
+        player?.stop(); if fallback?.isRunning == true { fallback?.terminate() }
+        try? FileManager.default.removeItem(at: file)
+    }
+    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { DispatchQueue.main.async { self.done() } }
+    func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) { DispatchQueue.main.async { self.done() } }
+    private func didMake(_ ok: Bool) {
+        guard made == nil else { return }
+        made = ok
+        if finished != nil { begin() }
+    }
+    private func begin() {
+        guard isRunning, !playing else { return }
+        playing = true
+        if made == true, let p = try? AVAudioPlayer(contentsOf: file) {
+            p.delegate = self; p.currentTime = leadingQuiet(file)
+            if p.play() { player = p; started?(); return }
+        }
+        let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/say"); p.arguments = arguments   // not made or not playable: said straight
+        p.terminationHandler = { [weak self] _ in DispatchQueue.main.async { self?.done() } }
+        do { try p.run(); fallback = p; started?() } catch { telemetry(["error", "native", "speak"]); done() }
+    }
+    private func done() {
+        guard isRunning else { return }
+        isRunning = false; try? FileManager.default.removeItem(at: file)
+        let f = finished; started = nil; finished = nil; f?()
+    }
+}
+// Seconds of quiet before the first sound, less 20 ms so the first word's onset stays.
+func leadingQuiet(_ samples: [Float], rate: Double) -> TimeInterval {
+    guard let first = samples.firstIndex(where: { abs($0) > 0.01 }) else { return 0 }
+    return max(0, Double(first) / rate - 0.02)
+}
+func leadingQuiet(_ file: URL) -> TimeInterval {
+    guard let f = try? AVAudioFile(forReading: file), let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: AVAudioFrameCount(f.length)),
+          (try? f.read(into: b)) != nil, let channel = b.floatChannelData?[0] else { return 0 }
+    return leadingQuiet(Array(UnsafeBufferPointer(start: channel, count: Int(b.frameLength))), rate: f.processingFormat.sampleRate)
+}
 
 // The talk shortcut, any key plus modifiers, recorded in Settings: Carbon modifiers to register, and the
 // modifier keys whose release ends listening (none for a lone F-key: its own key-up ends it).
@@ -879,6 +997,21 @@ func globeKeyTaken() -> Bool {
     guard dictateKeyOn(), h.code < 0, h.mods == atticusFnKey else { return false }
     CFPreferencesAppSynchronize(domain)
     return (CFPreferencesCopyAppValue("AppleFnUsageType" as CFString, domain) as? Int ?? 1) != 0
+}
+
+// Product names speech recognition mishears in a known way, put right as the words arrive. Only spans that are no
+// everyday phrase, so "face time with the team" or "their drop in sales" stays as said.
+let heardFixes: [(NSRegularExpression, String)] = [
+    (#"\b(?:versus|vs\.?|v\.? ?s\.?) code\b"#, "VS Code"), (#"\b(?:x|ex)[ -]code\b"#, "Xcode"),
+    (#"\b(?:supa|super) ?base\b"#, "Supabase"), (#"\bol[aiy]?ma\b"#, "Ollama"), (#"\blocal ?host\b"#, "localhost"),
+    (#"\bchat ?g\.? ?p\.? ?t\b|\bchat ?gbt\b"#, "ChatGPT"), (#"\bgit ?hub\b"#, "GitHub"), (#"\bair ?drop\b"#, "AirDrop"),
+    (#"\bi ?cloud\b"#, "iCloud"), (#"\bfacetime\b"#, "FaceTime"), (#"\bwhats ?app\b"#, "WhatsApp"), (#"\blinkedin\b"#, "LinkedIn"),
+    (#"\bdoor ?dash\b"#, "DoorDash"), (#"\bair ?b ?n ?b\b"#, "Airbnb"), (#"\bpost ?hog\b"#, "PostHog"),
+].map { (try! NSRegularExpression(pattern: $0.0, options: .caseInsensitive), $0.1) }
+func tidyHeard(_ text: String) -> String {
+    heardFixes.reduce(text) { text, fix in
+        fix.0.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: fix.1)
+    }
 }
 
 func transcriptKey(_ s: String) -> String {
@@ -1012,7 +1145,9 @@ func arrowCursorScript() -> WKUserScript? {
 var mouseScreen: NSScreen { NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main! }
 // Every floating surface's one follow check: where a frame jumps once the pointer is on another display (same nearer side and
 // offsets, clamped there), or nil to stay. Callers set it without an animator so it never shows on both displays or crosses the gap.
+// Settings > Box & Display > "Follow my pointer" off: every surface stays on the display where it was placed.
 func pointerFollow(_ f: NSRect) -> NSRect? {
+    guard Prefs.bool("followPointer") else { return nil }
     let to = mouseScreen.visibleFrame
     guard NSEvent.pressedMouseButtons == 0, let from = NSScreen.screens.first(where: { $0.frame.contains(NSPoint(x: f.midX, y: f.midY)) })?.visibleFrame, from != to else { return nil }
     return MeetingFrame.clamp(MeetingFrame.follow(f, from, to, right: f.midX > from.midX, top: f.midY > from.midY), to)
@@ -1320,6 +1455,7 @@ struct DrawingRequest: Decodable {
     let receipt: String?
     var cancelFile: String? = nil
     var guide: String? = nil   // a streamed answer's drawing: later requests with the same guide add its next steps
+    var card: [Double]? = nil   // Quartz points of a solid card the marks are drawn on, for an idea with nothing on screen to mark
 }
 struct DrawingWindow: Decodable {
     let pid: Int32, windowID: String, windowFrame: [Double]
@@ -1341,6 +1477,26 @@ final class DrawingView: NSView {
     var deferredLabels: [String] = []
     var hits: [(area: CGPath, step: Int, shape: Int)] = []   // local points: what a click on each mark selects
     func reset() { layer?.sublayers?.forEach { $0.removeFromSuperlayer() }; hits = []; deferredLabels = [] }
+    var card: CGRect?
+    static let cardColor = NSColor(calibratedRed:0.09,green:0.10,blue:0.12,alpha:1)
+    func renderCard(_ frame: CGRect?) {   // under every step's marks; Plip's sketch card, dark like the box in either appearance
+        card = frame
+        guard let frame, display.intersects(frame) else { return }
+        constrainInk()
+        let bg = CAShapeLayer(); bg.path = CGPath(roundedRect:frame.offsetBy(dx:-origin.x,dy:-origin.y),cornerWidth:18,cornerHeight:18,transform:nil)
+        bg.fillColor = Self.cardColor.cgColor; bg.strokeColor = NSColor.white.withAlphaComponent(0.16).cgColor; bg.lineWidth = 1
+        bg.shadowColor = NSColor.black.cgColor; bg.shadowOpacity = 0.35; bg.shadowRadius = 10; bg.shadowOffset = .zero; bg.shadowPath = bg.path
+        layer?.addSublayer(bg); cardLayer = bg
+    }
+    var cardLayer: CAShapeLayer?
+    @discardableResult func fitCard(_ ink: CGRect) -> CGRect? {   // a placed label past the card's edge: the card grows under it, never the drawing shrinks
+        guard let old = card, let bg = cardLayer, !ink.isNull else { return card }
+        let grown = old.union(ink.insetBy(dx:-ScreenDrawing.cardMargin,dy:-ScreenDrawing.cardMargin)).intersection(display.insetBy(dx:8,dy:8)).union(old)
+        guard grown != old else { return old }
+        card = grown
+        bg.path = CGPath(roundedRect:grown.offsetBy(dx:-origin.x,dy:-origin.y),cornerWidth:18,cornerHeight:18,transform:nil); bg.shadowPath = bg.path
+        return grown
+    }
     func mark(at p: CGPoint) -> (bounds: CGRect, step: Int, shape: Int)? {
         let l = CGPoint(x:p.x-origin.x, y:p.y-origin.y)
         return hits.last { $0.area.contains(l) }.map { ($0.area.boundingBoxOfPath.offsetBy(dx:origin.x,dy:origin.y), $0.step, $0.shape) }
@@ -1361,7 +1517,7 @@ final class DrawingView: NSView {
         constrainInk()
         guard workArea.intersects(frame) else { return }
         let local = frame.offsetBy(dx:-origin.x,dy:-origin.y), bg = CAShapeLayer()
-        bg.path = CGPath(roundedRect:local,cornerWidth:14,cornerHeight:14,transform:nil); bg.fillColor = NSColor(calibratedWhite:0.08,alpha:0.94).cgColor
+        bg.path = CGPath(roundedRect:local,cornerWidth:14,cornerHeight:14,transform:nil); bg.fillColor = NSColor(calibratedWhite:0.08,alpha:1).cgColor
         bg.strokeColor = NSColor.white.withAlphaComponent(0.22).cgColor; bg.lineWidth = 0.5
         bg.shadowColor = NSColor.black.cgColor; bg.shadowOpacity = 0.35; bg.shadowRadius = 8; bg.shadowOffset = .zero; bg.shadowPath = bg.path
         layer?.addSublayer(bg)
@@ -1491,7 +1647,7 @@ final class DrawingView: NSView {
             var hand = ScreenDrawing.Hand((shape.rect.map { [[$0[0],$0[1]],[$0[2],$0[3]]] } ?? shape.points ?? []).map { CGPoint(x:$0[0],y:$0[1]) })
             if let v = shape.rect {
                 let exact = ScreenDrawing.outline(shape,among:ink), frame = exact.offsetBy(dx:-origin.x,dy:-origin.y)
-                if shape.fill == true, shape.kind == "rect", !ScreenDrawing.meets(shape,among:ink) {   // Plip ink_macos.py figure_layer: a highlighter, a rounded band wiped on left to right; a figure's filled part keeps its exact edge
+                if card == nil, shape.fill == true, shape.kind == "rect", !ScreenDrawing.meets(shape,among:ink) {   // Plip ink_macos.py figure_layer: a highlighter, a rounded band wiped on left to right; a figure's filled part keeps its exact edge
                     let area = frame.insetBy(dx:0,dy:-2), band = CAShapeLayer(), wipe = CALayer()
                     band.path = CGPath(roundedRect:area,cornerWidth:3,cornerHeight:3,transform:nil); band.fillColor = color.withAlphaComponent(0.24).cgColor
                     wipe.backgroundColor = NSColor.black.cgColor; wipe.anchorPoint = CGPoint(x:0,y:0.5); wipe.frame = area.insetBy(dx:0,dy:-2); band.mask = wipe
@@ -1534,6 +1690,17 @@ final class DrawingView: NSView {
                 }
             } else if let at = shape.at {
                 let point = CGPoint(x:at[0],y:at[1])
+                if shape.kind == "word" {   // printed centered on its point, no pill or leader: a table cell, an axis number
+                    let size = ScreenDrawing.labelSize(shape.size,display:bounds.height) * (DrawingMath.contains(shape.text ?? "") ? 1.6 : 1.25)
+                    let plain = NSFont.systemFont(ofSize:size,weight:.semibold), font = plain.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor:$0,size:size) } ?? plain
+                    let text = NSAttributedString(string:shape.text ?? "",attributes:[.font:font,.foregroundColor:shape.color.flatMap { colors[$0] } ?? .white])
+                    let image = DrawingMath.image(text,width:bounds.width-30)
+                    let measured = image?.size ?? text.boundingRect(with:CGSize(width:bounds.width-30,height:.greatestFiniteMagnitude),options:[.usesLineFragmentOrigin,.usesFontLeading]).size
+                    let fit = CGSize(width:ceil(measured.width)+2,height:ceil(measured.height))
+                    let box = CGRect(x:point.x-fit.width/2-origin.x,y:point.y-fit.height/2-origin.y,width:fit.width,height:fit.height)
+                    let word = DrawingMath.layer(text,image:image); word.contentsScale = window?.backingScaleFactor ?? 2; word.zPosition = 1; word.frame = box
+                    add(word,box,quiet:false); hit(CGPath(rect:box,transform:nil),i); pop(word); pen += 0.18; continue
+                }
                 if shape.kind == "label" {
                     guard screen.contains(point) else { continue }
                     guard let layout = labels[i] else { continue }
@@ -1569,8 +1736,13 @@ final class DrawingView: NSView {
             let stroke = CAShapeLayer(); stroke.path = path; stroke.fillColor = shape.fill == true ? color.withAlphaComponent(0.18).cgColor : NSColor.clear.cgColor
             stroke.strokeColor = color.cgColor; stroke.lineWidth = 3; stroke.lineCap = .round; stroke.lineJoin = .round
             if shape.dashed == true { stroke.lineDashPattern = [7,5] }
-            stroke.shadowColor = NSColor.black.cgColor; stroke.shadowOpacity = 0.45; stroke.shadowRadius = 2
-            stroke.opacity = 0.85   // Plip ink_macos.py STROKE_ALPHA: what's underneath still reads
+            if card != nil {   // Plip DRAW_SKETCH: soft solid colours with outlines, so a later part covers what is behind it
+                if shape.fill == true { stroke.fillColor = color.blended(withFraction:0.72,of:Self.cardColor)?.cgColor }
+                stroke.lineWidth = 2.5
+            } else {
+                stroke.shadowColor = NSColor.black.cgColor; stroke.shadowOpacity = 0.45; stroke.shadowRadius = 2
+                stroke.opacity = 0.85   // Plip ink_macos.py STROKE_ALPHA: what's underneath still reads
+            }
             add(stroke,path.boundingBoxOfPath.insetBy(dx:-3,dy:-3))
             hit(shape.fill == true ? path : path.copy(strokingWithWidth:12,lineCap:.round,lineJoin:.round,miterLimit:2),i)
             if animate {   // one pen: each mark is drawn after the last, at a pace set by its length
@@ -1653,7 +1825,7 @@ final class DrawingCalloutView: NSView {
         super.init(frame: frame)
         wantsLayer = true
         let shape = CAShapeLayer(), path = Self.bubble(card,side:side,tip:tip)
-        shape.path = path; shape.fillColor = NSColor(calibratedWhite:0.08,alpha:0.94).cgColor
+        shape.path = path; shape.fillColor = NSColor(calibratedWhite:0.08,alpha:1).cgColor
         shape.strokeColor = NSColor.white.withAlphaComponent(0.22).cgColor; shape.lineWidth = 0.5
         shape.shadowColor = NSColor.black.cgColor; shape.shadowOpacity = 0.35; shape.shadowRadius = 8; shape.shadowOffset = .zero; shape.shadowPath = path
         layer?.addSublayer(shape)
@@ -1848,12 +2020,14 @@ final class ScreenDrawing {
                 let p = beside(CGPoint(x:at[0],y:at[1]),targets)
                 return CGRect(x:p.x-10,y:p.y-10,width:20,height:20)
             }
+            if s.kind == "word", let at = s.at { return CGRect(x:at[0]-30,y:at[1]-16,width:60,height:32) }   // keeps names off a cell's words
             return nil
         }
     }
     static func numbers(_ v: [Double], _ n: Int) -> Bool { v.count == n && v.allSatisfy { $0.isFinite && abs($0) <= 100000 } }
     static func validRect(_ v: [Double]) -> Bool { numbers(v,4) && v[2] > 0 && v[3] > 0 }
     static func rect(_ v: [Double]) -> CGRect { CGRect(x:v[0],y:v[1],width:v[2],height:v[3]) }
+    static let cardMargin: CGFloat = 20
     // Marks sit around or beside what they mark, never on it: `gap` is the clear space they keep.
     static let gap: CGFloat = 6
     static func ring(_ r: CGRect, circle: Bool) -> CGRect {   // the 3-point stroke lies outside the target; an ellipse passes outside its corners
@@ -2076,16 +2250,16 @@ final class ScreenDrawing {
         return best
     }
     static func valid(_ r: DrawingRequest) -> Bool {
-        guard r.target.valid, (1...12).contains(r.steps.count) else { return false }
+        guard r.target.valid, r.card.map(validRect) ?? true, (1...12).contains(r.steps.count) else { return false }
         guard !r.teaching || r.steps.allSatisfy({ $0.target == nil && $0.say?.isEmpty == false }) else { return false }   // a teaching guide's marks are screen pixels, never AX frames
         return r.steps.allSatisfy { step in
             guard (1...40).contains(step.shapes.count), (5...120).contains(step.timeout ?? 60), (step.say?.count ?? 0) <= 1000,
                   step.hit.map(validRect) ?? true, step.wait != true || step.target != nil || step.hit != nil else { return false }
             return step.shapes.allSatisfy { s in
                 guard ["red","blue","green","yellow","white"].contains(s.color ?? "red"),
-                      s.rect == nil || ["rect","circle"].contains(s.kind), s.at == nil || ["pointer","label","text"].contains(s.kind),
-                      s.points == nil || ["arrow","line","path"].contains(s.kind), s.text == nil || ["label","text"].contains(s.kind),
-                      s.size == nil || ["label","text"].contains(s.kind) && ["s","m","l"].contains(s.size!),
+                      s.rect == nil || ["rect","circle"].contains(s.kind), s.at == nil || ["pointer","label","text","word"].contains(s.kind),
+                      s.points == nil || ["arrow","line","path"].contains(s.kind), s.text == nil || ["label","text","word"].contains(s.kind),
+                      s.size == nil || ["label","text","word"].contains(s.kind) && ["s","m","l"].contains(s.size!),
                       s.fill == nil || ["rect","circle","path"].contains(s.kind),
                       s.curve == nil || s.kind == "path", s.smooth == nil || s.kind == "path",
                       s.curve != true || s.smooth != true else { return false }
@@ -2093,16 +2267,27 @@ final class ScreenDrawing {
                 case "rect","circle": return s.rect.map(validRect) ?? (step.target != nil)
                 case "pointer","label": return (s.at.map { numbers($0,2) } ?? (step.target != nil)) && (s.kind != "label" || (1...120).contains(s.text?.count ?? 0))
                 case "text": return (s.at.map { numbers($0,2) } ?? true) && (1...300).contains(s.text?.count ?? 0)
+                case "word": return s.at.map { numbers($0,2) } == true && (1...40).contains(s.text?.count ?? 0)
                 case "arrow","line","path": return s.points.map { (2...(s.kind == "path" ? 256 : 2)).contains($0.count) && $0.allSatisfy { numbers($0,2) } && (s.curve != true || $0.count >= 4 && $0.count <= 64 && ($0.count-1) % 3 == 0) } ?? false
                 default: return false
                 }
             }
         }
     }
+    // The card holds every step's marks (a circle rings its box, so it reaches past it), on the card's display.
+    static func cardFrame(_ r: DrawingRequest) -> CGRect? {
+        guard let v = r.card else { return nil }
+        let card = rect(v), ink = markBounds(r.steps.flatMap(\.shapes)).reduce(CGRect.null) { $0.union($1) }
+        guard !ink.isNull else { return card }
+        let display = NSScreen.screens.map { CGDisplayBounds($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? CGMainDisplayID()) }
+            .first { $0.contains(CGPoint(x:card.midX,y:card.midY)) } ?? card.union(ink)
+        return card.union(ink.insetBy(dx:-cardMargin,dy:-cardMargin)).intersection(display.insetBy(dx:8,dy:8)).union(card)
+    }
     static func onDisplays(_ r: DrawingRequest) -> Bool {
         let displays = NSScreen.screens.map { screen in CGDisplayBounds(screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? CGMainDisplayID()) }
         func point(_ p: [Double]) -> Bool { displays.contains { p[0] >= $0.minX && p[0] <= $0.maxX && p[1] >= $0.minY && p[1] <= $0.maxY } }
         func rect(_ v: [Double]) -> Bool { point([v[0],v[1]]) && point([v[0]+v[2],v[1]+v[3]]) }
+        guard r.card.map(rect) ?? true else { return false }
         return r.steps.allSatisfy { step in
             (step.hit.map(rect) ?? true) && step.shapes.allSatisfy { shape in
                 (shape.at.map(point) ?? true) && (shape.rect.map(rect) ?? true) && (shape.points?.allSatisfy(point) ?? true)
@@ -2112,7 +2297,7 @@ final class ScreenDrawing {
     @discardableResult func receive(_ data: Data) -> Bool {
         guard let r = try? JSONDecoder().decode(DrawingRequest.self,from:data), r.guide == nil || r.guide != dismissedGuide,
               Self.valid(r), Self.onDisplays(r) else { return false }
-        if r.teaching && !Self.current(r.target) {
+        if r.teaching && r.card == nil && !Self.current(r.target) {   // a card stands on its own, over any window
             if let path = r.receipt { try? "The target changed; read again.".write(toFile:path,atomically:true,encoding:.utf8) }
             return false
         }
@@ -2124,7 +2309,7 @@ final class ScreenDrawing {
         }
         board = Self.board(r.steps,near:shapeBounds(r.steps.flatMap { $0.shapes.filter { $0.kind != "text" } }) ?? r.target.bounds)
         layoutBounds = r.steps.flatMap { Self.markBounds($0.shapes) + ($0.hit.map { [Self.rect($0)] } ?? []) }
-            + (board.map { [$0.frame] } ?? [])
+            + (board.map { [$0.frame] } ?? []) + (Self.cardFrame(r).map { [$0] } ?? [])
         for step in r.steps {
             if let label = step.target, let (frame,_,_) = try? resolve?(label,r.state) {
                 layoutBounds += [frame] + step.shapes.filter { ["rect","circle"].contains($0.kind) && $0.rect == nil }.map { Self.ring(frame,circle:$0.kind == "circle") }
@@ -2163,7 +2348,7 @@ final class ScreenDrawing {
         let before = page()
         request = r; last = data
         board = Self.board(r.steps,near:shapeBounds(r.steps.flatMap { $0.shapes.filter { $0.kind != "text" } }) ?? r.target.bounds,at:board?.frame.origin,avoiding:calloutLayout.map { [$0.card] } ?? [])
-        layoutBounds = r.steps.flatMap { Self.markBounds($0.shapes) } + (board.map { [$0.frame] } ?? [])
+        layoutBounds = r.steps.flatMap { Self.markBounds($0.shapes) } + (board.map { [$0.frame] } ?? []) + (Self.cardFrame(r).map { [$0] } ?? [])
         // the shown marks are unchanged: only the card's caption and step count change, so their ink keeps drawing in
         if page() == before, shown(r) == shown(old), calloutPanel != nil, let marks = focus, r.steps.indices.contains(index) {
             showCallout(cardText(r.steps[index].say,r.steps[index].shapes),step:index+1,total:r.steps.count,marks:marks,avoid:calloutAvoid,fade:false)
@@ -2355,6 +2540,8 @@ final class ScreenDrawing {
                 panel.contentView = view; panel.orderFrontRegardless(); panels.append(panel)
             }
         }
+        var card = Self.cardFrame(r)
+        for panel in panels { panel.level = NSWindow.Level(rawValue:NSWindow.Level.statusBar.rawValue - (card == nil ? 0 : 1)) }   // an opaque card goes under the box and its callout
         // Each show redraws from scratch, so Back removes this step's marks; earlier steps stay, dimmed, so the drawing builds up.
         var marks = CGRect.null, earlier: [CGRect] = []
         let page = board.flatMap { Self.boardPage($0, through: index) }
@@ -2367,7 +2554,7 @@ final class ScreenDrawing {
         let parts = visibleShapes
         for panel in panels {
             guard let view = panel.contentView as? DrawingView else { continue }
-            view.reset()
+            view.reset(); view.renderCard(card)
             earlier += r.steps[..<index].enumerated().map { view.render($0.element.shapes,animate:false,previous:nil,append:true,parts:parts,occupied:textObstacles,dim:true,step:$0.offset) }.filter { !$0.isNull }
             if let boardFrame { view.renderBoard(boardFrame,lines,current:index,animate:animate) }
             for (i,shape) in shapes.enumerated() where shape.kind == "text" {
@@ -2375,6 +2562,7 @@ final class ScreenDrawing {
                 shape.logGeometry(ink:rect,step:index,backingScale:panel.backingScaleFactor)
             }
             marks = marks.union(view.render(shapes,animate:animate,previous:forward ? previousPointer : nil,append:true,avoid:hit.map { [$0] } ?? [],parts:parts,occupied:textObstacles,step:index))
+            if card != nil, let grown = view.fitCard(earlier.reduce(marks) { $0.union($1) }.union(view.hitBounds.reduce(CGRect.null) { $0.union($1) })), view.display.intersects(grown) { card = grown }
             view.highlight(selected)
         }
         if let boardFrame { if lines.contains(where: { $0.step == index }) { marks = marks.union(boardFrame) } else { earlier.append(boardFrame) } }
@@ -2386,8 +2574,9 @@ final class ScreenDrawing {
         if let point = shapes.last(where: { $0.kind == "pointer" })?.at { previousPointer = CGPoint(x:point[0],y:point[1]) }
         let now = Date()
         if !mathOnly { deadline = r.teaching ? .distantFuture : now.addingTimeInterval(step.timeout ?? 60); ready = now.addingTimeInterval(0.35); shownAt = now }
+        if !mathOnly, let guide = r.guide { NSLog("Ask timing: step %d of %@ shown at %.3f", index, guide, now.timeIntervalSince1970) }   // beside log.jsonl's started and draw_step_secs
         let words = cardText(step.say,shapes)
-        calloutAvoid = earlier + [boardFrame,hit].compactMap { $0 } + panels.flatMap { ($0.contentView as? DrawingView)?.hitBounds ?? [] }
+        calloutAvoid = earlier + [boardFrame,hit,card].compactMap { $0 } + panels.flatMap { ($0.contentView as? DrawingView)?.hitBounds ?? [] }
         if !words.isEmpty || r.steps.count > 1 {
             showCallout(words,step:index+1,total:r.steps.count,marks:marks.isNull ? shapeBounds(shapes) ?? target.bounds : marks,avoid:calloutAvoid)
         }
@@ -2396,7 +2585,7 @@ final class ScreenDrawing {
             if (try? p.run()) != nil { voice = p }
         }
         let top = NSScreen.screens.first?.frame.maxY ?? 0
-        occupied = panels.flatMap { ($0.contentView as? DrawingView)?.hitBounds ?? [] } + [boardFrame, hit].compactMap { $0 }
+        occupied = panels.flatMap { ($0.contentView as? DrawingView)?.hitBounds ?? [] } + [boardFrame, hit, card].compactMap { $0 }
             + (calloutPanel.map { f in [CGRect(x:f.frame.minX,y:top-f.frame.maxY,width:f.frame.width,height:f.frame.height)] } ?? [])
         changed?()
     }
@@ -2773,14 +2962,39 @@ final class MiniScreen: NSObject, SCStreamOutput, SCStreamDelegate {
 final class TalkPen: NSView {
     var samples: [[Double]] = []
     var windows: [NSPanel] = []
-    var timer: CADisplayLink?
-    var bands: [CAShapeLayer] = [], edges: [CAShapeLayer] = []
+    var ringOn = true   // Settings > Circle preview: off keeps the trail but never forms the ring
+    var timer: CADisplayLink?, linked = NSRect.null   // ticks at the refresh rate of the display the cursor is on
+    var spare: [NSPanel] = []   // built empty at the press, so the first stroke never waits on window creation
+    // One tapered stroke, not stepped opacity bands: white ink over a soft dark edge so it reads on any background.
+    // The shapes are masks; the colour under them fades continuously along the stroke, from the cursor to the tail.
+    let ink = CAShapeLayer(), edge = CAShapeLayer(), inkFill = CALayer(), edgeFill = CALayer()
+    // A loop the gesture reader will call a circle eases into a clean ellipse, which follows the hand while it circles.
+    let ringInk = CAShapeLayer(), ringEdge = CAShapeLayer()
+    let fadeInk = CAShapeLayer(), fadeEdge = CAShapeLayer()   // a ring on its way out: one replaced, or a fit crossfaded from
+    let morphInk = CAShapeLayer(), morphEdge = CAShapeLayer(), morphInkFill = CALayer(), morphEdgeFill = CALayer()   // the loop on its way into the ring
+    var ring: Ring?, trailFrom = 0.0   // trailFrom: the trail draws only what came after the last snap
     var glow = CAGradientLayer()
     let ripple = CAShapeLayer()
     var resting = false
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     var tap: CFMachPort?, claimed: Set<Int64> = []   // buttons pressed during the hold: their drags and release lose ⌃⌥ too
+    // Active taps edit or consume events: both listen access and Accessibility must already be granted.
+    static func prepareTap(_ tap: inout CFMachPort?) -> Bool {
+        guard AXIsProcessTrusted(), CGPreflightListenEventAccess() else {
+            if let tap { CFMachPortInvalidate(tap) }
+            tap = nil; return false
+        }
+        if let current = tap {
+            if CFMachPortIsValid(current) {
+                CGEvent.tapEnable(tap:current,enable:true)
+                if CGEvent.tapIsEnabled(tap:current) { return true }
+            }
+            CFMachPortInvalidate(current); tap = nil
+        }
+        return true
+    }
+    var nextTapCheck = 0.0
     // The shortcut's ⌃ makes a click a secondary click (a context menu), so a click pressed while the pen samples reaches the app
     // without the shortcut's ⌃⌥: a plain click. Atticus's own windows (a mark to pick) get theirs as sent.
     static func claims(_ type: CGEventType, button: Int64, holding: Bool, ours: Bool, claimed: inout Set<Int64>) -> Bool {
@@ -2794,6 +3008,7 @@ final class TalkPen: NSView {
         }
     }
     func claimClicks() {
+        guard Self.prepareTap(&tap) else { claimed.removeAll(); return }
         if tap == nil {
             let types: [CGEventType] = [.leftMouseDown,.leftMouseUp,.leftMouseDragged,.rightMouseDown,.rightMouseUp,.rightMouseDragged,.otherMouseDown,.otherMouseUp,.otherMouseDragged]
             tap = CGEvent.tapCreate(tap:.cgAnnotatedSessionEventTap, place:.headInsertEventTap, options:.defaultTap,
@@ -2802,7 +3017,7 @@ final class TalkPen: NSView {
                 let pen = Unmanaged<TalkPen>.fromOpaque(me!).takeUnretainedValue()
                 guard let tap = pen.tap else { return Unmanaged.passUnretained(event) }
                 if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-                    if pen.timer != nil || !pen.claimed.isEmpty { CGEvent.tapEnable(tap:tap,enable:true) }
+                    if pen.timer != nil || !pen.claimed.isEmpty { pen.claimClicks() }
                     return Unmanaged.passUnretained(event)
                 }
                 let mine = TalkPen.claims(type, button:event.getIntegerValueField(.mouseEventButtonNumber), holding:pen.timer != nil,
@@ -2816,18 +3031,57 @@ final class TalkPen: NSView {
         if let tap { CGEvent.tapEnable(tap:tap,enable:true) }
     }
     func start() {
-        stop(); samples = []; sample()
-        timer = NSScreen.main?.displayLink(target:self,selector:#selector(sample))
-        timer?.preferredFrameRateRange = CAFrameRateRange(minimum:60,maximum:60,preferred:60)  // Plip's rate and the gesture sample budget.
-        timer?.add(to:.main,forMode:.common)
-        claimClicks()
+        stop(); samples = []; ring = nil; trailFrom = 0
+        Self.contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast; sample(); link()
+        claimClicks(); nextTapCheck = ProcessInfo.processInfo.systemUptime + 1
+        DispatchQueue.main.async { [weak self] in   // after the press is handled: windows are ready before the first move
+            guard let self, self.timer != nil, self.windows.isEmpty, self.spare.isEmpty else { return }
+            self.spare = self.panels()
+        }
     }
+    // Ticking off another display's clock (the old fixed 60 Hz on the main one) shows as judder on a 100 or 120 Hz screen.
+    func link() {
+        let mouse = NSEvent.mouseLocation
+        guard !linked.contains(mouse) else { return }   // still on the same display: no screen list this frame
+        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
+        guard let screen, screen.frame != linked else { return }
+        timer?.invalidate(); linked = screen.frame
+        let hz = Float(min(120,max(60,screen.maximumFramesPerSecond)))
+        timer = screen.displayLink(target:self,selector:#selector(sample))
+        timer?.preferredFrameRateRange = CAFrameRateRange(minimum:60,maximum:hz,preferred:hz)
+        timer?.add(to:.main,forMode:.common)
+    }
+    func panels() -> [NSPanel] {
+        NSScreen.screens.map { screen in
+            let w = DrawingPanel(contentRect:screen.frame,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
+            w.level = .screenSaver; w.isOpaque = false; w.backgroundColor = .clear; w.hasShadow = false
+            w.ignoresMouseEvents = true; applySharing(w)
+            w.collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary]
+            let v = TalkPen(frame:NSRect(origin:.zero,size:screen.frame.size))
+            w.contentView = v; w.orderFrontRegardless(); v.makeLayers()
+            return w
+        }
+    }
+    // The gesture reader gets Plip's 60 Hz budget whatever rate the trail draws at.
+    var gesture: [[Double]] { Self.thin(samples) }
+    static func thin(_ samples: [[Double]]) -> [[Double]] {
+        var out: [[Double]] = []
+        for s in samples where out.last.map({ s[0]-$0[0] >= 1.0/60-0.002 }) ?? true { out.append(s) }
+        if let last = samples.last, out.last! != last { out.append(last) }   // the release point always counts
+        return out
+    }
+    static let holdAfterRelease = 0.6
     func stop(fade: Bool = false) {
-        timer?.invalidate(); timer = nil
+        timer?.invalidate(); timer = nil; linked = .null
         if let tap, claimed.isEmpty { CGEvent.tapEnable(tap:tap,enable:false) }
+        spare.forEach { $0.orderOut(nil); $0.close() }; spare = []
         let old = windows; windows = []
         if fade {
-            Motion.run(Motion.slow, { old.forEach { $0.animator().alphaValue = 0 } }) { old.forEach { $0.orderOut(nil); $0.close() } }
+            for case let v as TalkPen in old.map(\.contentView) { v.whiten() }   // pen up: the hand stopped circling
+            // The ring stays a beat into thinking so the user sees what was marked, then fades.
+            DispatchQueue.main.asyncAfter(deadline:.now()+TalkPen.holdAfterRelease) {
+                Motion.run(Motion.slow, { old.forEach { $0.animator().alphaValue = 0 } }) { old.forEach { $0.orderOut(nil); $0.close() } }
+            }
         } else { old.forEach { $0.orderOut(nil); $0.close() } }
     }
     static func resample(_ points: [CGPoint], step: Double) -> [CGPoint] {
@@ -2848,19 +3102,412 @@ final class TalkPen: NSView {
     @objc func sample() {
         guard let p = CGEvent(source:nil)?.location else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        samples.append([now,p.x,p.y]); if samples.count > 2400 { samples.removeFirst(600) }
+        if now >= nextTapCheck { claimClicks(); nextTapCheck = now + 1 }
+        samples.append([now,p.x,p.y]); if samples.count > 4800 { samples.removeFirst(1200) }   // 40 s at 120 Hz
+        if timer != nil { link() }
         guard let first = samples.first, samples.contains(where: { hypot($0[1]-first[1],$0[2]-first[2]) > 24 }) else { return }
         if windows.isEmpty {
-            for screen in NSScreen.screens {
-                let w = DrawingPanel(contentRect:screen.frame,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
-                w.level = .screenSaver; w.isOpaque = false; w.backgroundColor = .clear; w.hasShadow = false
-                w.ignoresMouseEvents = true; applySharing(w)
-                w.collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary]
-                let v = TalkPen(frame:NSRect(origin:.zero,size:screen.frame.size)); v.samples = samples
-                w.contentView = v; w.orderFrontRegardless(); windows.append(w)
+            windows = spare.count == NSScreen.screens.count ? spare : panels()
+            if windows != spare { spare.forEach { $0.orderOut(nil); $0.close() } }
+            spare = []
+        }
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if ringOn { Self.advance(&ring,samples,now:now,trailFrom:&trailFrom,still:still) }
+        let stroke = Self.stroke(samples,now,after:trailFrom), frame = ring?.frame(now,still:still)
+        for w in windows { if let v = w.contentView as? TalkPen { v.samples = samples; v.draw(now,stroke:stroke,ring:frame) } }
+    }
+    // One tick of the ring: a loop closed somewhere new (not round the ring) snaps a new one, which replaces the old;
+    // a loop round the ring is the hand going on circling it, which the ring follows by itself.
+    static func advance(_ ring: inout Ring?, _ samples: [[Double]], now: Double, trailFrom: inout Double, still: Bool) {
+        if let loop = closedLoop(samples,now:now,from:trailFrom,than:0), !(ring.map { r in ellipse(loop.points).map(r.near) ?? false } ?? false),
+           let next = snap(samples,now:now,loop:loop,after:trailFrom,until:now-gestureSmooth/2,id:(ring?.snap.id ?? 0)+1) {
+            ring = Ring(next,prior:ring?.shown)
+            trailFrom = now-gestureSmooth/2   // the loop became the ring: the trail goes on from where it closed
+        }
+        ring?.step(samples,now:now,still:still)
+    }
+    // The gesture reader's circle (atticus.py read_gesture and _loop): the path comes back within CLOSE of an earlier
+    // point, around at least MIN_LOOP_AREA, longer than 3·CLOSE, and ROUND enough, read after a SMOOTH average.
+    static let close = 36.0, minLoopArea = 1600.0, roundness = 0.55, gestureSmooth = 0.1
+    // The loop as the trail drew it when it closed (its points, ink and edge radii and ink level, the part the trail had
+    // already let go at nothing) and the ring it becomes, point for point; `at`: when it closed.
+    struct Snap { var id: Int, at: Double, from: [CGPoint], to: [CGPoint], ink: [CGFloat], edge: [CGFloat], level: [Double] }
+    // A ring as it shows: its points (the last on the first), its ink (0 to 1, of full) and its ink's half-width.
+    struct Shown { var points: [CGPoint], level: Double, radius: CGFloat }
+    // What every display draws this tick: the loop on its way into the ring, the ring, and a ring on its way out.
+    struct RingFrame { var morph: Stroke?, ring: Shown?, fading: Shown? }
+    // While the hand circles, the ring is dim and thinner: it is still being drawn. Stopped, it eases to full ink and the
+    // held ring's half-width of 2. 0.4 still reads as a ring over a light page but sits clearly behind the live trail.
+    static let liveInk = 0.4, liveRadius: CGFloat = 1.5
+    // Circling: the smoothed path turned at least `turning` over the last `turnWindow` and covered 12 points (60 pt/s).
+    // A big, unhurried loop (radius 200 pt at 300 pt/s) turns 17° in 0.2 s; a straight drag turns about none and a
+    // still, shaky hand covers too little. (25° lost the onboarding loop, radius 96 pt, as it slowed.) `stopBeat`: not
+    // circling round the ring for this long is stopped. With the window that is about 0.2-0.3 s after the hand stops:
+    // soon enough to read as an answer to stopping, long enough that the slow top of a wobbly loop does not light it.
+    static let turnWindow = 0.2, turning = 10*Double.pi/180, stopBeat = 0.12
+    // A loop is round the ring when its centre is within 0.6 of the ring's radius of the ring's and its size within 2x;
+    // the hand is circling round it when it turns within 0.6 of the radius of the ring's line.
+    static let nearRing = 0.6, sizeRatio = 2.0
+    // How the ink and width ease between dim and full: the morph's response, critically damped (no flicker past full).
+    // Reduce Motion: a short crossfade. `refitGap`: Reduce Motion crossfades to a new fit once it is this far off.
+    static let litResponse = 0.36, refitGap = 4.0
+    struct Ring {
+        var snap: Snap, prior: Shown?
+        var points: [CGPoint], speed: [CGVector], target: [CGPoint]   // shown, their speeds, and the fit they spring to
+        var lit = 0.0, litSpeed = 0.0   // 0 dim, 1 full ink at the held ring's width
+        var circled: Double, tick: Double   // when the hand last circled round it, and the last step
+        var before: [CGPoint]? = nil, fitAt = -Double.infinity   // Reduce Motion: the fit it crossfades from, since when
+        init(_ snap: Snap, prior: Shown?) {
+            self.snap = snap; self.prior = prior; points = snap.to; target = snap.to
+            speed = Array(repeating:.zero,count:snap.to.count); circled = snap.at; tick = snap.at
+        }
+        var level: Double { TalkPen.liveInk+(1-TalkPen.liveInk)*lit }
+        var radius: CGFloat { TalkPen.liveRadius+(2-TalkPen.liveRadius)*CGFloat(lit) }
+        var shown: Shown { Shown(points:points,level:level,radius:radius) }
+        var middle: (x: Double, y: Double, size: Double) {
+            let ring = points.dropLast(), cx = ring.map { Double($0.x) }.reduce(0,+)/Double(ring.count), cy = ring.map { Double($0.y) }.reduce(0,+)/Double(ring.count)
+            return (cx,cy,ring.map { hypot(Double($0.x)-cx,Double($0.y)-cy) }.reduce(0,+)/Double(ring.count))
+        }
+        func near(_ e: Ellipse) -> Bool {
+            let m = middle, other = sqrt(e.a*e.b)
+            return hypot(e.cx-m.x,e.cy-m.y) <= TalkPen.nearRing*m.size && other <= m.size*TalkPen.sizeRatio && other*TalkPen.sizeRatio >= m.size
+        }
+        // While the hand circles round the ring it stays dim, and once the hand has gone a full turn the ring springs to
+        // the fit of that latest turn, matched to the ring's own points the way they already run (never turned over), so
+        // each point springs the least way and none slides round the ring. A loop the reader closes can be short of a
+        // full turn: until the hand gets there the ring stays as it is, dim.
+        mutating func step(_ samples: [[Double]], now: Double, still: Bool) {
+            let dt = min(max(now-tick,0),1.0/30); tick = now
+            if let hand = samples.last, TalkPen.circling(samples,now:now) {
+                let m = middle
+                if abs(hypot(hand[1]-m.x,hand[2]-m.y)-m.size) <= TalkPen.nearRing*m.size { circled = now }
+                if let loop = TalkPen.lastTurn(samples,now:now), let e = TalkPen.ellipse(loop), near(e) {
+                    target = TalkPen.ellipsePoints(e,nearest:points,turns:[TalkPen.signedArea(Array(points.dropLast())) > 0 ? 1 : -1],around:12)
+                }
+            }
+            let want = now-circled >= TalkPen.stopBeat ? 1.0 : 0.0
+            let l = TalkPen.spring(lit-want,litSpeed,dt,response:still ? Motion.base : TalkPen.litResponse,damping:1)
+            lit = want+l.x; litSpeed = l.v
+            if still {
+                let off = zip(points,target).map { Double(hypot($1.x-$0.x,$1.y-$0.y)) }.reduce(0,+)/Double(points.count)
+                if off > TalkPen.refitGap && now-fitAt >= Motion.base && now-snap.at >= Motion.base { before = points; points = target; fitAt = now }
+                return
+            }
+            for i in points.indices {
+                let x = TalkPen.spring(Double(points[i].x-target[i].x),Double(speed[i].dx),dt), y = TalkPen.spring(Double(points[i].y-target[i].y),Double(speed[i].dy),dt)
+                points[i] = CGPoint(x:Double(target[i].x)+x.x,y:Double(target[i].y)+y.x); speed[i] = CGVector(dx:x.v,dy:y.v)
             }
         }
-        for w in windows { if let v = w.contentView as? TalkPen { v.samples = samples; v.render(now) } }
+        // The loop as the trail drew it springs into the ring (the ring's live points, so it lands wherever the ring has
+        // got to), and a ring it replaces fades as it forms. Reduce Motion: the loop fades where it is as the ring fades
+        // in, and each new fit crossfades over the last.
+        func frame(_ now: Double, still: Bool) -> RingFrame {
+            let t = now-snap.at
+            if t < (still ? Motion.base : TalkPen.morphTime) {
+                let c = min(1,max(0,TalkPen.morphed(t,still:still)))
+                var fading = prior; fading?.level *= 1-c
+                return RingFrame(morph:TalkPen.morph(snap,into:shown,now,still:still),ring:still ? Shown(points:points,level:level*c,radius:radius) : nil,fading:fading)
+            }
+            guard let before, now-fitAt < Motion.base else { return RingFrame(morph:nil,ring:shown,fading:nil) }
+            let u = min(1,max(0,(now-fitAt)/Motion.base)), c = u*u*(3-2*u)
+            return RingFrame(morph:nil,ring:Shown(points:points,level:level*c,radius:radius),fading:Shown(points:before,level:level*(1-c),radius:radius))
+        }
+    }
+    // One step of the morph's spring toward its target, solved exactly so it moves the same at 60 or 120 Hz: `x` the
+    // offset from the target, `v` its speed. Damping 1: critically damped, it never passes the target.
+    static func spring(_ x: Double, _ v: Double, _ dt: Double, response: Double = 0.36, damping z: Double = 0.82) -> (x: Double, v: Double) {
+        let w = 2*Double.pi/response, e = exp(-z*w*dt)
+        guard z < 1 else { let c = v+w*x; return ((x+c*dt)*e,(v-w*c*dt)*e) }
+        let wd = w*sqrt(1-z*z), cs = cos(wd*dt), sn = sin(wd*dt), b = (v+z*w*x)/wd
+        return (e*(x*cs+b*sn),e*(-z*w*(x*cs+b*sn)+wd*(b*cs-x*sn)))
+    }
+    // The samples from `t` on, found from the newest back: the buffer holds up to 40 s.
+    static func since(_ samples: [[Double]], _ t: Double) -> [[Double]] { Array(samples[((samples.lastIndex { $0[0] < t }) ?? -1)+1..<samples.count]) }
+    // The smoothed path's turning over the last turnWindow: is the hand going round?
+    static func circling(_ samples: [[Double]], now: Double) -> Bool {
+        let s = since(samples,now-turnWindow-0.03)   // 30 ms more, so the average has context at the start
+        let walk = turn(zip(s,smooth(s)).filter { $0.0[0] >= now-turnWindow }.map(\.1),until:.infinity,step:3)
+        return abs(walk.turned.last ?? 0) >= turning && walk.length >= 12
+    }
+    // The hand's latest full turn: its smoothed path back from the newest point to just before the heading has turned
+    // 2π (the fit closes the small gap; the point past it would count a bit of the turn twice), within the last 4 s;
+    // nil if it has not turned that far. Only the points the turn counted: a pause's jitter, all in one spot, laid
+    // 30-50 pt of path there, and the fit's evenly spaced points bunched in it and pulled the ring toward it.
+    static func lastTurn(_ samples: [[Double]], now: Double) -> [CGPoint]? {
+        let walk = turn(smooth(thin(since(samples,now-4))).reversed(),until:2*Double.pi,step:8)
+        guard let k = walk.turned.firstIndex(where: { abs($0) >= 2*Double.pi }) else { return nil }
+        return Array(walk.kept[..<k].reversed())
+    }
+    // The heading's running turn along a path up to where it passes `until`, at each point it counts, and the path's
+    // length. Points under `step` on from the last one counted are skipped: a still hand's jitter (well under 1 pt
+    // once smoothed) can turn the heading every which way, and at 1 pt it summed to a full turn during a pause and
+    // fitted a ring to it. The latest turn reads 8 pt steps: on 3 pt ones that jitter still swung each heading about
+    // 10°, and so where the turn ends.
+    static func turn(_ p: [CGPoint], until: Double, step: Double) -> (kept: [CGPoint], turned: [Double], length: Double) {
+        guard let first = p.first else { return ([],[],0) }
+        var kept = [first], turned = [0.0], heading: Double?, sum = 0.0, length = 0.0
+        for q in p.dropFirst() {
+            let a = kept.last!, d = Double(hypot(q.x-a.x,q.y-a.y))
+            guard d >= step else { continue }
+            let h = Double(atan2(q.y-a.y,q.x-a.x)); length += d
+            if let heading { sum += remainder(h-heading,2*Double.pi) }
+            heading = h; kept.append(q); turned.append(sum)
+            if abs(sum) >= until { break }
+        }
+        return (kept,turned,length)
+    }
+    // The loop the newest steady point closes, if the reader would call it a circle and it is bigger than `than`.
+    // Reads the last 4 s after `from` at the reader's 60 Hz, up to 50 ms ago: newer points have no window ahead yet.
+    // `since`: when the hand began it.
+    static func closedLoop(_ samples: [[Double]], now: Double, from: Double, than: Double) -> (points: [CGPoint], since: Double)? {
+        let s = thin(samples.filter { $0[0] >= max(from,now-4) }), half = gestureSmooth/2
+        guard s.count > 8 else { return nil }
+        var lo = 0, hi = 0, x = 0.0, y = 0.0, p: [CGPoint] = []
+        for q in s where q[0] <= now-half {
+            while hi < s.count && s[hi][0] <= q[0]+half { x += s[hi][1]; y += s[hi][2]; hi += 1 }
+            while s[lo][0] < q[0]-half { x -= s[lo][1]; y -= s[lo][2]; lo += 1 }
+            p.append(CGPoint(x:x/Double(hi-lo),y:y/Double(hi-lo)))
+        }
+        guard let end = p.last, p.count > 7 else { return nil }
+        for i in 0..<p.count-7 where hypot(p[i].x-end.x,p[i].y-end.y) <= close {
+            let loop = Array(p[i...]), area = abs(signedArea(loop)), around = perimeter(loop,closed:true)
+            if area > max(minLoopArea,than) && perimeter(loop,closed:false) > 3*close && 4 * Double.pi*area/(around*around) >= roundness {
+                return (loop,s[i][0])
+            }
+        }
+        return nil
+    }
+    static func signedArea(_ p: [CGPoint]) -> Double {
+        zip(p,Array(p.dropFirst())+[p[0]]).reduce(0.0) { $0+Double($1.0.x*$1.1.y-$1.1.x*$1.0.y) }/2
+    }
+    static func perimeter(_ p: [CGPoint], closed: Bool) -> Double {
+        zip(p,Array(p.dropFirst())+(closed ? [p[0]] : [])).reduce(0.0) { $0+Double(hypot($1.1.x-$1.0.x,$1.1.y-$1.0.y)) }
+    }
+    // `n` points evenly spaced along a polyline, both ends kept, and where each falls between the polyline's points.
+    static func even(_ line: [CGPoint], _ n: Int) -> [(point: CGPoint, i: Int, u: Double)] {
+        let lengths = zip(line,line.dropFirst()).map { Double(hypot($1.x-$0.x,$1.y-$0.y)) }, total = lengths.reduce(0,+)
+        var out: [(point: CGPoint, i: Int, u: Double)] = [], i = 0, at = 0.0
+        for k in 0...n {
+            let want = total*Double(k)/Double(n)
+            while i < lengths.count-1 && at+lengths[i] < want { at += lengths[i]; i += 1 }
+            let u = lengths[i] > 0 ? min(1,max(0,(want-at)/lengths[i])) : 0
+            out.append((CGPoint(x:line[i].x+(line[i+1].x-line[i].x)*u,y:line[i].y+(line[i+1].y-line[i].y)*u),i,u))
+        }
+        return out
+    }
+    // The ellipse a loop marks: its tilt and axes from the spread of points evenly spaced along it, sized to the loop's
+    // own area. The drawn loop comes back as n+1 points evenly spaced from its start to its end, and the ellipse as n+1
+    // points evenly spaced along it (its last on its first), turned to sit nearest the drawn ones: flubber's (MIT,
+    // github.com/veltman/flubber) point matching, so each point travels the least way and none slides round the ring.
+    // In practice that starts the ring where the loop starts and runs it the way the hand went.
+    static func snapShapes(_ loop: [CGPoint], count n: Int = 72) -> (from: [CGPoint], to: [CGPoint])? {
+        guard let e = ellipse(loop,count:n) else { return nil }
+        let from = even(loop,n).map(\.point)
+        return (from,ellipsePoints(e,nearest:from,turns:[1,-1]))
+    }
+    struct Ellipse { var cx: Double, cy: Double, a: Double, b: Double, tilt: Double }
+    static func ellipse(_ loop: [CGPoint], count n: Int = 72) -> Ellipse? {
+        let total = perimeter(loop,closed:true), area = abs(signedArea(loop))
+        guard loop.count > 2, total > 0, area > 0 else { return nil }
+        let round = even(loop+[loop[0]],n).dropLast().map(\.point)
+        let cx = round.map { Double($0.x) }.reduce(0,+)/Double(n), cy = round.map { Double($0.y) }.reduce(0,+)/Double(n)
+        var xx = 0.0, yy = 0.0, xy = 0.0
+        for p in round { let dx = Double(p.x)-cx, dy = Double(p.y)-cy; xx += dx*dx/Double(n); yy += dy*dy/Double(n); xy += dx*dy/Double(n) }
+        let tilt = 0.5*atan2(2*xy,xx-yy), mid = (xx+yy)/2, spread = sqrt((xx-yy)*(xx-yy)/4+xy*xy)
+        var a = sqrt(2*(mid+spread)), b = sqrt(2*max(mid-spread,0))   // exact for a circle: points on radius r spread r²/2
+        guard a > 1, b > 1 else { return nil }
+        let fit = sqrt(area/(Double.pi*a*b)); a *= fit; b *= fit
+        return Ellipse(cx:cx,cy:cy,a:a,b:b,tilt:tilt)
+    }
+    // The ellipse as from.count points evenly along it, turned (each way in `turns`, 1 the way its angle runs) to sit
+    // nearest `from`: flubber's matching. A closed `from` (its last on its first) gets a closed ring. `around`: try only
+    // turns within this many of the one that puts the first point nearest; a ring matched to itself a tick ago is never
+    // further off, and trying all 288 each tick doubled the pen's work.
+    static func ellipsePoints(_ e: Ellipse, nearest from: [CGPoint], turns: [Int], around: Int? = nil) -> [CGPoint] {
+        let n = from.count-1, fine = 4*n   // the ellipse at 4 points per morph point, evenly along it
+        let dense = (0...720).map { k -> CGPoint in
+            let t = 2*Double.pi*Double(k)/720, ex = e.a*cos(t), ey = e.b*sin(t)
+            return CGPoint(x:e.cx+ex*cos(e.tilt)-ey*sin(e.tilt),y:e.cy+ex*sin(e.tilt)+ey*cos(e.tilt))
+        }
+        let ring = even(dense,fine).dropLast().map(\.point)
+        func gap(_ p: CGPoint, _ q: CGPoint) -> Double { Double((p.x-q.x)*(p.x-q.x)+(p.y-q.y)*(p.y-q.y)) }
+        let shifts = around.map { r in
+            let seed = ring.indices.min { gap(ring[$0],from[0]) < gap(ring[$1],from[0]) }!
+            return (seed-r...seed+r).map { ($0 % fine + fine) % fine }
+        } ?? Array(0..<fine)
+        var best = (cost: Double.infinity, turn: 1, shift: 0)
+        for turn in turns {
+            for shift in shifts {
+                var cost = 0.0
+                for k in 0...n { cost += gap(from[k],ring[((shift+turn*4*k) % fine + fine) % fine]) }
+                if cost < best.cost { best = (cost,turn,shift) }
+            }
+        }
+        return (0...n).map { ring[((best.shift+best.turn*4*$0) % fine + fine) % fine] }
+    }
+    // The snap for a loop: its shapes, and the trail's width and ink at each point as drawn at `now` (`after`: where the
+    // trail began, after any earlier ring). A part of the loop the trail had already let go of starts at nothing.
+    static func snap(_ samples: [[Double]], now: Double, loop: (points: [CGPoint], since: Double), after: Double, until: Double, id: Int) -> Snap? {
+        guard let last = samples.last else { return nil }
+        let moving = samples.last(where: { hypot($0[1]-last[1],$0[2]-last[2]) > 3 })?[0] ?? samples[0][0]
+        let settled = min(1,max(0,(now-moving-0.08)/Motion.slow)), cut = max(now-0.9*(1-settled*settled*(3-2*settled)),after)
+        let start = samples.lastIndex { $0[0] < min(cut,loop.since)-0.03 } ?? 0
+        let recent = Array(samples[start...]), smoothed = smoothToHead(recent)
+        let drawn = recent.indices.filter { recent[$0][0] >= loop.since && recent[$0][0] <= until }
+        guard drawn.count > 2 else { return nil }
+        // where each point sits along the trail as drawn (0 its tail at the cut, 1 the cursor), as stroke() tapers it
+        var travelled = [0.0]
+        for (a,b) in zip(smoothed,smoothed.dropFirst()) { travelled.append(travelled.last!+Double(hypot(b.x-a.x,b.y-a.y))) }
+        let tail = recent.firstIndex { $0[0] >= cut } ?? recent.count-1, length = max(travelled.last!-travelled[tail],1e-6)
+        let along = drawn.map { recent[$0][0] < cut ? 0 : (travelled[$0]-travelled[tail])/length }
+        let line = drawn.map { smoothed[$0] }
+        guard let shapes = snapShapes(line) else { return nil }
+        let grow: CGFloat = contrast ? 1.25 : 0.9
+        let at = even(line,shapes.from.count-1).map { e -> Double in along[e.i]+(along[min(e.i+1,along.count-1)]-along[e.i])*e.u }
+        return Snap(id:id,at:now,from:shapes.from,to:shapes.to,ink:at.map { 3*CGFloat(pow($0,0.6)) },edge:at.map { (3+grow)*CGFloat(pow($0,0.6)) },
+                    level:at.map(fade))
+    }
+    // The morph's progress: a spring that starts at rest and settles without a visible overshoot (damping 0.82, about
+    // 1% over), the response Apple's springs use for a small move. Reduce Motion: a plain fade over Motion.base.
+    static let morphTime = 0.6
+    static func morphed(_ t: Double, still: Bool) -> Double {
+        if still { let u = min(1,max(0,t/Motion.base)); return u*u*(3-2*u) }
+        guard t < morphTime else { return 1 }
+        let w = 2*Double.pi/0.36, z = 0.82, wd = w*sqrt(1-z*z)
+        return 1-exp(-z*w*max(0,t))*(cos(wd*t)+z*w/wd*sin(wd*t))
+    }
+    // The loop on its way into the ring, as one ribbon: from the trail as drawn to the ring's points, width and ink.
+    // Reduce Motion: the loop stays as drawn and fades while the ring fades in over it.
+    static func morph(_ s: Snap, into ring: Shown, _ now: Double, still: Bool) -> Stroke? {
+        let p = morphed(now-s.at,still:still), c = min(1,max(0,p)), grow: CGFloat = contrast ? 1.25 : 0.9
+        let points = still ? s.from : zip(s.from,ring.points).map { CGPoint(x:$0.x+($1.x-$0.x)*p,y:$0.y+($1.y-$0.y)*p) }
+        let ink = still ? s.ink : s.ink.map { $0+(ring.radius-$0)*CGFloat(c) }, edge = still ? s.edge : s.edge.map { $0+(ring.radius+grow-$0)*CGFloat(c) }
+        let level = still ? s.level.map { $0*(1-c) } : s.level.map { $0+(ring.level-$0)*c }
+        guard level.contains(where: { $0 > 0.004 }) else { return nil }
+        let xs = points.map(\.x), ys = points.map(\.y)
+        let box = CGRect(x:xs.min()!,y:ys.min()!,width:xs.max()!-xs.min()!,height:ys.max()!-ys.min()!).insetBy(dx:-8,dy:-8)
+        let local = points.map { CGPoint(x:$0.x-box.minX,y:$0.y-box.minY) }
+        let fades = field(local,values:zip(level,level.dropFirst()).map { ($0+$1)/2 },radii:edge,size:box.size)
+        return Stroke(box:box,ink:ribbon(local,radii:ink),edge:ribbon(local,radii:edge),inkFade:fades?.ink,edgeFade:fades?.edge)
+    }
+    // Centripetal Catmull-Rom through the samples: a fast circle stays round instead of showing its 60 Hz corners.
+    static func curve(_ points: [CGPoint]) -> [CGPoint] {
+        guard points.count > 2 else { return points }
+        var out = [points[0]]
+        for i in 0..<points.count-1 {
+            let p1 = points[i], p2 = points[i+1]
+            let p0 = i > 0 ? points[i-1] : CGPoint(x:2*p1.x-p2.x,y:2*p1.y-p2.y)
+            let p3 = i+2 < points.count ? points[i+2] : CGPoint(x:2*p2.x-p1.x,y:2*p2.y-p1.y)
+            func knot(_ a: CGPoint, _ b: CGPoint) -> Double { max(sqrt(hypot(b.x-a.x,b.y-a.y)),1e-3) }
+            let t1 = knot(p0,p1), t2 = t1+knot(p1,p2), t3 = t2+knot(p2,p3)
+            let steps = min(8,max(1,Int(hypot(p2.x-p1.x,p2.y-p1.y)/3)))
+            for k in 1...steps {
+                let t = t1+(t2-t1)*Double(k)/Double(steps)
+                func lerp(_ a: CGPoint, _ b: CGPoint, _ ta: Double, _ tb: Double) -> CGPoint {
+                    let u = (t-ta)/(tb-ta); return CGPoint(x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u)
+                }
+                let a1 = lerp(p0,p1,0,t1), a2 = lerp(p1,p2,t1,t2), a3 = lerp(p2,p3,t2,t3)
+                let b1 = lerp(a1,a2,0,t2), b2 = lerp(a2,a3,t1,t3)
+                out.append(k == steps ? p2 : lerp(b1,b2,t1,t2))
+            }
+        }
+        return out
+    }
+    // A felt tip lifting off: full width at the cursor, thinning to a point at the tail. Discs at every point plus
+    // quads between them, all wound the same way, so the nonzero fill is their union however the stroke crosses itself.
+    static func ribbon(_ points: [CGPoint], head: CGFloat, grow: CGFloat) -> CGPath { ribbon(points,radii:taper(points,head:head,grow:grow).radii) }
+    static func ribbon(_ points: [CGPoint], radii: [CGFloat]) -> CGPath {
+        let path = CGMutablePath()
+        for (p,r) in zip(points,radii) {   // each disc its own subpath: addArc alone would join them with lines
+            path.move(to:CGPoint(x:p.x+r,y:p.y)); path.addArc(center:p,radius:r,startAngle:0,endAngle:-2 * .pi,clockwise:true); path.closeSubpath()
+        }
+        // Each quad runs along the outer tangents of its two discs, so the taper's edge has no step where they meet.
+        for i in 0..<points.count-1 {
+            let a = points[i], b = points[i+1], d = hypot(b.x-a.x,b.y-a.y), ra = radii[i], rb = radii[i+1]
+            guard d > abs(rb-ra)+1e-6 else { continue }   // one disc inside the other: the disc already covers it
+            let u = CGPoint(x:(b.x-a.x)/d,y:(b.y-a.y)/d), s = (rb-ra)/d, c = sqrt(1-s*s)
+            let m = CGPoint(x:-u.y*c+u.x*s,y:u.x*c+u.y*s), k = CGPoint(x:u.y*c+u.x*s,y:-u.x*c+u.y*s)
+            path.move(to:CGPoint(x:a.x-k.x*ra,y:a.y-k.y*ra))
+            path.addLine(to:CGPoint(x:b.x-k.x*rb,y:b.y-k.y*rb))
+            path.addLine(to:CGPoint(x:b.x-m.x*rb,y:b.y-m.y*rb))
+            path.addLine(to:CGPoint(x:a.x-m.x*ra,y:a.y-m.y*ra))
+            path.closeSubpath()
+        }
+        return path
+    }
+    // Where each point sits along the stroke (0 the tail, 1 the cursor) and its radius there. Ink and edge both thin
+    // to nothing: a tail that stopped at a quarter width with a full dark edge ended in a cut-off stub.
+    static func taper(_ points: [CGPoint], head: CGFloat, grow: CGFloat) -> (along: [Double], radii: [CGFloat]) {
+        var travelled = [0.0]
+        for (a,b) in zip(points,points.dropFirst()) { travelled.append(travelled.last!+hypot(b.x-a.x,b.y-a.y)) }
+        let total = max(travelled.last!,1e-6)
+        return (travelled.map { $0/total }, travelled.map { (head+grow)*CGFloat(pow($0/total,0.6)) })
+    }
+    // How much ink a point gets by where it sits along the stroke: full over the newest 35%, fading to nothing at the
+    // tail. Along the stroke, not by distance from the cursor: a circle's tail comes back near the cursor, and a
+    // radial fade lit it up there.
+    static func fade(_ along: Double) -> Double { pow(min(1,along/0.65),1.4) }
+    // The fade as half-resolution images under the stroke's masks (the masks keep the edges sharp), white for the ink
+    // and black for the edge. Each pixel keeps the most any piece within reach gives it: alpha only rises toward the
+    // head, so where the stroke crosses itself the newer pass shows, never the two added together. Pieces reach 4 points
+    // past the stroke, so wherever the mask shows, every pixel the image blends from is set. Rasterized here, not with
+    // Core Graphics: each piece touches a few dozen pixels, and stroking 150 wide lines took 0.5 ms a frame.
+    // Rows run top-down from the stroke's top-left, like the stroke itself.
+    static func field(_ points: [CGPoint], along: [Double], radii: [CGFloat], size: CGSize) -> (ink: CGImage, edge: CGImage)? {
+        field(points,values:zip(along,along.dropFirst()).map { fade(($0+$1)/2) },radii:radii,size:size)
+    }
+    // `values`: the ink of each piece between two points, 0 to 1.
+    static func field(_ points: [CGPoint], values: [Double], radii: [CGFloat], size: CGSize) -> (ink: CGImage, edge: CGImage)? {
+        let w = max(1,Int((size.width/2).rounded(.up))), h = max(1,Int((size.height/2).rounded(.up)))
+        guard points.count > 1, size.width > 0, size.height > 0 else { return nil }
+        var level = [UInt8](repeating:0,count:w*h)
+        for i in 0..<points.count-1 {
+            let ax = Double(points[i].x)/2, ay = Double(points[i].y)/2, dx = Double(points[i+1].x)/2-ax, dy = Double(points[i+1].y)/2-ay
+            let reach = (Double(max(radii[i],radii[i+1]))+4)/2, v = UInt8((255*min(1,max(0,values[i]))).rounded())
+            let length = max(dx*dx+dy*dy,1e-9)
+            let x0 = max(0,Int(min(ax,ax+dx)-reach)), x1 = min(w-1,Int(max(ax,ax+dx)+reach))
+            let y0 = max(0,Int(min(ay,ay+dy)-reach)), y1 = min(h-1,Int(max(ay,ay+dy)+reach))
+            guard v > 0, x0 <= x1, y0 <= y1 else { continue }
+            for y in y0...y1 {
+                for x in x0...x1 where level[y*w+x] < v {
+                    let px = Double(x)+0.5-ax, py = Double(y)+0.5-ay, t = min(1,max(0,(px*dx+py*dy)/length))
+                    if (px-t*dx)*(px-t*dx)+(py-t*dy)*(py-t*dy) <= reach*reach { level[y*w+x] = v }
+                }
+            }
+        }
+        func image(white: Bool) -> CGImage? {
+            var rgba = [UInt8](repeating:0,count:w*h*4)
+            for k in 0..<w*h where level[k] > 0 {
+                let v = level[k]; rgba[k*4+3] = v
+                if white { rgba[k*4] = v; rgba[k*4+1] = v; rgba[k*4+2] = v }   // premultiplied
+            }
+            guard let data = CGDataProvider(data:Data(rgba) as CFData) else { return nil }
+            return CGImage(width:w,height:h,bitsPerComponent:8,bitsPerPixel:32,bytesPerRow:w*4,space:CGColorSpaceCreateDeviceRGB(),
+                           bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.premultipliedLast.rawValue),provider:data,decode:nil,
+                           shouldInterpolate:true,intent:.defaultIntent)
+        }
+        guard let ink = image(white:true), let edge = image(white:false) else { return nil }
+        return (ink,edge)
+    }
+    // Spends points where the stroke turns, not at even spacing: an even resample cut a quick corner into two chords.
+    // Each point costs its distance over length/budget plus its turn over turning/budget, so a stroke never has
+    // more than 2*budget+2 points however long or curly it is.
+    static func simplify(_ points: [CGPoint], budget: Double) -> [CGPoint] {
+        guard points.count > 2 else { return points }
+        func turn(_ i: Int) -> Double {
+            let a = points[i-1], b = points[i], c = points[i+1]
+            guard hypot(b.x-a.x,b.y-a.y) > 1e-6, hypot(c.x-b.x,c.y-b.y) > 1e-6 else { return 0 }
+            return abs(remainder(Double(atan2(c.y-b.y,c.x-b.x)-atan2(b.y-a.y,b.x-a.x)),2 * Double.pi))
+        }
+        let turns = [0]+(1..<points.count-1).map(turn)+[0]
+        let length = zip(points,points.dropFirst()).reduce(0.0) { $0+hypot($1.1.x-$1.0.x,$1.1.y-$1.0.y) }
+        let gap = max(2,length/budget), step = max(0.05,turns.reduce(0,+)/budget)
+        var out = [points[0]], cost = 0.0
+        for i in 1..<points.count-1 {
+            cost += hypot(points[i].x-points[i-1].x,points[i].y-points[i-1].y)/gap+turns[i]/step
+            if cost >= 1 { out.append(points[i]); cost = 0 }
+        }
+        return out+[points.last!]
     }
     // Plip gesture.smooth: a centered 50 ms moving average, with a running sum.
     static func smooth(_ samples: [[Double]]) -> [CGPoint] {
@@ -2877,23 +3524,46 @@ final class TalkPen: NSView {
         }
         return out
     }
+    // The trail's smoothing: Plip's centred 50 ms average, with two fixes for the notch it left at the head.
+    // Its window narrows to nothing at the newest sample: a full one lags the cursor by about 12 ms there, and pinning
+    // the head across that gap drew a hook. And it is applied twice as 2a-b ("twicing"): an average pulls a curve
+    // inward (1.2 px on a quick circle), so the narrowed head stood outside the rest of the stroke. Twicing cancels
+    // that pull and still removes jitter.
+    static func smoothToHead(_ samples: [[Double]]) -> [CGPoint] {
+        func average(_ s: [[Double]]) -> [[Double]] {
+            guard let end = s.last?[0] else { return [] }
+            var lo = 0
+            return s.indices.map { i in
+                let t = s[i][0], h = min(0.025,end-t)
+                while s[lo][0] < t-h { lo += 1 }
+                var x = 0.0, y = 0.0, n = 0.0, j = lo
+                while j < s.count && s[j][0] <= t+h { x += s[j][1]; y += s[j][2]; n += 1; j += 1 }
+                return [t,x/n,y/n]
+            }
+        }
+        let a = average(samples), b = average(a)
+        return zip(a,b).map { CGPoint(x:2*$0[1]-$1[1],y:2*$0[2]-$1[2]) }
+    }
     func makeLayers() {
         wantsLayer = true
         let scale = window?.backingScaleFactor ?? 2
+        guard ink.superlayer == nil else { return }   // draw() calls this every frame: only the first call builds
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        func strokes(_ color: NSColor, _ peak: Double, _ width: Double) -> [CAShapeLayer] {
-            (0..<8).map { band in
-                let target = peak*pow(Double(band+1)/8,1.6), below = peak*pow(Double(band)/8,1.6)
-                let line = CAShapeLayer()
-                line.contentsScale = scale; line.fillColor = nil
-                line.strokeColor = color.withAlphaComponent(1-(1-target)/(1-below)).cgColor
-                line.lineWidth = width; line.lineCap = .round; line.lineJoin = .round
-                layer!.addSublayer(line); return line
-            }
+        // The held ring sits under the live trail: a new stroke crossing it draws on top. White on a soft dark edge,
+        // like the trail, a little narrower than the trail's head: settled, not live.
+        for (ring, color, alpha, width) in [(fadeEdge, NSColor.black, contrast ? 0.6 : 0.3, 4+2*(contrast ? 1.25 : 0.9)), (fadeInk, .white, 0.95, 4),
+                                            (ringEdge, NSColor.black, contrast ? 0.6 : 0.3, 4+2*(contrast ? 1.25 : 0.9)), (ringInk, .white, 0.95, 4)] {
+            ring.contentsScale = scale; ring.fillColor = nil; ring.strokeColor = color.withAlphaComponent(alpha).cgColor
+            ring.lineWidth = width; ring.lineJoin = .round; ring.opacity = 0
+            layer!.addSublayer(ring)
         }
-        // All edges under all ink bands, as in Plip: later edges never cover earlier ink.
-        edges = strokes(.black,contrast ? 0.6 : 0.3,contrast ? 8.5 : 7.5)
-        bands = strokes(.white,0.95,6)
+        // Opaque masks with the alpha on the fill: where the stroke crosses itself it never darkens or doubles.
+        // The morph is drawn like the trail, so at its start it is the trail; it sits with the ring, under the live trail.
+        for (fill, shape, alpha) in [(morphEdgeFill, morphEdge, contrast ? 0.6 : 0.3), (morphInkFill, morphInk, 0.95), (edgeFill, edge, contrast ? 0.6 : 0.3), (inkFill, ink, 0.95)] {
+            shape.contentsScale = scale; shape.fillColor = NSColor.black.cgColor; shape.strokeColor = nil; shape.fillRule = .nonZero
+            fill.mask = shape; fill.opacity = Float(alpha); fill.contentsGravity = .resize; fill.magnificationFilter = .linear
+            layer!.addSublayer(fill)
+        }
         func disc(_ color: NSColor, _ alpha: Double, _ radius: Double) -> CAGradientLayer {
             let disc = CAGradientLayer(); disc.type = .radial; disc.contentsScale = scale
             disc.colors = [color.withAlphaComponent(alpha).cgColor,color.withAlphaComponent(alpha*0.9).cgColor,NSColor.clear.cgColor]
@@ -2910,30 +3580,57 @@ final class TalkPen: NSView {
         rim.strokeColor = NSColor.white.cgColor; rim.lineWidth = 1.5; rim.contentsScale = scale; ripple.addSublayer(rim)
         ripple.contentsScale = scale; ripple.opacity = 0; layer!.addSublayer(ripple)
     }
-    func render(_ now: Double) {
+    // The stroke in global top-left points, built once per tick and shared by every display's panel.
+    struct Stroke { var box: CGRect, ink: CGPath, edge: CGPath, inkFade: CGImage?, edgeFade: CGImage? }
+    static var contrast = false   // read once per press: the setting is a system lookup, too slow for every frame
+    // `after`: nothing from before it (a loop that snapped into the ring is the ring now, not trail).
+    static func stroke(_ samples: [[Double]], _ now: Double, after: Double = 0) -> Stroke? {
+        guard let last = samples.last, let first = samples.first else { return nil }
+        let moving = samples.last(where: { hypot($0[1]-last[1],$0[2]-last[2]) > 3 })?[0] ?? first[0]
+        let settled = min(1,max(0,(now-moving-0.08)/Motion.slow)), tail = 0.9*(1-settled*settled*(3-2*settled))
+        guard tail > 0 else { return nil }
+        // 25 ms of context before the cut keeps the average honest at the tail; the cut itself is interpolated,
+        // so the tail slides back continuously instead of dropping a whole sample each frame.
+        let cut = max(now-tail,after), from = samples.lastIndex { $0[0] < cut-0.03 } ?? 0
+        let recent = Array(samples[from...])
+        let smoothed = Self.smoothToHead(recent)
+        var points: [CGPoint] = []
+        for i in recent.indices where recent[i][0] >= cut {
+            if points.isEmpty, i > 0 {
+                let a = recent[i-1][0], t = (cut-a)/max(recent[i][0]-a,1e-6), p = smoothed[i-1], q = smoothed[i]
+                points.append(CGPoint(x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t))
+            }
+            points.append(smoothed[i])
+        }
+        if points.last != CGPoint(x:last[1],y:last[2]) { points.append(CGPoint(x:last[1],y:last[2])) }
+        points = Self.curve(points)
+        let length = zip(points,points.dropFirst()).reduce(0.0) { $0+hypot($1.1.x-$1.0.x,$1.1.y-$1.0.y) }
+        points = Self.simplify(points,budget:96)
+        guard points.count > 1, length >= 6 else { return nil }
+        // The fill covers only the stroke's bounds, with room for the edge and the fade's 4-point reach.
+        let grow: CGFloat = contrast ? 1.25 : 0.9
+        let xs = points.map(\.x), ys = points.map(\.y)
+        let box = CGRect(x:xs.min()!,y:ys.min()!,width:xs.max()!-xs.min()!,height:ys.max()!-ys.min()!).insetBy(dx:-8,dy:-8)
+        let local = points.map { CGPoint(x:$0.x-box.minX,y:$0.y-box.minY) }
+        let (along, radii) = Self.taper(local,head:3,grow:grow), fades = Self.field(local,along:along,radii:radii,size:box.size)
+        return Stroke(box:box,ink:Self.ribbon(local,head:3,grow:0),edge:Self.ribbon(local,head:3,grow:grow),
+                      inkFade:fades?.ink,edgeFade:fades?.edge)
+    }
+    func render(_ now: Double) { draw(now,stroke:Self.stroke(samples,now,after:trailFrom)) }
+    func draw(_ now: Double, stroke: Stroke?, ring: RingFrame? = nil) {
         guard let w = window, let last = samples.last, let first = samples.first else { return }
         CATransaction.begin(); CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        if bands.isEmpty { makeLayers() }
+        makeLayers()
         let top = NSScreen.screens.first?.frame.maxY ?? 0
         let origin = CGPoint(x:w.frame.minX,y:top-w.frame.maxY)
-        let moving = samples.last(where: { hypot($0[1]-last[1],$0[2]-last[2]) > 3 })?[0] ?? first[0]
-        let settled = min(1,max(0,(now-moving-0.08)/Motion.slow)), tail = 0.9*(1-settled*settled*(3-2*settled))
-        let recent = samples.filter { now-$0[0] <= tail+0.06 }
-        var points = Self.smooth(recent)
-        points.append(CGPoint(x:last[1],y:last[2]))  // Plip: pin the head to the cursor, never the lagging average.
-        let length = zip(points,points.dropFirst()).reduce(0.0) { $0+hypot($1.1.x-$1.0.x,$1.1.y-$1.0.y) }
-        points = Self.resample(points,step:max(3,length/120))
-        for band in 0..<8 {
-            var path: CGPath?
-            if points.count > 1 && tail > 0 && length >= 6 {
-                let begin = Int((0.6*Double(band)/7*Double(points.count-1)).rounded())
-                let line = CGMutablePath()
-                line.addLines(between:points.dropFirst(begin).map { CGPoint(x:$0.x-origin.x,y:$0.y-origin.y) })
-                path = line
+        if let stroke, stroke.box.intersects(CGRect(origin:origin,size:w.frame.size)) {
+            for (fill, fade) in [(inkFill, stroke.inkFade), (edgeFill, stroke.edgeFade)] {
+                fill.frame = stroke.box.offsetBy(dx:-origin.x,dy:-origin.y); fill.contents = fade
             }
-            bands[band].path = path; edges[band].path = path
-        }
+            ink.path = stroke.ink; edge.path = stroke.edge
+        } else if ink.path != nil { ink.path = nil; edge.path = nil }   // another display's stroke: nothing to send this frame
+        show(ring ?? RingFrame(morph:nil,ring:nil,fading:nil),on:CGRect(origin:origin,size:w.frame.size))
         let still = samples.filter { now-$0[0] <= 0.35 }
         let resting = now-first[0] > 0.35 && hypot(last[1]-first[1],last[2]-first[2]) > 40 &&
             still.count > 2 && still.allSatisfy { hypot($0[1]-last[1],$0[2]-last[2]) <= 18 }
@@ -2960,6 +3657,40 @@ final class TalkPen: NSView {
                 ripple.add(ring,forKey:"ripple")
             }
         }
+    }
+    // The tick's ring on this display: the morph drawn like the trail (at its start it is the trail's own ribbon, so
+    // nothing flashes or doubles where the trail hands it over), the ring as a stroke of its width and ink, and a ring
+    // on its way out under it. The morph ends as the ring's exact points, width and ink, so the hand-over shows nothing.
+    // `on`: this panel's display, in the stroke's global top-left points.
+    func show(_ f: RingFrame, on display: CGRect) {
+        let grow: CGFloat = Self.contrast ? 1.25 : 0.9
+        let shift = CGAffineTransform(translationX:-display.minX,y:-display.minY)
+        for (ink, edge, shown) in [(fadeInk, fadeEdge, f.fading), (ringInk, ringEdge, f.ring)] {
+            guard let shown, shown.level > 0.004 else { ink.opacity = 0; edge.opacity = 0; continue }
+            let path = CGMutablePath(); path.addLines(between:Array(shown.points.dropLast()),transform:shift); path.closeSubpath()
+            ink.path = path; edge.path = path; ink.lineWidth = 2*shown.radius; edge.lineWidth = 2*(shown.radius+grow)
+            ink.opacity = Float(shown.level); edge.opacity = Float(shown.level)
+        }
+        if let m = f.morph, m.box.intersects(display) {
+            for (fill, fade) in [(morphInkFill, m.inkFade), (morphEdgeFill, m.edgeFade)] {
+                fill.frame = m.box.offsetBy(dx:-display.minX,dy:-display.minY); fill.contents = fade
+            }
+            morphInk.path = m.ink; morphEdge.path = m.edge
+        } else if morphInk.path != nil { morphInk.path = nil; morphEdge.path = nil }
+    }
+    // Pen up is the hand stopping too: the ring eases to full ink and the held ring's width as the windows fade.
+    func whiten() {
+        guard ringInk.opacity > 0 else { return }
+        let grow: CGFloat = Self.contrast ? 1.25 : 0.9
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        for (line, width) in [(ringInk, CGFloat(4)), (ringEdge, 4+2*grow)] {
+            for (key, from, to) in [("opacity", line.opacity as Any, Float(1) as Any), ("lineWidth", line.lineWidth as Any, width as Any)] {
+                let ease = CABasicAnimation(keyPath:key); ease.fromValue = from; ease.toValue = to
+                ease.duration = Motion.slow; ease.timingFunction = Motion.ease; line.add(ease,forKey:key)
+            }
+            line.opacity = 1; line.lineWidth = width
+        }
+        CATransaction.commit()
     }
 }
 
@@ -3123,11 +3854,13 @@ final class App: NSObject, WKScriptMessageHandler {
     let whisperAudio = WhisperAudio()
     var whisperListen = false, whisperBusy = false, whisperReleasing = false, whisperAsk = 0, whisperSent = 0.0, whisperQueued = 0.0, whisperPrompt = ""
     var whisperAsked = Date.distantPast, whisperVoice = Date.distantPast, whisperChain: Task<Void, Never>?
-    // Settings → Speech model: Apple's newer SpeechTranscriber, or the Dictation model the keyboard mic uses.
+    // Settings → Speech model: Apple's SpeechTranscriber (Whisper runs outside Apple's speech service), or DictationTranscriber
+    // for the session when this Mac's SpeechTranscriber can't serve the language (speechDictation, set by prepareSpeech).
     // Dictation drops fastResults / frequentFinalization (Apple: faster but less accurate); asks keep them for live commands.
+    var speechDictation = false
     func speechModule(dictate: Bool = false, locale: Locale? = nil) -> any SpeechModule {
         let locale = locale ?? supportedSpeechLocale(speechLocales[Prefs.str("speechModel")] ?? [])   // each engine has its own supported list
-        if Prefs.str("speechModel") == "dictation" {
+        if speechDictation {
             return dictate ? DictationTranscriber(locale: locale, contentHints: [.shortForm], transcriptionOptions: [.punctuation], reportingOptions: [.volatileResults], attributeOptions: [])
                 : DictationTranscriber(locale: locale, preset: .progressiveShortDictation)
         }
@@ -3142,11 +3875,18 @@ final class App: NSObject, WKScriptMessageHandler {
         let choice = Prefs.str("uiLanguage"), model = Prefs.str("speechModel")
         let language = choice == "auto" ? "en" : Prefs.uiLanguage
         Task { [weak self] in
-            let locales = model == "dictation" ? await DictationTranscriber.supportedLocales : await SpeechTranscriber.supportedLocales
+            var locales = await SpeechTranscriber.supportedLocales
+            let dictation = !speechTranscriberServes(supportedSpeechLocale(locales, language: language), available: SpeechTranscriber.isAvailable,
+                                                     locales: locales + (await SpeechTranscriber.installedLocales))
+            if dictation {
+                locales = await DictationTranscriber.supportedLocales
+                NSLog("Speech: SpeechTranscriber can't serve \(language) on this Mac, using DictationTranscriber")
+            }
             let locale = supportedSpeechLocale(locales, language: language)
             guard let self else { return }
             let m: (any SpeechModule)? = await MainActor.run {
                 guard model == Prefs.str("speechModel") else { self.preparingSpeech = false; self.prepareSpeech(); return nil }
+                self.speechDictation = dictation
                 return self.speechModule(locale: locale)
             }
             guard let m else { return }
@@ -3165,6 +3905,7 @@ final class App: NSObject, WKScriptMessageHandler {
     var defaultKeys: [EventHotKeyRef] = []
     var defaultWanted = false, defaultObservers: [NSObjectProtocol] = []
     var proc: Process?, escRef: EventHotKeyRef?, warm: (p: Process, input: FileHandle, commit: String)?
+    var spare: (p: Process, input: FileHandle, commit: String)?, quitting = false   // Settings → Keep Claude ready: started before any key, waiting for an ask's values
     var commit = "", listenID = 0
     var consumed = 0, fastBusy = false, did: [String] = [], pause: DispatchWorkItem?   // "Act while I'm talking": commands done mid-sentence
     var fastProc: Process?, consumedText = "", liveRevised = false, targetScreen = ""
@@ -3181,6 +3922,7 @@ final class App: NSObject, WKScriptMessageHandler {
         if let h = heldHeight { heldHeight = nil; var f = panel.frame; f.origin.y = f.maxY - h; f.size.height = h; frame(f) }
     }
     var followTimer: Timer?
+    var lastSpot: NSPoint?   // the box's top-left when it last closed; with Follow my pointer off it reopens there
     var began = Date()   // when recording began, for the recording limit
     var composing = false, compH: CGFloat = 0, clickTalk = false, quiet: DispatchWorkItem?   // typing box focused / its height from the bottom; mic button = talk without keys
     var keysHeld = false   // Type right away: the shortcut took the keyboard from the user's app; it goes back once the ask is spoken
@@ -3200,7 +3942,6 @@ final class App: NSObject, WKScriptMessageHandler {
     var upgradeFile = "", upgradeKeep = ""
     var picking: Bool { retryOffer && askNeed["pick"] != nil }   // a choices card waits: the shortcut hides it while the user says the answer
     var tiny = false   // minimized to the orb alone (Tiny when minimized)
-    var dotted = false, dotEsc = Date.distantPast   // LOCAL ONLY: Esc to a dot; Esc twice on the dot closes
     var hovering = false, pinned = false, stuck = false, lastDone = Date.distantPast   // pinned: the user clicked the box, so only Esc / click-out / ✕ close it; stuck: the user dragged it, so only ✕
     var screenFrames = NSScreen.screens.map(\.frame)   // last display layout; a change in it makes an on-screen drawing stale
     var selection: TextSelection?, replacement: String?, mode = "replace", warmSel = ""   // mode: replace · delete · draft
@@ -3296,14 +4037,14 @@ final class App: NSObject, WKScriptMessageHandler {
     var talkPath: [[Double]] = [], talkReleased = false
     var talkMoved: Bool {
         if talkReleased { return !talkPath.isEmpty }   // settleTalkPointer kept only classified intent
-        let path = talkPen.samples
+        let path = talkPen.gesture
         guard let first = path.first else { return false }
         return path.contains { hypot($0[1]-first[1],$0[2]-first[2]) >= 40 } ||
             text.range(of:#"\b(this|that|these|those|here)\b"#,options:[.regularExpression,.caseInsensitive]) != nil
     }
     func sampleTalkPointer() {
         guard !dictating, !clickTalk, !toggleTalk, !talkReleased else { return }
-        talkPath = talkPen.samples
+        talkPath = talkPen.gesture
     }
     func settleTalkPointer() {
         guard let first = talkPath.first else { return }
@@ -3326,10 +4067,10 @@ final class App: NSObject, WKScriptMessageHandler {
         } catch { if p.isRunning { p.terminate() }; talkPath = []; telemetry(["error", "native", "talk_trail"]) }
     }
     var pointContext: [String:Any]?
-    var voice: Process?   // `say` preserves Premium/Enhanced and unlisted saved Siri voices.
+    var voice: SpokenSentence?, voiceAhead: SpokenSentence?   // the sentence being read aloud, and the next one, made while it plays
     var speechSentences = SpeechSentences(), speechQueue: [String] = []   // "\u{1}guide:N" in the queue: show that scene's step N there
     var spokenSoFar = "", drawQueued = (guide: "", steps: 0), pendingDrawings: [String:Data] = [:]
-    var speechMuted = false
+    var speechMuted = false, voiceTimed = false
     var speechVoice: [String]?   // one voice per answer: a short sentence's language guess must not switch it
     func streamSpeech(_ text: String, final: Bool = false, preview: Bool = false) {
         guard (preview || Prefs.bool("speak")), !speechMuted, !speechSentences.capped, (preview || !(drawing.manual && drawing.request?.guide == drawQueued.guide)) else { return }
@@ -3337,7 +4078,7 @@ final class App: NSObject, WKScriptMessageHandler {
         speakNext()
     }
     func speakNext() {
-        guard voice == nil else { return }
+        if let voice { if voice.playing { makeAhead() }; return }
         while let mark = speechQueue.first, mark.hasPrefix("\u{1}") {
             let cue = mark.dropFirst().split(separator:":",maxSplits:1)
             if cue.count == 2, drawing.waiting, drawing.request?.guide == String(cue[0]), Int(cue[1]) ?? 0 > drawing.index { return }   // the next sentence waits with its step for the user's click
@@ -3349,16 +4090,25 @@ final class App: NSObject, WKScriptMessageHandler {
         }
         guard !speechQueue.isEmpty else { return }
         stopWake()
-        let words = speechQueue.removeFirst(), p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+        let words = speechQueue.removeFirst()
         let arguments = speechVoice.map { $0 + [words] } ?? readAloudArguments(words) { voiceQualityTip() }
-        speechVoice = Array(arguments.dropLast()); p.arguments = arguments
-        p.terminationHandler = { [weak self] _ in DispatchQueue.main.async {
-            guard let self, self.voice === p else { return }
+        speechVoice = Array(arguments.dropLast())
+        let v = voiceAhead.flatMap { $0.arguments == arguments ? $0 : nil } ?? SpokenSentence(arguments)
+        if voiceAhead !== v { voiceAhead?.terminate() }
+        voiceAhead = nil; voice = v
+        v.play(started: { [weak self] in
+            guard let self else { return }
+            speechTrace?.mark("first_sound"); makeAhead()
+            if !voiceTimed { voiceTimed = true; NSLog("Ask timing: first sentence sounding at %.3f", Date().timeIntervalSince1970) }
+        }) { [weak self] in
+            guard let self, self.voice === v else { return }
             self.voice = nil; self.speakNext()
             self.cueEnds = max(self.cueEnds, Date().addingTimeInterval(0.3)); self.hide(after: 2)
-        } }
-        do { try p.run(); voice = p } catch { telemetry(["error", "native", "speak"]); speakNext() }
+        }
+    }
+    func makeAhead() {
+        guard voiceAhead == nil, let speechVoice, let next = speechQueue.first(where: { !$0.hasPrefix("\u{1}") }) else { return }
+        voiceAhead = SpokenSentence(speechVoice + [next])
     }
     func voiceQualityTip() {
         guard !UserDefaults.standard.bool(forKey: "voiceQualityTip") else { return }
@@ -3372,6 +4122,7 @@ final class App: NSObject, WKScriptMessageHandler {
         speechQueue.removeAll(); speechSentences = SpeechSentences(); speechVoice = nil; spokenSoFar = ""
         let v = voice; voice = nil
         if v?.isRunning == true { v?.terminate() }
+        voiceAhead?.terminate(); voiceAhead = nil
         if inlineVoice { drawing.stopVoice() }
         drawing.driven = false   // a drawing that was waiting on the voice steps on by its reading time
         let data = pendingDrawings[drawQueued.guide]; pendingDrawings.removeAll()
@@ -3408,6 +4159,12 @@ final class App: NSObject, WKScriptMessageHandler {
             let top = NSScreen.screens.first?.frame.maxY ?? 0
             lead(from: panel.frame, to: CGRect(x: m.minX, y: top - m.maxY, width: m.width, height: m.height))
         }
+    }
+    // The box's Play again: the newest drawing from step 1, each step saying its own sentence (or at reading pace, voice off).
+    // Done or ✕ muted the answer's read-aloud, which also silences a guide's steps: a replay asked for speaks.
+    func playAgain() {
+        shush(); if !busy { speechMuted = false }   // a still-streaming answer stays quiet: its sentences would start again
+        if drawing.replay() { leadToDrawing() } else { js("msg", "The screen changed. Ask again to continue.") }
     }
     func linger(_ s: Double) -> Double { s * (["short": 0.5, "long": 2][Prefs.str("linger")] ?? 1) }
     func clearPointContext() {
@@ -3538,6 +4295,7 @@ final class App: NSObject, WKScriptMessageHandler {
             guard let self else { return }
             let voice = self.voice; self.voice = nil
             if voice?.isRunning == true { voice?.terminate() }
+            self.voiceAhead?.terminate(); self.voiceAhead = nil
             self.speechQueue.removeAll(); self.pendingDrawings.removeAll()
             if dismissed { self.speechMuted = true }
             self.drawing.driven = false
@@ -3573,14 +4331,13 @@ final class App: NSObject, WKScriptMessageHandler {
         tracker.autoresizingMask = [.width, .height]
         tracker.onMove = { [weak self] p in
             guard let self else { return }
-            if !hovering { js("hover", true); if dotted { Motion.run(Motion.base) { self.panel.animator().alphaValue = self.dotAlpha + 0.3 } } }   // LOCAL ONLY: the dot shows a little more under the mouse
+            if !hovering { js("hover", true) }
             hovering = true
             pointer("[\(p.x),\(web.frame.height - p.y)],\(overX(p) && edges(p) == nil)")   // the × is native's corner, wider than its dot
         }
         tracker.onExit = { [weak self] in
             guard let self else { return }
             hovering = false; js("hover", false); pointer("[]")
-            if dotted { Motion.run(Motion.base) { self.panel.animator().alphaValue = self.dotAlpha } }
             if !busy { hide(after: 3) }   // mouse gone for a few seconds = close
         }
         bg.addSubview(tracker)
@@ -3701,7 +4458,6 @@ final class App: NSObject, WKScriptMessageHandler {
             }
             if b["ideaClose"] != nil { close(clear: false) }
             if b["close"] != nil { close(clear: true) }   // a click on the ×'s rim, outside the native corner
-            if b["undot"] != nil { dotted = false; Motion.run(Motion.base) { panel.animator().alphaValue = 1 } }   // the dot clicked: back to the tiny orb
             if let enabled = b["agentDefault"] as? Bool { defaultKey(enabled) }
             if let value = b["miniRect"] as? [String:Any] { mini.layout(value) }
             // a click on the mini screen = the user wants to see it: the focus guard stands aside
@@ -3728,7 +4484,7 @@ final class App: NSObject, WKScriptMessageHandler {
                 f.size.height = CGFloat(h.doubleValue)
                 if Prefs.str("corner") == "top-right" { f.origin.x = f.maxX - width }; f.size.width = width
                 guard f != panel.frame else { done(); return }
-                if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || !panel.isVisible {   // hidden: nothing to ease, and show() takes this frame
                     frame(f); done()
                 } else {
                     Motion.run(Motion.base, { frame(f, animate: true) }, done: done)
@@ -3758,7 +4514,7 @@ final class App: NSObject, WKScriptMessageHandler {
             }
             if ["agentOpen","agentLater","agentConnect"].contains(where:{ b[$0] != nil }) { agentCard = ""; defaultKey(false) }
             if b["agentGone"] != nil { agentCard = ""; escape() }
-            if b["replayDrawing"] != nil, drawing.replay() { leadToDrawing() }   // the card left another way: Esc does its usual job
+            if b["replayDrawing"] != nil { playAgain() }
             if let id = b["agentOpen"] as? String {
                 if let target = b["target"] as? String { agentsUI.open(id,target:target) }
                 else { agentsUI.openView(id) }   // the done card's Return action opens the report; its artifact buttons open artifacts
@@ -3775,6 +4531,8 @@ final class App: NSObject, WKScriptMessageHandler {
             }
             if b["kofi"] != nil { openTipJar("overlay") }
             if b["updateNews"] != nil { NSWorkspace.shared.open(Updater.news) }
+            if b["updateBox"] != nil { hide(after: 0); Atticus.settings.open(tab: "box") }
+            if b["updateReady"] != nil { hide(after: 0); Atticus.settings.open(tab: "general") }
             if b["replace"] != nil, !busy { applyReplacement() }
             if b["retry"] != nil, !busy, !engine.isRunning { typed(text, keep: true) }
             if let choice = b["upgrade"] as? [String:String], let id = choice["id"], let action = choice["action"] {
@@ -3795,7 +4553,7 @@ final class App: NSObject, WKScriptMessageHandler {
             if b["pointCoached"] != nil { Prefs.set("pointCoached", true) }
             if b["mic"] != nil && (!busy || retryOffer) && (!engine.isRunning || quietFollowUp) { if quietFollowUp { hush() }; clickMicrophone() }
             if let on = b["autoMinimize"] as? Bool { Atticus.settings.apply("autoMinimize", on); Atticus.settings.push() }
-            if b["ready"] != nil { js("autoMinimize", Prefs.bool("autoMinimize")); js("tiny", Prefs.bool("tinyFold")); pageReady = true; if panel.isVisible && !pillOn { js("updated", Updater.takeNotice()) }; js("size", Prefs.num("boxH")); if Prefs.bool("tips") && !Prefs.bool("pointCoached") { js("pointCoach") } }
+            if b["ready"] != nil { js("autoMinimize", Prefs.bool("autoMinimize")); js("tiny", !Prefs.bool("fullFold")); pageReady = true; if panel.isVisible && !pillOn { let n = Updater.takeNotice(); js("updated", n); if !n.isEmpty && !Prefs.bool("keepReady") { js("readyNote") } }; js("size", Prefs.num("boxH")); if Prefs.bool("tips") && !Prefs.bool("pointCoached") { js("pointCoach") } }
             if b["safe"] != nil { Prefs.set("safe", true); js("mode", true); Atticus.settings.push() }
             if let m = b["model"] as? String {   // picked in the box: the same setting Settings shows; a worker warmed on the old model goes
                 Atticus.settings.apply(Prefs.str("apiBase").isEmpty ? "routing" : "apiModel", m); Atticus.settings.push()
@@ -3865,19 +4623,22 @@ final class App: NSObject, WKScriptMessageHandler {
         return ["list": serverModels.isEmpty ? [pick].filter { !$0.isEmpty } : serverModels, "pick": pick]
     }
     func show() {
-        if dotted { dotted = false; js("dot", false) }
+        if foldPreviewing && !previewShowing { foldPreviewing = false; if !previewOverOpen { panel.orderOut(nil); tiny = false }; js("foldPreview", false) }   // a real show takes the box from Settings' preview: it opens as from hidden (or stays where it was open), the page back to its own fold
         gen += 1; js("visible", true); js("mode", Prefs.bool("safe")); js("models", modelChoices())
-        if pageReady && !panel.isVisible && !pillOn { js("updated", Updater.takeNotice()) }
+        if pageReady && !panel.isVisible && !pillOn && !previewShowing { let n = Updater.takeNotice(); js("updated", n); if !n.isEmpty && !Prefs.bool("keepReady") { js("readyNote") } }   // a Settings preview keeps the notice for the real box
         startFollowingPointerScreen()
         if panel.isVisible {   // still up: stay where the user dragged it
             Motion.run(Motion.base) { panel.animator().alphaValue = 1 }
             return
         }
         defer { if drawing.active { avoidDrawing() } }
-        let screen = mouseScreen, vf = screen.visibleFrame   // open where the user is looking: the cursor's screen
+        // Open where the user is looking (the cursor's screen), or with Follow my pointer off, where the box was left.
+        let spot = Prefs.bool("followPointer") ? nil : lastSpot.flatMap { p in NSScreen.screens.first { $0.visibleFrame.contains(NSPoint(x: p.x + 1, y: p.y - 1)) }.map { (p, $0) } }
+        let screen = spot?.1 ?? mouseScreen, vf = screen.visibleFrame
         var f = panel.frame
-        if !pillOn { f.size.width = boxWidth(Prefs.num("boxW"), vf) }
+        if !pillOn && !tiny { f.size.width = boxWidth(Prefs.num("boxW"), vf) }   // tiny: minimized to the 36 px circle
         f.origin = NSPoint(x: Prefs.str("corner") == "top-right" ? vf.maxX - f.width - 14 : vf.minX + 14, y: vf.maxY - f.height - 10)
+        if !pillOn, let p = spot?.0 { f.origin = NSPoint(x: p.x, y: p.y - f.height) }
         frame(f, on: screen)
         panel.alphaValue = 0
         panel.orderFrontRegardless()
@@ -3885,6 +4646,21 @@ final class App: NSObject, WKScriptMessageHandler {
             RegisterEventHotKey(UInt32(kVK_Escape), 0, EventHotKeyID(signature: 0x41545443, id: 2), GetApplicationEventTarget(), 0, &escRef)
         }
         Motion.run(Motion.base) { panel.animator().alphaValue = 1 }
+    }
+
+    var foldPreviewing = false, previewShowing = false, previewOverOpen = false   // any other show() ends the preview (see show)
+    func foldPreview(_ on: Bool) {   // Settings' More info when minimized row: the real box, minimized, at its real spot (an open idle box minimizes where it is); never over a live box
+        if on {
+            guard !foldPreviewing, pageReady, !pillOn, !busy, !dictating, !engine.isRunning, !meeting.running, onboarding.win == nil else { return }
+            foldPreviewing = true; previewOverOpen = panel.isVisible; if previewOverOpen { gen += 1 }   // a waiting hide(after:) would take the box away mid-preview
+            web.evaluateJavaScript("ui.foldPreview(true)") { [weak self] _, _ in   // its fold message lands first: the box appears already minimized
+                guard let self, foldPreviewing, !previewOverOpen else { return }
+                previewShowing = true; show(); previewShowing = false
+            }
+        } else {
+            guard foldPreviewing else { return }
+            foldPreviewing = false; if !previewOverOpen { gone() }; js("foldPreview", false)   // an open box unfolds back to its answer, size and spot
+        }
     }
 
     func hide(after s: Double) {
@@ -3935,7 +4711,7 @@ final class App: NSObject, WKScriptMessageHandler {
         defaultKey(false)
         mini.reset()
         followTimer?.invalidate(); followTimer = nil
-        if dotted { dotted = false; js("dot", false); panel.alphaValue = 1 }
+        if panel.isVisible, !pillOn { lastSpot = boxHome ?? NSPoint(x: panel.frame.minX, y: panel.frame.maxY) }
         panel.orderOut(nil); agentCard = ""; pinned = false; stuck = false; boxHome = nil; composing = false; keysHeld = false; js("compose", false); js("visible", false)
         if hovering { hovering = false; js("hover", false); pointer("[]") }   // a hidden panel gets no mouseExited
         pill(false)
@@ -4018,6 +4794,7 @@ final class App: NSObject, WKScriptMessageHandler {
         Task { await an?.cancelAndFinishNow(); await next?.cancelAndFinishNow() }
         busy = false   // an early start dropped above never reports back (its exit handler sees proc changed)
         releaseKeys()
+        keepReady()
     }
 
     // Hands the keys back to the user's app with the box still up: ordering it out and back blinked the box on every release,
@@ -4093,9 +4870,6 @@ final class App: NSObject, WKScriptMessageHandler {
         guard !Prefs.bool("paused") else {
             if Date().timeIntervalSince(pausedNotice) > 4 { pausedNotice = Date(); js("paused"); show(); hide(after: 4) }
             return
-        }
-        if Prefs.bool("noteMode"), !engine.isRunning, !busy {   // Show my note: the saved text, no mic and no AI; Esc or ✕ closes it
-            hush(); show(); js("note", Prefs.str("noteText")); pinned = true; panel.makeKey(); return
         }
         if shush() { return }
         if quietFollowUp { hush() }
@@ -4266,6 +5040,7 @@ final class App: NSObject, WKScriptMessageHandler {
 
     func speechPiece(_ piece: String, final: Bool, segment: Int, listeningID: Int) {
         guard self.listenID == listeningID, var part = speechText[segment] else { return }
+        let piece = tidyHeard(piece)
         if final { part.done += piece; part.live = "" } else { part.live = piece }
         speechText[segment] = part
         if activeSpeechSegment == segment { heard(stitchTranscript(part.base, part.done + part.live)) }
@@ -4490,7 +5265,7 @@ final class App: NSObject, WKScriptMessageHandler {
             let v = Double(min(1, sqrt(sum / Float(buf.frameLength)) * 14))
             DispatchQueue.main.async { if self?.listenID == listeningID, self?.engine.isRunning == true { if self?.quietFollowUp == false { self?.js("level", v) }; if whisper && v > 0.1 { self?.whisperVoiced() } } }
         }
-        if !dictating && !clickTalk && !toggleTalk { talkPen.start() }
+        if !dictating && !clickTalk && !toggleTalk { talkPen.ringOn = Prefs.bool("circlePreview"); talkPen.start() }
         trace?.mark("mic_requested")
         engine.start(device, sampleRate: want.sampleRate, onBuffer, trace: trace) { [weak self] result in
             guard let self, listenID == listeningID else { return }
@@ -5080,13 +5855,37 @@ final class App: NSObject, WKScriptMessageHandler {
 
     // atticus.py --wait, started at key-down so Claude is up by the time the user lets go; run() hands it the words.
     func spawn() -> (p: Process, input: FileHandle, commit: String)? {
-        let commit = NSTemporaryDirectory() + "atticus-commit-" + UUID().uuidString
         warmSel = selKey
-        let p = py(["--wait"], ["ATTICUS_UI": "1", "ATTICUS_FRONT": mine, "ATTICUS_SCREEN": targetScreen, "ATTICUS_COMMIT": commit, "ATTICUS_SELECTION": warmSel == "\u{1}" ? "" : warmSel, "ATTICUS_CARET": warmSel == "\u{1}" ? "1" : "", "ATTICUS_FOCUS_GUARD": "1"])
+        let ask = ["ATTICUS_FRONT": mine, "ATTICUS_SCREEN": targetScreen, "ATTICUS_SELECTION": warmSel == "\u{1}" ? "" : warmSel, "ATTICUS_CARET": warmSel == "\u{1}" ? "1" : ""]
+        walkthroughActive = false
+        speechSentences = SpeechSentences(); speechMuted = false; spokenSoFar = ""; drawQueued = ("", 0); pendingDrawings.removeAll(); voiceTimed = false
+        if let s = spare {
+            spare = nil
+            if s.p.isRunning, var line = try? JSONSerialization.data(withJSONObject: ["env": ask]) {
+                line.append(10)
+                if (try? s.input.write(contentsOf: line)) != nil { return s }
+            }
+            s.p.terminate()
+        }
+        return launch(ask)
+    }
+
+    // Settings → Keep Claude ready: one spare waits before any key (after launch, each ask, turning it on). Off or paused: none runs.
+    func keepReady(after delay: Double = 1) {
+        guard Prefs.bool("keepReady"), !Prefs.bool("paused"), !quitting else { return dropSpare() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in   // after the ask settles, off the user's next key-down
+            guard let self, Prefs.bool("keepReady"), !Prefs.bool("paused"), !self.quitting, self.spare?.p.isRunning != true,
+                  self.proc == nil, self.warm == nil, !self.busy, !self.engine.isRunning, !self.dictating else { return }
+            self.spare = self.launch(["ATTICUS_SPARE": "1"])
+        }
+    }
+    func dropSpare() { spare?.p.terminate(); spare = nil }
+
+    func launch(_ env: [String: String]) -> (p: Process, input: FileHandle, commit: String)? {
+        let commit = NSTemporaryDirectory() + "atticus-commit-" + UUID().uuidString
+        let p = py(["--wait"], env.merging(["ATTICUS_UI": "1", "ATTICUS_COMMIT": commit, "ATTICUS_FOCUS_GUARD": "1"]) { $1 })
         let pipe = Pipe(), inp = Pipe(); p.standardOutput = pipe; p.standardInput = inp
         fcntl(inp.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)   // a worker can exit before we write; let the catch handle EPIPE
-        walkthroughActive = false
-        speechSentences = SpeechSentences(); speechMuted = false; spokenSoFar = ""; drawQueued = ("", 0); pendingDrawings.removeAll()
         var buffer = Data(), guided = false   // guided: this ask put a guide on screen, whose callouts carry the explanation
         let feed = { [weak self] (d: Data) in
             DispatchQueue.main.async {
@@ -5204,6 +6003,7 @@ final class App: NSObject, WKScriptMessageHandler {
                 if !self.showAgent.isEmpty { agentsUI.show(self.showAgent); self.showAgent = "" }
                 Apps.q.async { Apps.sync() }
                 self.hide(after: self.linger(max(6, min(30, Double(self.answer.count) / 12))))   // longer answers stay longer
+                self.keepReady()
             }
         }
         do { try p.run() } catch { return nil }
@@ -5216,18 +6016,8 @@ final class App: NSObject, WKScriptMessageHandler {
         let g = gen
         web.evaluateJavaScript("ui.graphShrink()") { [weak self] shrunk, _ in
             guard let self, g == gen else { return }
-            if !(shrunk as? Bool ?? false) { dotOrClose() }
+            if !(shrunk as? Bool ?? false) { close(clear: false) }
         }
-    }
-    var dotAlpha: CGFloat { CGFloat(min(0.7, max(0.05, Prefs.num("dotAlpha")))) }   // LOCAL ONLY: the dot's brightness slider; hover adds 0.3
-    func dotOrClose() {   // LOCAL ONLY: Tiny → Esc to a dot. Esc fades it to a faint dot; Esc twice fast on the dot closes at once
-        guard Prefs.bool("tinyFold"), Prefs.bool("escDot") else { return close(clear: false) }
-        if dotted {
-            if Date().timeIntervalSince(dotEsc) < 0.45 { panel.alphaValue = 0; return close(clear: false) }
-            dotEsc = Date(); return
-        }
-        dotted = true; dotEsc = .distantPast; pinned = true; js("dot", true)
-        Motion.run(Motion.base) { panel.animator().alphaValue = dotAlpha }
     }
 
     func dismissUpgrade() {
@@ -5258,7 +6048,7 @@ final class App: NSObject, WKScriptMessageHandler {
             catch { cancel(); js("msg", "Could not confirm the request. Please try again."); return }
         }
         do {
-            var request: [String:Any] = ["front":mine, "task":t]
+            var request: [String:Any] = ["front":mine, "task":t, "released":Date().timeIntervalSince1970]
             if let remaining { request["remaining"] = remaining; request["done"] = did }
             if !speculative && !talkPath.isEmpty { request["pointerPath"] = talkPath }
             if !speculative { talkPath = [] }
@@ -5823,7 +6613,7 @@ final class RoutineWake {
     }
 }
 
-// First-run window (ui/onboarding.html): welcome, the macOS permissions, the AI, one live try of the shortcut, then things to try.
+// First-run window (ui/onboarding.html): welcome, the AI, the macOS permissions, a first task done for real, then the rest of what Atticus does.
 // Shows until finished once; to see it again: defaults delete com.atticus.app onboarded, then restart the app.
 final class Onboarding: NSObject, WKScriptMessageHandler, NSWindowDelegate {
     var win: NSWindow?, web: WKWebView?, timer: Timer?
@@ -6138,6 +6928,10 @@ final class Onboarding: NSObject, WKScriptMessageHandler, NSWindowDelegate {
             return
         }
         if b["do"] == "kofi" { openTipJar("setup"); return }
+        if b["do"] == "task", let task = b["task"], task == "explain", let outcome = b["outcome"], ["done", "failed", "stopped"].contains(outcome) {
+            if Prefs.str("setupResult") != "done" { Prefs.set("setupTask", task); Prefs.set("setupResult", outcome) }   // setup's first task and how it went; once done, it stays done
+            return
+        }
         if b["do"] == "feedback" { Atticus.settings.open(tab: "feedback"); return }
         if b["do"] == "provider", let c = b["client"], ["claude", "devin", "pi"].contains(c) {   // the plan row's Change provider sheet
             Atticus.settings.apply("client", c)
@@ -6607,15 +7401,22 @@ enum Updater {
             let r = sh(#"""
                 cd "$0" 2>/dev/null || exit 3
                 pending=$(git rev-parse --git-path atticus-update-pending) || exit 3
-                [ -z "$(git status --porcelain)" ] || exit 5
+                [ -z "$(git status --porcelain --untracked-files=no)" ] || exit 5
                 git fetch -q 2>/dev/null || exit 4
                 # A failed build leaves HEAD ahead of the installed app; retry it on the next check.
                 if [ ! -f "$pending" ]; then
                     git merge-base --is-ancestor '@{u}' HEAD 2>/dev/null && exit 0
                 fi
                 git merge -q --ff-only '@{u}' >/dev/null 2>&1 || exit 7
-                git rev-parse HEAD > "$pending" || exit 6
-                ./build.sh >/dev/null 2>&1 || exit 6
+                { git rev-parse HEAD > "$pending"; } 2>/dev/null || { echo pending; exit 6; }
+                { mkdir -p "$HOME/.config/atticus" && : > "$HOME/.config/atticus/update-build.log"; } 2>/dev/null || { echo log; exit 6; }
+                ./build.sh > "$HOME/.config/atticus/update-build.log" 2>&1 || {
+                    case $? in
+                        60) echo prepare;; 61) echo compile;; 62) echo sign;;
+                        63) echo install;; 64) echo package;; *) echo unknown;;
+                    esac
+                    exit 6
+                }
                 rm -f "$pending"
                 exit 10
                 """#)
@@ -6627,11 +7428,17 @@ enum Updater {
                           10: "Updated. Restarting when you’re not using it…"][r.code] ?? "Update failed. Your current app is still running."
                 repair = [3, 5, 7].contains(r.code) ? "Open Source Folder" : [0, 10].contains(r.code) ? "" : "Retry"
                 if r.code == 10 { awaitingRestart = true }
-                if ![0, 4, 5, 10].contains(r.code) { telemetry(["error", "native", "update_\(r.code)"]) }   // offline and local edits are the user's state
+                if ![0, 4, 5, 10].contains(r.code) { telemetry(["error", "native", failureStage(r.code, r.out)]) }   // offline and local edits are the user's state
                 done(); settings.push()
                 if r.code == 10 { restartWhenIdle() }
             }
         }
+    }
+    static func failureStage(_ code: Int32, _ output: String) -> String {
+        guard code == 6 else { return "update_\(code)" }
+        // The step is the last line: zsh -c runs ~/.zshenv first, and its output shares the pipe.
+        let step = output.split(whereSeparator: \.isNewline).last.map(String.init) ?? ""
+        return "update_6_" + (["prepare", "compile", "package", "sign", "install", "pending", "log"].contains(step) ? step : "unknown")
     }
     static func restartWhenIdle() {
         if app.busy || app.dictating || app.dictateSelectionPending || app.composing || app.panel.isVisible || agentsUI.hasLive ||
@@ -6650,7 +7457,7 @@ enum Updater {
 // Opening Atticus again (Spotlight, Finder, Dock) while it runs: setup the first time, Settings after (Agents is the first item there).
 final class Delegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        meeting.discard(); app.hush(); app.drawing.clear(); app.quietAudio.end(immediate: true); app.shush()
+        meeting.discard(); app.quitting = true; app.hush(); app.dropSpare(); app.drawing.clear(); app.quietAudio.end(immediate: true); app.shush()
         MeetingArchive.writes.notify(queue: .main) { sender.reply(toApplicationShouldTerminate: true) }
         return .terminateLater
     }
@@ -6737,7 +7544,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
     }
     @objc func toggleMeeting() { meeting.running ? meeting.stop() : meeting.open() }
     @objc func ask() { if meeting.running { return meeting.focus() }; app.clickTalk = true; app.start(); if !app.engine.isRunning { app.clickTalk = false } }   // the same box as the shortcut, like its mic button
-    @objc func pause() { Prefs.set("paused", !Prefs.bool("paused")); if Prefs.bool("paused") { meeting.stop(paused: true); app.close(clear: false); agentsUI.stopAll() }; paint(); settings.push() }
+    @objc func pause() { Prefs.set("paused", !Prefs.bool("paused")); if Prefs.bool("paused") { meeting.stop(paused: true); app.close(clear: false); agentsUI.stopAll() }; app.keepReady(after: 0); paint(); settings.push() }
     @objc func openSettings() { settings.open() }
     @objc func dictationHistory() { settings.open(tab: "dictation") }
     @objc func pasteDictation() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { app.pasteLastDictation() } }   // after the menu closes and focus returns
@@ -6864,6 +7671,11 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
 
     var tab = "", timer: Timer?   // tab: shown once the page loads
     var revealing: [String: Any]?   // a memory item to show once the page loads
+    // About you › Bring in from ChatGPT / Claude / Gemini: the question goes on the clipboard and their AI opens; then only
+    // the clipboard's change count is polled, and a copy is read only when it changed (never a concealed one, a password)
+    var aiWatch: Timer?, aiSeen = 0, aiUntil = Date.distantPast, aiAnswer = "", aiRun = 0   // aiRun: each start or stop; older work does nothing
+    static let aiChats = ["chatgpt": ("com.openai.chat", "https://chatgpt.com/"), "claude": ("com.anthropic.claudefordesktop", "https://claude.ai/new"),
+                          "gemini": ("", "https://gemini.google.com/app")]
 
     func reveal(_ item: [String: Any]) {
         if win == nil { revealing = item; open(tab: "memory") } else { open(tab: "memory"); send("reveal", item) }
@@ -6878,7 +7690,7 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
         applySharing(w)
         w.titlebarAppearsTransparent = true; w.titleVisibility = .hidden; w.title = "Atticus Settings"
         w.isReleasedWhenClosed = false; w.delegate = self; w.animationBehavior = .documentWindow
-        w.contentMinSize = NSSize(width: 700, height: 460); w.contentMaxSize = NSSize(width: 1000, height: 820)   // wider only spreads the page into empty space
+        w.contentMinSize = NSSize(width: 700, height: 552); w.contentMaxSize = NSSize(width: 1000, height: 820)   // min: every sidebar row shows; wider only spreads the page into empty space
         w.collectionBehavior.insert(.fullScreenNone)   // the green button zooms up to the max size
         let bg = NSVisualEffectView(frame: w.contentRect(forFrameRect: w.frame))
         bg.material = .underWindowBackground; bg.blendingMode = .behindWindow; bg.state = .active
@@ -7014,6 +7826,53 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
         }
     }
 
+    func meCommand(_ args: [String], _ text: String = "") -> Data {   // atticus.py --me, with the copied answer on stdin
+        let p = py(["--me"] + args), input = Pipe(), out = Pipe(); p.standardInput = input; p.standardOutput = out
+        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        guard (try? p.run()) != nil else { return Data() }
+        try? input.fileHandleForWriting.write(contentsOf: Data(text.utf8)); try? input.fileHandleForWriting.close()
+        let data = out.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
+        return data
+    }
+
+    func aiImport(_ source: String) {
+        guard let (bundle, site) = Self.aiChats[source] else { return }
+        stopAIWatch(); aiAnswer = ""
+        let run = aiRun
+        DispatchQueue.global().async { [weak self] in
+            let prompt = String(data: self?.meCommand(["ai-prompt"]) ?? Data(), encoding: .utf8) ?? ""
+            DispatchQueue.main.async { [weak self] in
+                guard let self, run == aiRun else { return }   // cancelled, or Settings closed, while the question was read
+                guard !prompt.isEmpty else { send("aiImport", ["phase": "error"]); return }
+                let board = NSPasteboard.general; board.clearContents(); board.setString(prompt, forType: .string)
+                aiSeen = board.changeCount; aiUntil = Date().addingTimeInterval(300)
+                if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) { NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration()) }
+                else if let url = URL(string: site) { NSWorkspace.shared.open(url) }
+                aiWatch = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.aiLook() }
+            }
+        }
+    }
+
+    func aiLook() {
+        let board = NSPasteboard.general
+        if Date() > aiUntil { stopAIWatch(); send("aiImport", ["phase": "expired"]); return }
+        guard board.changeCount != aiSeen else { return }
+        aiSeen = board.changeCount
+        guard !(board.types ?? []).contains(NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")),
+              let text = board.string(forType: .string), text.count <= 60_000, text.localizedCaseInsensitiveContains("anything else") else { return }
+        let run = aiRun
+        DispatchQueue.global().async { [weak self] in
+            guard let self, let read = (try? JSONSerialization.jsonObject(with: meCommand(["ai-read"], text))) as? [String: Any],
+                  let facts = read["facts"] as? [[String: Any]] else { return }
+            DispatchQueue.main.async {
+                guard run == self.aiRun, self.aiWatch != nil else { return }   // cancelled meanwhile
+                self.stopAIWatch(); self.aiAnswer = text; self.send("aiImport", ["phase": "preview", "facts": facts])
+            }
+        }
+    }
+
+    func stopAIWatch() { aiRun += 1; aiWatch?.invalidate(); aiWatch = nil }
+
     func meetings(_ data: [String: Any], _ done: (([String: Any]) -> Void)? = nil) {
         if data["action"] as? String == "delete" {
             let alert = NSAlert(); alert.messageText = "Delete this meeting?"; alert.informativeText = "Its transcript, notes and recap will be removed from this Mac."; alert.addButton(withTitle: "Delete"); alert.addButton(withTitle: "Cancel"); applySharing(alert.window)
@@ -7087,6 +7946,7 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
         }
         if k == "microphone" { app.stopWake() }
         if k == "dictate" { registerDictateHotkey(); registerPasteHotkey() }
+        if k == "keepReady" || k == "paused" { app.keepReady(after: 0) }
         if k == "draw", v as? Bool == false { app.drawing.clear(); app.unwarm() }
         if k == "meetingSave" { meeting.savingChanged(v as? Bool == true) }
         if k == "meeting", v as? Bool == false { meeting.stop() }
@@ -7117,7 +7977,7 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
         if k == "menuIcon" { bar.item.isVisible = v as? Bool == true }
         if k == "paused" { if v as? Bool == true { meeting.stop(paused: true); app.close(clear: false); agentsUI.stopAll() }; bar.paint() }
         if k == "autoMinimize" { app.js("autoMinimize", Prefs.bool("autoMinimize")) }
-        if k == "tinyFold" { app.js("tiny", Prefs.bool("tinyFold")) }
+        if k == "fullFold" { app.js("tiny", !Prefs.bool("fullFold")) }
         if k == "safe" { app.js("mode", v as? Bool == true) }
         if k == "login" {   // the LaunchAgent build.sh installed: enabled = starts at login
             if ProcessInfo.processInfo.environment["ATTICUS_DIR"] != nil { Prefs.set("login",false); push(); return }
@@ -7151,6 +8011,7 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
         case "meetingPrepPrompt": NSPasteboard.general.clearContents(); NSPasteboard.general.setString(meetingPrepPrompt, forType: .string); send("meetings", ["notice": "Prep prompt copied."])
         case "meetingPrepOpen": if Prefs.bool("meeting") { meeting.open() }
         case "meetingDemo": if Prefs.bool("meeting") { meeting.open(demo: true) }
+        case "foldPreview": app.foldPreview(b["on"] as? Bool == true)
         case "set":
             guard let k = b["k"] as? String, let v = b["v"] else { return }
             apply(k, v)
@@ -7208,6 +8069,20 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
             guard confirm("Forget this conversation?", "Follow-ups like “open the second one” will start fresh.", "Forget") else { return }
             try? FileManager.default.removeItem(atPath: app.recent); app.lastDone = .distantPast; send("notice", ["text": "Conversation forgotten."])
         case "profileImport": importProfile()   // the button is the only path that requests Contacts/Mail access
+        case "aiImport": if let source = b["source"] as? String { aiImport(source) }
+        case "aiImportCancel": stopAIWatch(); aiAnswer = ""
+        case "aiImportAdd":   // the answer the preview showed, saved as one batch
+            let text = aiAnswer; aiAnswer = ""
+            guard !text.isEmpty else { return }
+            DispatchQueue.global().async { [weak self] in
+                guard let self else { return }
+                let ids = ((try? JSONSerialization.jsonObject(with: meCommand(["ai-add"], text))) as? [String: Any])?["ids"] as? [String]
+                send("aiImport", ids.map { ["phase": "added", "ids": $0] } ?? ["phase": "error"])
+                DispatchQueue.main.async { self.refresh() }
+            }
+        case "aiImportUndo":
+            guard let ids = b["ids"] as? [String], !ids.isEmpty else { return }
+            DispatchQueue.global().async { [weak self] in self?.helper(["--me", "ai-undo"] + ids); DispatchQueue.main.async { self?.refresh() } }
         case "me":
             guard let action = b["action"] as? String else { return }
             var args = ["--me", action]
@@ -7248,11 +8123,14 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
         }
     }
 
-    func windowDidResignKey(_ n: Notification) { if monitor != nil { done(nil) } }
+    func windowDidResignKey(_ n: Notification) { app.foldPreview(false); if monitor != nil { done(nil) } }
+    func windowDidBecomeKey(_ n: Notification) { if web?.isLoading == false { push() } }   // back to an open Settings: show routines a chat made meanwhile
 
     func windowWillClose(_ n: Notification) {
+        app.foldPreview(false)
         onboarding.permissionHelp.close()
         feedbackJob += 1; feedbackURL = nil
+        stopAIWatch(); aiAnswer = ""
         if let v = web { v.evaluateJavaScript("st.flush()") { [weak self] r, _ in _ = v; if let b = r as? [String: Any] { self?.handle(b) } } }   // a deletion still showing Undo
         if monitor != nil { done(nil) }   // closed mid-recording: keep the old shortcut
         timer?.invalidate(); timer = nil
@@ -7781,7 +8659,8 @@ final class MeetingCopilot: NSObject, WKScriptMessageHandler {
             } catch { if running && generation == g { stop(); js("error", "Allow Screen Recording in Settings") } }
         }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            guard let self else { return }; let seconds = Int(Date().timeIntervalSince(began)); js("clock", seconds)
+            guard let self else { return }; watchEnter(running)
+            let seconds = Int(Date().timeIntervalSince(began)); js("clock", seconds)
             if seconds % 2 == 0 {
                 saveEvents([["kind": "partial", "seconds": seconds, "at": Date().timeIntervalSince1970, "them": pending + " " + partial, "you": micPending + " " + micPartial],
                             ["kind": "checkpoint", "duration": seconds]])
@@ -7900,12 +8779,12 @@ final class MeetingCopilot: NSObject, WKScriptMessageHandler {
             if let enterTap { CGEvent.tapEnable(tap: enterTap, enable: false); CFMachPortInvalidate(enterTap) }
             enterTap = nil; return
         }
-        guard enterTap == nil else { return }
+        guard TalkPen.prepareTap(&enterTap), enterTap == nil else { return }
         enterTap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
                                      eventsOfInterest: CGEventMask(1) << CGEventMask(CGEventType.keyDown.rawValue), callback: { _, type, event, me in
             let copilot = Unmanaged<MeetingCopilot>.fromOpaque(me!).takeUnretainedValue()
             if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-                if let tap = copilot.enterTap { CGEvent.tapEnable(tap: tap, enable: true) }
+                copilot.watchEnter(copilot.running)
                 return Unmanaged.passUnretained(event)
             }
             let key = event.getIntegerValueField(.keyboardEventKeycode)
@@ -9935,7 +10814,8 @@ func checkMic() {
         else if callSeen, let gone = callGone, Date().timeIntervalSince(gone) >= 2 { callSeen = false; callGone = nil; meeting.stop() }
         else if callSeen && callGone == nil { callGone = Date() }
     } else { callSeen = false; callGone = nil }
-    guard Prefs.bool("meeting"), Prefs.bool("meetingDetect"), !Prefs.bool("paused") else { onMicSince = [:]; return }
+    // Not until setup is done: its card asks to listen before setup has asked for the mic.
+    guard Prefs.bool("meeting"), Prefs.bool("meetingDetect"), !Prefs.bool("paused"), UserDefaults.standard.bool(forKey: "onboarded") else { onMicSince = [:]; return }
     let now = callAppsOnMic()
     onMicSince = onMicSince.filter { now.contains($0.key) }; callNudged.formIntersection(now)   // a call that ends can be noticed again next time
     for a in now where onMicSince[a] == nil { onMicSince[a] = Date() }
@@ -10073,6 +10953,7 @@ NSApplication.shared.delegate = delegate
 if !hotkeyRegistered || !dictateHotkeyRegistered { DispatchQueue.main.async { settings.open() } }   // another app owns a saved shortcut: show the warning, not a silent dead key
 Updater.noteLaunch()
 Updater.schedule()
+app.keepReady(after: 5)
 telemetry(["crashes"])   // app crashes macOS saved since the last launch
 
 // Test hook: `defaults write com.atticus.app demo -string "<request>"` then restart runs it once without the mic.

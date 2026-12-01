@@ -45,7 +45,6 @@
   body.tiny.folded:not(.fold-morph) #card { width: 36px; height: 36px; padding: 4px; cursor: pointer; }   /* Tiny when minimized: only the orb; click it to expand */
   body.tiny.folded:not(.fold-morph) #head { height: 28px; } body.tiny.folded:not(.fold-morph) #head > :not(#orb) { display: none !important; }
   body.tiny.folded:not(.fold-morph) #orb { width: 28px; height: 28px; margin: 0; }
-  body.dot #head > * { visibility: hidden; animation: none !important; }   /* LOCAL ONLY: Esc to a dot, nothing moves */
   body.tiny.folded:not(.fold-morph) #orb { transition: transform var(--t-base) var(--ease); } body.tiny.folded:not(.fold-morph):is(:hover,.hot) #orb { transform: translateY(-1.5px) scale(1.04); }   /* a small lift says: click to open */
 
   #head { display: flex; align-items: center; gap: 7px; height: 44px; flex: none; }
@@ -180,7 +179,6 @@
   @keyframes mini-scroll { from { opacity: 0; transform: translate(0,0); } 30% { opacity: 1; } to { opacity: 0; transform: translate(var(--dx),var(--dy)); } }
   @keyframes mini-caret { 0%, 100% { opacity: 0; } 30%, 65% { opacity: .9; } }
 
-  .a.note { white-space: pre-wrap; cursor: text; }
   .a { margin-top: 16px; font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; cursor: copy; } .a, .q { -webkit-user-select: text; } .a a { -webkit-user-drag: none; }
   .a:empty { display: none; }
   /* light Markdown and TeX math in answers (built as DOM nodes, never HTML from the model) */
@@ -195,14 +193,14 @@
   .a hr { border: 0; border-top: .5px solid rgba(var(--white-rgb),.14); }
   .a code { padding: 1px 5px; border-radius: 5px; font: 13px ui-monospace, Menlo, monospace; background: rgba(var(--white-rgb),.1); }
   .a a, .agent-card a { color: rgb(var(--cyan-rgb)); text-decoration: none; cursor: pointer; } .a a:is(:hover,.hot), .agent-card a:is(:hover,.hot) { text-decoration: underline; }
-  .a math { font-family: "STIX Two Math", math; font-size: 1.12em; } .a :is(math, .tex), .turn > .a :is(li, pre, code, th, td) { animation: word var(--t-slow) var(--ease) both; }
+  .a math { font-family: "STIX Two Math", math; font-size: 1.12em; } .a :is(math, .tex), .turn > .a :is(li, pre, code, th, td) { animation: word 560ms ease-out both; }
   .a math[display=block] { margin: 12px 0; padding: 2px 0; overflow-x: auto; overflow-y: hidden; }
   .a math::-webkit-scrollbar { height: 0; }
   .tex { font: 13px ui-monospace, Menlo, monospace; color: rgb(var(--gray-90-rgb)); } .tex.block { display: block; margin: 6px 0; text-align: center; }
   .a.agent-ack { display:flex; align-items:flex-start; gap:7px; }
   .agent-ack canvas { width:24px; height:24px; margin:0; }
   .agent-ack span { min-width:0; flex:1; }
-  .a .w { display: inline-block; animation: word var(--t-slow) var(--ease) both; }
+  .a .w { display: inline-block; animation: word 560ms ease-out both; }   /* long and soft, so many words fade at once as one band */
   .a.cancel { color: var(--fg2); font-size: 12.5px; }
   .a.stopped { display: flex; align-items: center; gap: 8px; color: var(--fg2); font-size: 12.5px; line-height: 16px; letter-spacing: .1px; }
   .a:is(.stopped, .agent-ack) > :not(.w) + :not(.w) { margin-top: 0; }   /* the answer spacing rule pushed the label below its dot or orb */
@@ -395,7 +393,7 @@
   @keyframes grow { from { opacity: 0; transform: translateY(-6px) scale(.97); } }
   @keyframes pop { from { opacity: 0; transform: scale(.94) translateY(-6px); } to { opacity: 1; transform: none; } }
   @keyframes in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
-  @keyframes word { from { opacity: 0; filter: blur(5px); transform: translateY(3px); } to { opacity: 1; filter: none; transform: none; } }
+  @keyframes word { from { opacity: 0; } }   /* opacity only: a blur or rise per word read as letters popping in */
   @keyframes fade { from { opacity: 0; } }
   @keyframes morph { from { opacity: 0; transform: scale(.5); } }
   @keyframes pulse { 50% { opacity: .3; } }
@@ -453,12 +451,13 @@
   }
   #updated { margin-top: 8px; color: var(--fg2); font: 11px -apple-system, system-ui, sans-serif; }
   #updated button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+  #updated-box:not([hidden]), #updated-ready:not([hidden]) { display: block; margin-top: 2px; text-align: left; text-decoration: none; }
   body.dictate #updated { display: none; }
 </style></head>
 <body>
 <div id="card">
   <div id="head"><canvas id="orb"></canvas><div id="status"></div><button id="agents-pill" hidden><i></i><span></span></button><div id="mode" role="button" tabindex="0" title="Safe mode is off. Click to turn it on.">Full access</div><button id="fold" title="Minimize answer" aria-label="Minimize answer" aria-expanded="true"><svg viewBox="0 0 16 16"><path d="M3.5 8h9"/></svg></button><div id="x"><svg viewBox="0 0 10 10"><path d="M1 1L9 9M9 1L1 9"/></svg></div></div>
-  <div id="updated" role="status" hidden><span></span> · <button type="button">What’s new</button></div>
+  <div id="updated" role="status" hidden><span></span> · <button type="button">What’s new</button><button type="button" id="updated-box" hidden>Boxes now minimize to a small circle. To keep the bar, turn on More info when minimized in Settings → Box &amp; Display.</button><button type="button" id="updated-ready" hidden>Asks can start faster: turn on Keep Claude ready in Settings → General.</button></div>
   <span id="dictwave" role="img" aria-label="Listening"></span>
   <div id="thread"></div>
   <svg id="lock" viewBox="0 0 10 13" role="img" aria-label="Locked. Press the shortcut to finish."><path d="M2.5 6V4a2.5 2.5 0 0 1 5 0v2"/><rect x="0" y="5.5" width="10" height="7.5" rx="2"/></svg>
@@ -513,8 +512,9 @@
   for (let i = 0; i < 9; i++) $('dictwave').append(document.createElement('i'));
   const post = m => webkit.messageHandlers.c.postMessage(m);
   let atBottom = true, overText = false;   // the user scrolled up to read: new steps must not yank them back down
+  const growing = new Map();   // a streamed answer → [height shown, its speed in px/s]; it clips the text below (glide)
   // only the user's own wheel/trackpad decides (our scrolls and growing steps must not): up = stay put, back to the bottom = follow again
-  $('thread').addEventListener('wheel', e => { if (e.deltaY < 0) atBottom = false; else setTimeout(() => { const t = $('thread'); atBottom = t.scrollHeight - t.scrollTop - t.clientHeight < 90; }, 0); }, { passive: true });
+  $('thread').addEventListener('wheel', e => { stopGlide(); if (e.deltaY < 0) atBottom = false; else setTimeout(() => { const t = $('thread'); atBottom = t.scrollHeight - t.scrollTop - t.clientHeight < 90; }, 0); }, { passive: true });
   // a wide code box or table: a sideways swipe scrolls it; a plain wheel does too when the answer itself has nowhere to scroll
   $('thread').addEventListener('wheel', e => {
     const s = e.target.closest?.('.a :is(pre, .table, math[display=block])'), t = $('thread');
@@ -559,7 +559,7 @@
   const foldBox = (on, cb) => {
     if (folded === on && !document.body.classList.contains('fold-morph')) { cb?.(); return; }
     foldDone = cb || null;
-    if (on) foldedScroll = $('thread').scrollTop;
+    if (on) { stopGlide(); foldedScroll = $('thread').scrollTop; }
     else if (!foldAuto) foldBeforeQuestion = false;
     if (FOLD_MS === 0) { finishFold(on); return; }
     clearTimeout(foldTimer);
@@ -580,7 +580,7 @@
       post({ fold: id, h, tiny: false }); foldTimer = setTimeout(() => window.ui.foldSettled(id), FOLD_MS + 80);
     }
   };
-  let tinyFold = false, wideW = 0, autoMinimize = true, drawingActive = false, drawingThisTurn = false;
+  let tinyFold = false, previewWas = null, wideW = 0, autoMinimize = true, drawingActive = false, drawingThisTurn = false;
   const foldedOrFolding = () => document.body.classList.contains('fold-away') || folded && !document.body.classList.contains('fold-morph');
   const manualFold = on => {
     if (working || drawingActive) { autoMinimize = on; post({ autoMinimize: on }); }
@@ -594,8 +594,9 @@
   };
   const unfoldToEnd = () => {
     if (!foldedOrFolding()) return;
-    foldBox(false, () => { atBottom = true; $('thread').scrollTop = $('thread').scrollHeight; });
-    $('thread').scrollTop = $('thread').scrollHeight;   // reveal the new answer during the resize, rather than jumping to it at the end
+    const answer = () => part('a')?.hasChildNodes() ? part('a') : null;
+    foldBox(false, () => { atBottom = true; keepTop(answer(), false); });   // the box's own unfold is the motion; a glide on top would fight its resize
+    keepTop(answer(), false);   // reveal the new answer during the resize, rather than jumping to it at the end
   };
   const focusAnswer = () => {
     const pk = $('thread').querySelector('.pk:not(.gone)');
@@ -605,7 +606,8 @@
   $('fold').onclick = () => manualFold(!foldedOrFolding());
   const fit = (follow = true) => {
     const card = $('card'); webkit.messageHandlers.h.postMessage(document.body.classList.contains('dictate') ? [card.offsetWidth, card.offsetHeight] : card.offsetHeight);   // the dictation pill sizes its width too
-    if (!folded && follow && atBottom) $('thread').scrollTop = $('thread').scrollHeight;
+    if (!folded && follow && atBottom) glide($('thread'), $('thread').scrollHeight - $('thread').clientHeight);
+    if (growing.size) run();   // anything that refit the box may have finished, cleared or reflowed a growing answer
     miniRect();
     const enabled=!!defaultButton();if(enabled!==defaultEnabled){defaultEnabled=enabled;post({agentDefault:enabled});}
     post({ comp: !folded && $('comp').classList.contains('open') ? $('card').offsetHeight - $('comp').offsetTop + 4 : 0 });   // where clicks type, not drag
@@ -761,16 +763,66 @@
     const gone = [], was = [], take = n => n.at === undefined ? n.childNodes.forEach(take) : was.push(n), bare = u => u.textContent.replace(/[*_`]/g, '');
     if (keep) merge(a, t, gone); else a.replaceChildren(...t.childNodes);
     gone.forEach(take);
-    const now = performance.now(); if (!keep) a.next = now;   // one queue per answer: words start in reading order, each after the one before
+    const now = performance.now(); if (!keep) { a.next = a.seen = now; a.pace = 16; }   // one queue per answer: words start in reading order, each after the one before
     let j = 0;
     const fresh = units.filter(u => a.contains(u)), queued = fresh.filter(u => {   // a word re-rendered with the same text (a bold lead closing, a list starting) keeps its fade
       if (j < was.length && bare(was[j]) === bare(u)) { u.at = was[j++].at; return false; }
       j = was.length; return true;
     });
-    const gap = Math.min(32, Math.max(0, 900 - (a.next - now)) / Math.max(1, queued.length));   // never more than 0.9 s behind: a long backlog catches up
+    if (queued.length && keep) { a.pace = a.pace * .8 + Math.min(40, (now - a.seen) / queued.length) * .2; a.seen = now; }   // words arrive in bursts; spread at their average rate they flow instead of popping in per burst
+    const gap = Math.min(a.pace, Math.max(0, 600 - (a.next - now)) / Math.max(1, queued.length));   // never more than 0.6 s behind: a long backlog catches up
     queued.forEach(u => { u.at = Math.max(now, a.next); a.next = u.at + gap; });
     fresh.forEach(u => u.style.animationDelay = `${u.at - now}ms`);
     boxes.forEach(b => { if (a.contains(b)) b.style.animationDelay = `${(units[b.first]?.at ?? a.next) - now}ms`; });
+  };
+  // One loop per display frame: a streamed answer's height grows, then the box sizes to it and the follow scrolls, in that
+  // order, so the bottom row never lags a frame behind. Text lays out a whole line at a time; followers that chased each
+  // line from rest (the scroll, App's per-height ease) moved in steps, so the height itself eases with a speed that
+  // carries from line to line (a critically damped spring, ω 8/s), and everything that follows it moves steadily.
+  let glideFrame = 0, glideY = 0, glideTo = 0, glideAt = 0, gliding = null, held = false;   // held: the scroll moved under the glide, so only the next line follows again
+  const release = a => { if (growing.delete(a)) a.style.height = a.style.overflowY = ''; };
+  const run = () => { if (!glideFrame) glideFrame = requestAnimationFrame(frame); };
+  const grow = (a, from) => {   // from: its height before this chunk
+    if (reduced.matches || document.visibilityState !== 'visible' || folded) return release(a);   // a hidden box never paints, so it would never get there
+    if (!growing.has(a)) { growing.set(a, [from, 0]); a.style.height = from + 'px'; a.style.overflowY = 'clip'; }
+    run();
+  };
+  const frame = ts => {
+    const dt = glideAt ? Math.min(50, ts - glideAt) : 16; glideAt = ts;
+    let rising = null, fed = 0;   // fed: how far the eased heights grew this frame
+    if (folded || reduced.matches) growing.forEach((_, a) => release(a));
+    growing.forEach((s, a) => {
+      const to = a.scrollHeight;
+      if (to - s[0] < .5) { s[1] = 0; if (!a.isConnected || !a.classList.contains('streaming')) release(a); return; }   // caught up: idle until its next chunk; a finished one lets go
+      s[1] += (64 * (to - s[0]) - 16 * s[1]) * dt / 1000;
+      const next = s[0] + Math.max(0, s[1]) * dt / 1000, was = s[0];   // never shrinks, never past its text
+      if (next >= to) { s[0] = to; s[1] = 0; } else s[0] = next;
+      fed += s[0] - was;
+      a.style.height = s[0] + 'px'; rising = a;
+    });
+    if (rising) { fit(false); if (!folded && atBottom && !held) keepTop(rising); }
+    if (gliding) glideStep(dt, fed);
+    glideFrame = rising || gliding ? requestAnimationFrame(frame) : 0;
+    if (!glideFrame) glideAt = 0;
+  };
+  const stopGlide = () => { gliding = null; };
+  const glideStep = (dt, fed) => {   // the user scrolled: theirs now; never backwards
+    const t = gliding, end = t.scrollHeight - t.clientHeight, to = Math.min(glideTo, end); if (glideTo < end) fed = 0;   // only a follow of the bottom keeps pace with it
+    if (folded) return stopGlide();
+    if (Math.abs(t.scrollTop - glideY) > 2) { held = true; return stopGlide(); }   // the user, or WebKit moving it as the content reflowed
+    if (to - glideY < .5) { if (to > t.scrollTop) t.scrollTop = glideY = to; if (![...growing.values()].some(s => s[1] > 0)) stopGlide(); return; }
+    glideY = Math.min(to, glideY + Math.max((to - glideY) * (1 - Math.exp(-dt / 110)), dt * .6, fed)); t.scrollTop = glideY;   // at least 0.6 px/ms: an ease alone crawls its last pixels, leaving the live timer row under the edge for half a second; at least as far as the eased height grew, so a follow that caught up keeps its speed (a jump, as a first line, eases instead)
+  };
+  const glide = (t, y, smooth = true) => {   // one eased follow toward a target that moves as text arrives: a native smooth scroll per chunk restarted and stalled
+    if (!smooth || reduced.matches || document.visibilityState !== 'visible') { stopGlide(); if (Math.abs(y - t.scrollTop) >= 1) t.scrollTop = y; return; }   // a hidden box never paints, so it would never get there
+    glideTo = y;
+    if (gliding || y - t.scrollTop < .5) return;
+    gliding = t; glideY = t.scrollTop; run();
+  };
+  const keepTop = (a, smooth = true) => {   // the newest answer is read from its start: a long one never chases the bottom, a short one ends at it; never yanked back up
+    const t = $('thread'), end = t.scrollHeight - t.clientHeight;
+    const start = a ? a.getBoundingClientRect().top - t.getBoundingClientRect().top + t.scrollTop - 16 : end;
+    glide(t, Math.max(t.scrollTop, Math.min(end, start)), smooth); atBottom = start >= end;
   };
   let mini = null, miniTarget = null, miniEnd = 0, miniRemove = 0;
   const miniRect = () => {
@@ -873,7 +925,7 @@
     const k=AGENT_KINDS.find(k=>k[0].test((m.type||'')+' '+m.url.split(/[?#]/)[0]))||[0,'Link','<path d="M7 9a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2l-.8.8M9 7a3 3 0 0 0-4.2 0l-2 2a3 3 0 0 0 4.2 4.2l.8-.8"/>'];
     if(!k[0]&&!m.title&&said.includes(m.url))return [];   // an untitled page the answer already links to is a source; a titled one came from a tool that made it
     let host='';try{host=new URL(m.url).hostname.replace(/^www\./,'');}catch{}const file=m.url.startsWith('/');
-    return [{url:m.url,title:m.title||(file?m.url.split('/').pop():host)||m.url,sub:k[1]+' · '+(file?'In its folder':host),svg:k[2]}];}).slice(0,3);};
+    return [{url:m.url,title:file?(m.title||m.url.split('/').pop()||m.url):E.linkTitle(m.title,m.url),sub:k[1]+' · '+(file?'In its folder':host),svg:k[2]}];}).slice(0,3);};
   const keyButton=(text,key,go)=>{const b=document.createElement('button');if(go)b.className='go';const label=document.createElement('span');label.textContent=text;const cap=document.createElement('kbd');cap.textContent=key;cap.setAttribute('aria-hidden','true');b.append(label,cap);b.setAttribute('aria-keyshortcuts',key==='↩'?'Enter':'Escape');return b;};
   const apiCost=u=>'≈'+(u<1?(u*100).toFixed(u<.1?2:1)+'¢':'$'+u.toFixed(2))+' at API prices';   // as Settings → Usage shows it
   const agentCard=row=>{   // an agent finished: its answer first, then what it made; Open ↩ opens the main thing, Details the full report
@@ -907,10 +959,12 @@
   $('thread').addEventListener('graphresize', () => fit());
   document.addEventListener('keydown',e=>{const b=defaultButton();if(b&&e.key==='Enter'&&!e.isComposing&&!e.target.closest('button,[role=button],input,textarea,select,a,[contenteditable=true]')){e.preventDefault();e.stopPropagation();b.click();}},true);
   $('updated').querySelector('button').onclick = () => post({ updateNews: true });
+  $('updated-box').onclick = () => post({ updateBox: true });
+  $('updated-ready').onclick = () => post({ updateReady: true });
   window.ui = {
-    updated(version) { $('updated').hidden = !version; $('updated').querySelector('span').textContent = version ? 'Updated to ' + version : ''; fit(false); },
+    updated(version) { $('updated').hidden = !version; $('updated').querySelector('span').textContent = version ? 'Updated to ' + version : ''; $('updated-box').hidden = version !== '2.1.0'; $('updated-ready').hidden = true; fit(false); },
+    readyNote() { $('updated-ready').hidden = false; fit(false); },
     autoMinimize(on) { autoMinimize = !!on; },
-    dot(on) { document.body.classList.toggle('dot', !!on); if (on) foldBox(true); },
     tiny(on) {
       if (tinyFold === !!on) return;
       tinyFold = !!on; document.body.classList.toggle('tiny', tinyFold);
@@ -931,15 +985,18 @@
       }
     },
     foldSettled(id) { if (id === foldSeq) finishFold(foldedOrFolding()); },   // twice per fold (page timer, native done): the second keeps what the first settled
+    foldPreview(on) {   // Settings' More info when minimized row: minimized at once with a sample status (ui.tiny morphs it); off puts the page back
+      if (!on && !previewWas) return;
+      if (on) { if (!folded && !previewWas) foldedScroll = $('thread').scrollTop; if (innerWidth >= 100) wideW = innerWidth; previewWas = previewWas || [folded, $('status').innerHTML, $('status').className, $('updated').hidden]; $('updated').hidden = true; status('Thinking…', true); previewWas[4] = $('status').firstChild; }
+      else { $('updated').hidden = previewWas[3]; if ($('status').firstChild === previewWas[4]) [, $('status').innerHTML, $('status').className] = previewWas; }   // an ask that took the box keeps its own status
+      const fold = on || previewWas[0]; if (!on) previewWas = null;
+      finishFold(fold); if (!fold && innerWidth < 100 && wideW) $('card').style.width = wideW + 'px';   // measure the answer at the width it opens to, as foldBox does
+      if (!document.body.classList.contains('dictate')) post({ fold: ++foldSeq, h: $('card').offsetHeight, tiny: fold && tinyFold });   // the dictation pill sizes itself
+    },
     agentDefaultAction(){defaultButton()?.click();},
     movePending(){turn()?.querySelectorAll('.pk,.ok:not(.agent-card)').forEach(e=>e.remove());status('Moving to an agent…',true);fit();},   // a waiting pick or Allow goes with the ask
     moveSource(){const r=$('orb').getBoundingClientRect();return [r.x,r.y,r.width,r.height];},
     moveFailed(){status('Could not move');fit();},
-    note(text) {   // Show my note: the saved text as an answer, plain and exact, no AI
-      this.reset(); this.listen(true); part('q').remove();   // one note at a time, no old turns above it
-      const a = part('a'); a.classList.add('note'); a.textContent = text || 'Your note is empty. Add text in Settings → Shortcut.'; if (text) a.dataset.answer = text;
-      settle(); setState('breathing'); status(''); unfoldToEnd(); fit();
-    },
     paused(on=true){
       $('thread').querySelector('.paused')?.remove();
       if(!on){status('Atticus resumed');fit();return}
@@ -1126,7 +1183,7 @@
       let top = null;   // a streamed answer: the box keeps its start in view and never chases the bottom
       if (tag !== '…' && tag !== '✓') unstream();
       if (tag === '…') {   // the answer as it arrives; ✓ replaces it
-        const a = part('a'); if (a && !a.dataset.answer) { clockBegin(); if (!s) unstream(); else { const source = s.replace(/\u2028/g, '\n'); reveal(a, shut(/(?:^|\n)[ \t]*```[^\n]*$/.test(source) ? source : source.replace(/\S+$/, '')), a.classList.contains('streaming'), true); a.classList.add('streaming'); top = a; } }   // its last word may still be arriving
+        const a = part('a'); if (a && !a.dataset.answer) { clockBegin(); if (!s) unstream(); else { const source = s.replace(/\u2028/g, '\n'), from = a.offsetHeight; reveal(a, shut(/(?:^|\n)[ \t]*```[^\n]*$/.test(source) ? source : source.replace(/\S+$/, '')), a.classList.contains('streaming'), true); a.classList.add('streaming'); top = a; if (from) grow(a, from); } }   // its last word may still be arriving; its first line shows whole, as the turn's own entry settles and gives room back
       }
       else if (tag === '▣') { try { miniUpdate(JSON.parse(s)); } catch {} }
       else if (tag === '@') miniPoint(s);
@@ -1150,7 +1207,7 @@
         miniFinish(); clockStop();
         working = false;
         settle(); part('q')?.classList.remove('live'); status('');
-        const a = part('a'); if (a) { const shown = a.classList.contains('streaming'); a.classList.remove('streaming'); a.dataset.answer = s; reveal(a, s, shown); if (shown) top = a; } setState('breathing');   // words already on screen do not fade in again
+        const a = part('a'); if (a) { const shown = a.classList.contains('streaming'), from = a.offsetHeight; a.classList.remove('streaming'); a.dataset.answer = s; reveal(a, s, shown); if (shown) { top = a; grow(a, from); } } setState('breathing');   // words already on screen do not fade in again
         document.querySelectorAll('.redo').forEach(e => e.remove());   // only the latest answer offers it
         const q = part('q')?.textContent.trim();
         if (q && clock?.closest('.turn') === turn()) {   // "That's wrong" also drops a learned shortcut that did the wrong thing
@@ -1169,10 +1226,8 @@
       }
       if ((tag === '…' && s || tag === '✓') && !(drawingThisTurn && autoMinimize)) unfoldToEnd();
       fit(!top);
-      if (!folded && top && atBottom) {   // grow down to the answer's start, never past it or past where the user scrolled; once it is full they scroll on
-        const t = $('thread'), end = t.scrollHeight - t.clientHeight, start = top.getBoundingClientRect().top - t.getBoundingClientRect().top + t.scrollTop - 16;
-        t.scrollTop = Math.max(t.scrollTop, Math.min(end, start)); atBottom = start >= end;
-      }
+      held = false;
+      if (!folded && top && atBottom) keepTop(top);   // grow down to the answer's start, never past it or past where the user scrolled; once it is full they scroll on
     },
     msg(s) {
       if (document.body.classList.contains('dictate')) return window.ui.dictated({ text: s });   // its status line and answer are hidden
@@ -1211,7 +1266,6 @@
     draft(t) { $('ask').value = t; comp(true, true); },
     tap([x, y]) {   // a click on the box, not a drag: on the answer = copy it, anywhere else = type
       const el = document.elementFromPoint(x, y), b = el?.closest('a[href], .ok button, .ok, .pk button, .pk, .rewrite button, .upgrade button, .mini-view, .mem-i, .mem-h, .mem, .shot, .graph:not(.pending), #pointbar button, #updated button, .redo, #fold, #agents-pill, .dn button, .tip .support');
-      if (document.body.classList.contains('dot')) { document.body.classList.remove('dot'); return post({ undot: true }); }   // dot → tiny orb; the next click opens
       if (el?.closest('#x')) return post({ close: true });   // the drawn ×, hover-grown, reaches past native's × corner
       const field = el?.closest('.ok input, .ok textarea, .pk input, .pk textarea');   // "Something else…": a text field in a card takes the cursor
       if (field) return field.focus();

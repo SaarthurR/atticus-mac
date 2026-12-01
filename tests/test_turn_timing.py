@@ -98,6 +98,30 @@ class TurnTimingTests(unittest.TestCase):
         self.assertEqual(self.rows()[0]['first_answer_secs'], 6)
         self.assertEqual(self.rows()[0]['done_secs'], 8)
 
+    def test_streamed_drawing_logs_token_step_and_voice_times(self):
+        os.environ.update(ATTICUS_UI='1', ATTICUS_ASK=self.tmp.name)
+        atticus.begin_turn('Fixture request')
+        parts = [(101, 'A wheel. '), (103, '[DRAW:circle 300,190 100:card] This is its rim. '), (104, '[DRAW:dot 300,190:card] This is its hub. Done.')]
+        worker = Mock(ask='', returncode=0, stdin=io.StringIO(), errors=io.StringIO())
+        def stream():
+            yield json.dumps({'type': 'stream_event', 'event': {'type': 'message_start'}})
+            for at, text in parts:
+                self.clock = at
+                yield json.dumps({'type': 'stream_event', 'event': {'delta': {'type': 'text_delta', 'text': text}}})
+            self.clock = 108
+            yield json.dumps({'type': 'result', 'result': ''.join(t for _, t in parts), 'is_error': False})
+        worker.stdout = stream()
+        with patch.object(atticus, 'client', return_value='claude'), patch.object(atticus.threading, 'Timer'), \
+             patch.object(atticus, 'pref', side_effect=lambda key, default=None: default), patch.object(atticus, 'hands_state', return_value=''), \
+             patch.object(atticus, 'screens', return_value=[('Built-in', 0, 0, 1440, 900, True)]):
+            reply, _, _ = atticus.run('Fixture request', worker, main_only=True)
+        atticus.log_turn('Fixture request', reply, 1000)
+        atticus.say('✓', reply)
+        row = self.rows()[0]
+        self.assertEqual((row['first_token_secs'], row['first_voice_secs'], row['draw_step_secs'], row['started']), (1, 1, [3, 4], 1000))
+        props = self.sent.call_args.args[1]
+        self.assertEqual((props['first_token_secs'], props['draw_steps'], props['first_draw_secs']), (1, 2, 3))
+
     def test_clock_discontinuity_omits_worker_duration_but_keeps_result(self):
         atticus.begin_turn('Fixture request')
         brief = {'title': 'Fixture', 'brief': 'Fixture'}
