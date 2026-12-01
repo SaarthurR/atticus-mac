@@ -218,7 +218,7 @@ final class NSApplication {
 }
 final class FakeQuiet { func end(immediate: Bool) {} }
 final class FakeDrawing { func clear() {} }
-final class FakeApp { let quietAudio = FakeQuiet(), drawing = FakeDrawing(); var quitting = false; func hush() {}; func shush() {}; func dropSpare() {} }
+final class FakeApp { let quietAudio = FakeQuiet(), drawing = FakeDrawing(); func hush() {}; func shush() {} }
 final class FakeMeeting {
  func discard() { archive.append([["kind": "ended"]]) { error in precondition(error == nil) } }
 }

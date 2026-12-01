@@ -112,33 +112,6 @@ class DrawingTests(unittest.TestCase):
         for text in ('Before. [DRAW', 'Before. [DRAW:text 1,1:never closes'):
             self.assertEqual(atticus.InlineDrawing().feed(text, final=True), ('Before. ', []))
 
-    def test_card_tags_draw_on_a_card_without_a_screen_picture(self):
-        teeth = atticus.parse_draw('[DRAW:box 290,40 310,60 fill around4 300,190:card]')
-        self.assertEqual((teeth['screen'], len(teeth['shapes'])), ('card', 4))
-        self.assertTrue(all(s['fill'] for s in teeth['shapes']))
-        self.assertEqual([round(v) for v in teeth['shapes'][2]['points'][0]], [310, 340])   # half a turn about 300,190
-        for tag, label in (('[DRAW:box 195,90 205,110 blue fill:tooth:card around 12 200,190]', 'tooth'),   # Opus's order: :card and copies after the label
-                           ('[DRAW:box 210,100 230,112 blue fill:Tooth:card around 16 220,200:Big teeth:card]', 'Big teeth')):
-            parsed = atticus.parse_draw(tag)
-            self.assertEqual((parsed['screen'], sum(s['kind'] != 'label' for s in parsed['shapes'])), ('card', int(tag.split('around ')[1].split()[0])))
-            self.assertEqual([s['text'] for s in parsed['shapes'] if s['kind'] == 'label'], [label])
-        self.assertIsNone(atticus.parse_draw('[DRAW:circle 140,30 20 yellow:Card reader]')['screen'])   # a label, not the card
-        self.assertEqual(atticus.parse_draw('[DRAW:circle 300,190:card 90 blue:Gear]')['screen'], 'card')
-        self.assertIn('[DRAW:circle 300,190 90 blue fill:Gear:card]', atticus.DRAWING)   # every model sees a card tag, not only screen ones
-        self.assertEqual([s['points'] for s in atticus.parse_draw('[DRAW:line 10,10 20,10 repeat3 0,50]')['shapes']],
-                         [[[10, 10], [20, 10]], [[10, 60], [20, 60]], [[10, 110], [20, 110]]])
-        with patch.dict(os.environ,{'ATTICUS_ASK':str(self.root),'ATTICUS_SCREEN':'LG'}), \
-             patch.object(atticus,'screens',return_value=[('Built-in',0,0,1440,900,True),('LG',1440,0,2560,1440,False)]), \
-             patch.object(atticus,'draw_target',side_effect=AssertionError('a card needs no window')):
-            _, events = atticus.InlineDrawing().feed('A cell. [DRAW:circle 300,190 150:Membrane:card] This is the membrane. '
-                                                     '[DRAW:dot 900,10:card] [DRAW:dot 3000,10:card] [DRAW:dot 300,190 red:card] This is the nucleus.', final=True)
-        last = events[-1][1]
-        self.assertEqual(last['card'], [2420, 64, 600, 380])   # centred near the top of the Request screen
-        self.assertEqual(last['target']['windowFrame'], last['card'])
-        self.assertEqual([s['say'] for s in last['steps']], ['This is the membrane.', 'This is the nucleus.'])
-        self.assertEqual(last['steps'][0]['shapes'][0]['rect'], [2570, 104, 300, 300])
-        self.assertEqual([(s['kind'], s['at']) for s in last['steps'][1]['shapes']], [('pointer', [3320, 74]), ('pointer', [2720, 254])])   # past 600x380 kept: the card grows; off the display dropped
-
     def test_inline_caption_keeps_the_reply_lines(self):
         (self.root/'draw-screens.json').write_text(json.dumps({'screens':{'1':{'frame':[0,0,1440,900],'pixels':[1440,900]}},
             'target':{'pid':1,'windowID':'2','windowFrame':[0,0,10,10]}}))
@@ -208,19 +181,6 @@ class DrawingTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError): atticus.drawing({'steps':[{'say':'s','shapes':[bad]}]})
         self.assertIn('text "text" (one large line',atticus.DRAW_HELP)
         self.assertIn('Drawings stay through later asks',atticus.DRAW_HELP)
-
-    def test_words_print_where_the_figure_puts_them(self):
-        # A Punnett cell or axis number is a word at its point; text lines still stack on the whiteboard panel.
-        cells = [atticus.parse_draw(t)['shapes'][0] for t in ('[DRAW:word 262,155 green:BB:card]', '[DRAW:word 412,275 yellow:bb:card]', '[DRAW:word 60,300:Red]')]
-        self.assertEqual(cells, [{'kind':'word','at':[262.0,155.0],'text':'BB','color':'green'}, {'kind':'word','at':[412.0,275.0],'text':'bb','color':'yellow'},
-                                 {'kind':'word','at':[60.0,300.0],'text':'Red'}])
-        self.assertEqual(atticus.drawing({'steps':[{'say':'Fill the grid.','shapes':cells}]})['steps'][0]['shapes'], cells)
-        self.assertIsNone(atticus.parse_draw('[DRAW:word 10,10]'))
-        for bad in ({'kind':'word','text':'BB'}, {'kind':'word','at':[1,2],'text':'x'*41}, {'kind':'word','at':[1,2],'text':'x','size':'xl'}):
-            with self.subTest(bad=bad), self.assertRaises(ValueError):
-                atticus.drawing({'steps':[{'say':'s','shapes':[bad]}]})
-        self.assertIn('- word x,y:words', atticus.DRAWING)
-        self.assertIn('word "at":[x,y]', atticus.DRAW_HELP)
 
     def test_filled_diagram_parts_and_sized_labels(self):
         shapes = [{'kind':'circle','rect':[100,100,300,220],'color':'green','fill':True},
@@ -1233,100 +1193,6 @@ print("smooth drawing geometry ok")
 ''',timeout=20)
         self.assertIn('smooth drawing geometry ok',out)
         print(out,flush=True)   # runner stops the VM; export render artifacts through stdout
-
-    def test_card_grows_to_hold_every_steps_marks_on_its_display(self):
-        from tests import run_swift
-        source = (ROOT/'Atticus.swift').read_text()
-        drawing = MATH_STUB + swift_motion(source) + source[source.index('// Screen drawings use Quartz'):source.index('// The box can take typing')]
-        out = run_swift(self, 'import Cocoa\nfunc applySharing(_ window: NSWindow) {}\n' + drawing + r'''
-NSApplication.shared.setActivationPolicy(.prohibited)
-let d = CGDisplayBounds(CGMainDisplayID()), card = [d.minX+100, d.minY+64, 600, 380]
-func request(_ steps: [[[String:Any]]]) -> DrawingRequest {
-    let data: [String:Any] = ["steps": steps.map { ["say": "A part.", "shapes": $0] }, "teaching": true, "card": card, "state": "fixture", "guide": "fixture-0",
-                              "target": ["pid": Int(getpid()), "windowID": "1", "windowFrame": card]]
-    return try! JSONDecoder().decode(DrawingRequest.self, from: JSONSerialization.data(withJSONObject: data))
-}
-let c = CGRect(x:card[0], y:card[1], width:card[2], height:card[3])
-// the cell: a membrane in the card's box is ringed past it, a later step's part reaches 680x420
-let membrane: [String:Any] = ["kind": "circle", "rect": [card[0]+50, card[1]+50, 500, 280], "color": "blue"]
-let r = request([[membrane], [["kind": "path", "points": [[card[0]+300, card[1]+200], [card[0]+680, card[1]+420]], "color": "green"]]])
-let grown = ScreenDrawing.cardFrame(r)!
-let ring = ScreenDrawing.ring(CGRect(x:card[0]+50, y:card[1]+50, width:500, height:280), circle:true)
-precondition(grown.contains(c), "The card shrank")
-precondition(grown.contains(ring.insetBy(dx:-ScreenDrawing.cardMargin+1, dy:-ScreenDrawing.cardMargin+1).intersection(d.insetBy(dx:8, dy:8))), "The membrane's ring is past the card: \(grown) \(ring)")
-precondition(grown.maxX >= c.minX+680 && grown.maxY >= min(c.minY+420, d.maxY-8), "A later step's part is past the card: \(grown)")
-precondition(d.insetBy(dx:8, dy:8).contains(grown), "The card left its display: \(grown)")
-precondition(ScreenDrawing.cardFrame(request([[["kind": "circle", "rect": [card[0]+250, card[1]+150, 100, 80], "color": "blue"]]])) == c, "A small drawing changed the card")
-let view = DrawingView(frame:CGRect(origin:.zero, size:d.size)); view.origin = d.origin
-view.renderCard(c)
-let label = CGRect(x:c.maxX-40, y:c.midY, width:160, height:24)   // a placed label past the right edge
-let fitted = view.fitCard(label)!
-precondition(fitted.contains(c) && fitted.maxX >= min(label.maxX+ScreenDrawing.cardMargin, d.maxX-8) && view.card == fitted, "A label past the card stayed off it: \(fitted)")
-precondition(view.cardLayer!.path!.boundingBoxOfPath.width == fitted.width, "The card's ink did not grow")
-print("card ok", grown, fitted)
-''')
-        self.assertIn('card ok', out)
-
-    def test_play_again_replays_the_newest_drawing_from_step_one_with_its_voice(self):
-        from tests import run_swift
-        source = (ROOT/'Atticus.swift').read_text()
-        drawing = MATH_STUB + swift_motion(source) + source[source.index('// Screen drawings use Quartz'):source.index('// The box can take typing')]
-        app = source[source.index('final class App: NSObject, WKScriptMessageHandler {'):]
-        wiring = app[app.index('        drawing.navigated ='):app.index('        drawing.sayArguments =')]
-        play = app[app.index('    func playAgain() {'):app.index('    func linger(')]
-        self.assertIn('if b["replayDrawing"] != nil { playAgain() }', app)
-        self.assertIn("post({ replayDrawing: true })", (ROOT/'ui'/'ui.html').read_text())
-        out = run_swift(self, 'import Cocoa\nfunc applySharing(_ window: NSWindow) {}\n' + drawing + r'''
-enum Prefs { static var speak = true; static func bool(_ k: String) -> Bool { k == "speak" ? speak : true } }
-final class Voice { var isRunning = true; func terminate() { isRunning = false } }
-struct Sentences { var capped = false }
-final class Host {   // the App's side of a drawing: its read-aloud state and the box's Play again
-    let drawing = ScreenDrawing()
-    var voice: Voice?, voiceAhead: Voice?, speechQueue: [String] = [], pendingDrawings: [String:Data] = [:], speechMuted = false, speechSentences = Sentences(), led = 0
-    var busy = false, shushed = 0, said: [String] = []
-    func js(_ name: String, _ value: Any? = nil) { if name == "msg", let s = value as? String { said.append(s) } }
-    func leadToDrawing() { led += 1 }
-    func shush() { shushed += 1 }   // the answer's read-aloud stops (tests/test_voice_stream.py)
-    init() {
-''' + wiring + r'''
-        drawing.sayArguments = { ["-o", NSTemporaryDirectory() + "atticus-replay-test.aiff", "--", $0] }   // made into a file: no sound
-    }
-''' + play + r'''
-}
-NSApplication.shared.setActivationPolicy(.accessory)
-let d = CGDisplayBounds(CGMainDisplayID()), card = [d.minX+100, d.minY+64, 600, 380]
-func step(_ say: String, _ x: Double) -> [String:Any] {
-    ["say": say, "shapes": [["kind": "circle", "rect": [card[0]+x, card[1]+100, 120, 120], "color": "blue", "fill": true]]]
-}
-let payload: [String:Any] = ["steps": [step("A gear is a wheel with teeth.", 40), step("Its teeth mesh with the next gear.", 220), step("So one turns the other.", 400)],
-    "teaching": true, "target": ["pid": Int(getpid()), "windowID": "1", "windowFrame": card], "state": "fixture", "guide": "fixture-0", "card": card]
-let data = try! JSONSerialization.data(withJSONObject: payload)
-func wait(_ s: Double, until done: () -> Bool = { false }) { let end = Date().addingTimeInterval(s); while !done() && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) } }
-for (dismissed, speak) in [(false, true), (true, true), (true, false)] {
-    Prefs.speak = speak
-    let host = Host(), g = host.drawing
-    g.driven = true; precondition(g.update(data))   // streamed: each step shows as the answer's read-aloud reaches its sentence
-    g.reveal(1); g.reveal(2)
-    precondition(g.index == 2 && g.voice == nil, "the streamed guide spoke on its own")
-    if dismissed { g.next(); precondition(!g.active && host.speechMuted, "Done did not close the guide") }   // Done on its last step
-    host.playAgain()
-    let run = "dismissed: \(dismissed), voice: \(speak)"
-    precondition(g.active && g.index == 0 && host.led == 1 && host.shushed == 1 && host.said.isEmpty, "Play again did nothing (\(run))")
-    precondition((g.voice?.isRunning == true) == speak, "Play again replayed without its voice, or spoke with voice off (\(run))")
-    wait(15) { g.index == 1 }
-    precondition(g.index == 1, "the replay did not step on after its first sentence (\(run))")
-    g.back(); precondition(g.index == 0 && g.manual, "Back did not work in the replay")
-    g.next(); precondition(g.index == 1, "Next did not work in the replay")
-    g.clear(); wait(0.2)
-}
-var screen = payload; screen["card"] = nil   // an on-screen guide whose window is gone
-let gone = Host(); gone.drawing.last = try! JSONSerialization.data(withJSONObject: screen)
-gone.playAgain()
-precondition(!gone.drawing.active && gone.said == ["The screen changed. Ask again to continue."], "a refused replay gave no reason")
-try? FileManager.default.removeItem(atPath: NSTemporaryDirectory() + "atticus-replay-test.aiff")
-print("Play again: replays from step one with its voice, active or after Done; Back and Next work")
-''',timeout=60)
-        self.assertIn('Play again: replays',out)
 
     def test_marks_and_callouts_stay_clear_of_targets(self):
         from tests import run_swift

@@ -262,20 +262,14 @@ class N{constructor(name,type=1,ns){this.nodeName=name;this.nodeType=type;this.n
   get textContent(){return this.childNodes.map(c=>c.textContent).join('')}set textContent(v){this.replaceChildren(v)}
   words(){return this.childNodes.flatMap(c=>c.nodeName==='SPAN'?[c]:c.words?c.words():[])}}
 class T extends N{constructor(d){super('#text',3);this.data=d;this.className=undefined}get textContent(){return this.data}words(){return []}}
-const document={visibilityState:'visible',createElement:t=>new N(t.toUpperCase()),createElementNS:(ns,t)=>new N(t,1,ns),createDocumentFragment:()=>new N('#frag'),querySelectorAll:()=>[]};
+const document={createElement:t=>new N(t.toUpperCase()),createElementNS:(ns,t)=>new N(t,1,ns),createDocumentFragment:()=>new N('#frag'),querySelectorAll:()=>[]};
 let now=0;const performance={now:()=>now};
-const a=new N('DIV');a.className='a';a.getBoundingClientRect=()=>({top:116-thread.scrollTop});a.isConnected=true;
-Object.defineProperty(a,'scrollHeight',{get:()=>a.words().length*40});   // its text, 40px a word; with a height set it clips the rest
-Object.defineProperty(a,'offsetHeight',{get:()=>a.style.height?parseFloat(a.style.height):a.scrollHeight});
-const growing=new Map();
-let frames=[],frameAt=0,glided=[];const requestAnimationFrame=f=>frames.push(f),cancelAnimationFrame=i=>{if(i)frames[i-1]=null};
-const runFrames=()=>{for(let k=0;k<2000&&frames.some(Boolean);k++){const f=frames;frames=[];frameAt+=16;f.forEach(g=>g&&g(frameAt));glided.push(thread.scrollTop)}};
-const reduced={matches:false},thread={scrollTop:0,clientHeight:420,get scrollHeight(){return 120+a.offsetHeight},getBoundingClientRect:()=>({top:0}),querySelectorAll:s=>s==='.a.streaming'&&a.classList.contains('streaming')?[a]:[]};
+const a=new N('DIV');a.className='a';a.getBoundingClientRect=()=>({top:116-thread.scrollTop});
+const thread={scrollTop:0,clientHeight:420,get scrollHeight(){return 120+a.words().length*40},getBoundingClientRect:()=>({top:0}),querySelectorAll:s=>s==='.a.streaming'&&a.classList.contains('streaming')?[a]:[]};
 const $=()=>thread,part=c=>c==='a'?a:null,status=()=>{},settle=()=>{},setState=()=>{},miniFinish=()=>{},clockStop=()=>{},clockBegin=()=>{},turn=()=>null;
 const drawingActive=false,drawingThisTurn=false,autoMinimize=false,unfoldToEnd=()=>{};
 let folded=false,atBottom=true,clock=null,working=true;const fit=(follow=true)=>{if(follow&&atBottom)thread.scrollTop=thread.scrollHeight};
 ''' + unstream + reveal + 'const ui={' + line + r'''};
-const lineNow=ui.line;ui.line=l=>{lineNow.call(ui,l);runFrames()};   // each scroll eases over animation frames; let it land
 const words=()=>a.words().map(w=>w.textContent).join(' '),check=(ok,name)=>{if(!ok){console.error(name,'|',words(),'|',a.className,thread.scrollTop);process.exit(1)}};
 ''' + checks
         result = subprocess.run(['node', '-'], input=script, capture_output=True, text=True)   # stdin: Linux caps one argument at 128 KB
@@ -309,12 +303,10 @@ const long=n=>Array.from({length:n},(_,i)=>'w'+i).join(' ');
 ui.line('… '+long(6));const first=a.words(),delays=first.map(w=>w.style.animationDelay);
 check(first.length===5&&first.every(w=>w.className==='w')&&delays[0]==='0ms','the first words fade in');
 check(thread.scrollTop===0&&atBottom,'a short answer: nothing to scroll');
-glided.length=0;now=1000;ui.line('… '+long(20));const next=a.words();
+now=1000;ui.line('… '+long(20));const next=a.words();
 check(first.every((w,i)=>next[i]===w&&w.style.animationDelay===delays[i]),'words on screen keep their nodes and are not animated again');
 check(next.length===19&&next[5].style.animationDelay==='0ms'&&next.slice(5).every(w=>w.className==='w'),'only the new words fade in');
 check(thread.scrollTop===100&&!atBottom,'a full box stops at the start of the answer, not the bottom');
-check(glided.filter(y=>y>0&&y<100).length>3&&glided.every((y,i)=>!i||y>=glided[i-1]),'it eases there over many frames, never backwards: '+glided);
-check(glided.indexOf(100)<12,'it lands within 0.2 s instead of crawling its last pixels, which left the live timer row under the edge: '+glided);
 ui.line('… '+long(30));check(thread.scrollTop===100,'it stays at the start while more arrives');
 thread.scrollTop=700;atBottom=true;ui.line('… '+long(40));check(thread.scrollTop===700,'the user scrolled down: never yanked back up');
 thread.scrollTop=40;atBottom=false;ui.line('… '+long(45));check(thread.scrollTop===40,'the user scrolled up: stays there');
@@ -323,10 +315,6 @@ check(shown.every((w,i)=>done[i]===w&&w.style.animationDelay===shown[i].style.an
 check(done.length===46&&done.slice(44).map(w=>w.textContent).join()==='w44,end.'&&done[44].style.animationDelay==='0ms','only its words not yet shown fade in');
 check(thread.scrollTop===40,'the final reply does not jump to the bottom');
 ''')
-        page = (ROOT / 'ui' / 'ui.html').read_text()
-        unfold = page[page.index('  const unfoldToEnd = () => {'):page.index('  const focusAnswer')]
-        self.assertIn('keepTop(answer()', unfold)   # unfolding for a long answer opens at its start, not its last line
-        self.assertNotIn('scrollHeight', unfold)
 
     @unittest.skipUnless(shutil.which('node'), 'Node runs the box handler')
     def test_a_long_streamed_answer_fades_in_reading_order_once(self):
@@ -343,30 +331,6 @@ check(a.words().length===starts.length&&!a.classList.contains('streaming'),'the 
 starts.forEach((s,i)=>{check(new Set(s).size===1,'a word re-rendered with the same text never fades again: '+a.words()[i].textContent+' '+s);
   check(!i||s[0]>=starts[i-1][0],'words fade in reading order: '+a.words()[i].textContent+' '+s+' after '+starts[i-1])});
 check(Math.max(...starts.flat())-now<=900,'a long backlog catches up instead of lagging');
-const gaps=starts.slice(1).map((s,i)=>s[0]-starts[i][0]).sort((x,y)=>x-y);
-check(gaps[Math.floor(gaps.length*.9)]<=40,'words start a few ms apart, so their 560 ms fades overlap as one band: '+gaps.slice(-10));''')
-        page = (ROOT / 'ui' / 'ui.html').read_text()
-        self.assertNotIn('blur(', page[page.index('@keyframes word'):].split('\n')[0])   # a blur per word read as letters popping in
-        self.assertNotIn("behavior: smooth", page)
-        self.box(r'''
-const long=n=>Array.from({length:n},(_,i)=>'w'+i).join(' ');
-ui.line('… '+long(6));now=1000;lineNow.call(ui,'… '+long(20));
-for(let k=0;k<60&&!(thread.scrollTop>0);k++){const f=frames;frames=[];frameAt+=16;f.forEach(g=>g&&g(frameAt))}
-const mid=thread.scrollTop;check(mid>0&&mid<100,'mid-glide: '+mid);thread.scrollTop=mid-30;runFrames();
-check(thread.scrollTop===mid-30,'the user scrolled during the follow: it stops there, never pulls them back');''')
-        self.box(r'''
-a.getBoundingClientRect=()=>({top:2016-thread.scrollTop});   // the answer starts far down: the box follows its bottom the whole time
-const tick=()=>{const f=frames;frames=[];frameAt+=16;f.forEach(g=>g&&g(frameAt))};
-let n=2,ys=[];lineNow.call(ui,'… w0 w1');
-for(let k=0;k<240;k++){if(k%9===0){n++;now+=150;lineNow.call(ui,'… '+Array.from({length:n},(_,i)=>'w'+i).join(' '))}tick();ys.push(thread.scrollTop)}
-const go=ys.findIndex(y=>y>0),moves=ys.slice(go).map((y,i,s)=>i?y-s[i-1]:null).slice(1);
-const mean=moves.reduce((x,y)=>x+y,0)/moves.length;
-check(go>0&&go<120&&moves.every(d=>d>=0),'it follows, never backwards: '+ys);
-check(moves.every(d=>d>.25*mean),'one steady glide while a line arrives every 150 ms, no stop between lines: '+moves.map(d=>d.toFixed(1)));''')
-        self.box(r'''
-reduced.matches=true;
-const long=n=>Array.from({length:n},(_,i)=>'w'+i).join(' ');
-ui.line('… '+long(6));now=1000;ui.line('… '+long(20));check(thread.scrollTop===100&&!frames.some(Boolean),'Reduce Motion: it is there at once');
 ''')
 
     def test_closed_output_pipe_cancels_without_a_traceback(self):
@@ -400,7 +364,7 @@ lines.forEach((l,k)=>{now=k*25;ui.line(l);
 const all=boxes(a).map(b=>b.nodeName+'.'+b.className).join();
 check(['UL.','OL.','DIV.h','PRE.','CODE.','TD.'].every(b=>all.includes(b))&&units(a).some(u=>u.namespaceURI),'every kind of block was there: '+all);
 ''')
-        self.assertIn('.turn > .a :is(li, pre, code, th, td) { animation: word 560ms ease-out both; }', (ROOT / 'ui' / 'ui.html').read_text())   # the word fade; Reduce Motion keeps only its opacity
+        self.assertIn('.turn > .a :is(li, pre, code, th, td) { animation: word var(--t-slow) var(--ease) both; }', (ROOT / 'ui' / 'ui.html').read_text())   # the word fade; Reduce Motion keeps only its opacity
 
 
 if __name__ == '__main__':

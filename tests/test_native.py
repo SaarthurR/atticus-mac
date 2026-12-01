@@ -651,7 +651,7 @@ print("drawing reply input modes ok")
         self.assertLess(stop.index('busy = true'), stop.index('releaseKeys()'))
         self.assertLess(stop.index('releaseKeys()'), stop.index('if dictating { cue("soundRelease")'))
         hush = source[source.index('    func hush(keepReply: Bool'):source.index('    func stopOfferInput()')]
-        self.assertIn('busy = false   // an early start dropped above never reports back (its exit handler sees proc changed)\n        releaseKeys()\n        keepReady()\n    }', hush)
+        self.assertIn('busy = false   // an early start dropped above never reports back (its exit handler sees proc changed)\n        releaseKeys()\n    }', hush)
         release = source[source.index('    func releaseKeys()'):source.index('    func stopOfferInput()')]
         self.assertIn('guard keysHeld else { return }', release)
         self.assertNotIn('orderOut', release)   # ordering the box out and back blinked it on every spoken release

@@ -31,13 +31,6 @@ let scenes: [(String,[DrawingShape],[DrawingStep])] = [
                  s("arrow",["points":[[1180,250],[1110,600]],"color":"yellow"]), s("label",["at":[1180,250],"text":"b = 4","color":"yellow"]),
                  s("rect",["rect":[56,138,528,22],"fill":true,"color":"yellow"]), s("label",["at":[584,149],"text":"given","color":"yellow"]),
                  s("label",["at":[680,470],"text":"a = 3","color":"blue"])], []),
-    ("punnett", [s("rect",["rect":[760,200,300,240],"color":"white"]), s("line",["points":[[910,200],[910,440]],"color":"white"]),
-                 s("line",["points":[[760,320],[1060,320]],"color":"white"]),
-                 s("word",["at":[835,175],"text":"B","color":"blue"]), s("word",["at":[985,175],"text":"b","color":"blue"]),
-                 s("word",["at":[735,260],"text":"B","color":"blue"]), s("word",["at":[735,380],"text":"b","color":"blue"]),
-                 s("word",["at":[835,260],"text":"BB","color":"green"]), s("word",["at":[985,260],"text":"Bb","color":"green"]),
-                 s("word",["at":[835,380],"text":"Bb","color":"green"]), s("word",["at":[985,380],"text":"bb","color":"yellow"]),
-                 s("label",["at":[1060,380],"text":"blue eyes","color":"yellow"])], []),
 ]
 for (name, shapes, steps) in scenes {
     let view = DrawingView(frame:page)
