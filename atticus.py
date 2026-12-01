@@ -6985,7 +6985,7 @@ def handoff_context(known, work):
 
 DO_FLAGS = ('--window', '--look', '--web', '--hands', '--show', '--bg', '--front', '--place', '--type', '--search', '--read', '--me', '--contacts', '--calendar',
             '--play', '--queue', '--history', '--meeting-history', '--watch', '--unwatch', '--routine', '--remember', '--forget', '--set', '--pick', '--draw')
-DO = re.compile(r'\[do (--[a-z-]+(?:[ \t]+(?:"(?:[^"\\\n]|\\.)*"|\'[^\'\n]*\'|[^\s\]"\'])+)*)[ \t]*\]')   # [do --flag args], args shell-quoted
+DO = re.compile(r'\[do (?:(?:\S*python3?[ \t]+)?(?:\'[^\'\n]*atticus\.py\'|\S*atticus\.py)[ \t]+)?(--[a-z-]+(?:[ \t]+(?:"(?:[^"\\\n]|\\.)*"|\'[^\'\n]*\'|[^\s\]"\'])+)*)[ \t]*\]')   # [do --flag args], args shell-quoted
 SPENT = re.compile(r'[ \t]*' + DO.pattern)   # a tag already run: the box never shows it
 
 
@@ -10374,6 +10374,7 @@ if __name__ == '__main__':
             subprocess.run = lambda *a, **k: None   # selftest: never open a browser
             assert fast(said) == done, (said, fast(said))
         assert re.findall(r'--remember\s+["\']([^"\']+)', f'{REMEMBER} "open means front"') == ['open means front']
+        assert [t[1] for t in DO.finditer(f'[do {REMEMBER} "use Weather"] Yes. [do --look]')] == ['--remember "use Weather"', '--look']   # the model sometimes copies the Bash form's path
         assert label('Bash', {'command': f'{FRONT} "Google Chrome" "posthog"'}) == 'Bringing Google Chrome forward'
         assert picks()['routing'][1] and 'safe' in switches()
         assert shortcut_commands('work mode', [f'{PLACE} "Orca" full monitor; {PLACE} "Google Chrome" full laptop && open -g -a Spotify'])[0] == f"{PLACE} Orca full monitor + 'Google Chrome' full laptop"
