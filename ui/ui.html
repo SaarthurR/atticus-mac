@@ -1265,7 +1265,7 @@
     },
     draft(t) { $('ask').value = t; comp(true, true); },
     tap([x, y]) {   // a click on the box, not a drag: on the answer = copy it, anywhere else = type
-      const el = document.elementFromPoint(x, y), b = el?.closest('a[href], .ok button, .ok, .pk button, .pk, .rewrite button, .upgrade button, .mini-view, .mem-i, .mem-h, .mem, .shot, .graph:not(.pending), #pointbar button, #updated button, .redo, #fold, #agents-pill, .dn button, .tip .support');
+      const el = document.elementFromPoint(x, y), b = el?.closest('a[href], .ok button, .ok, .pk button, .pk, .rewrite button, .upgrade button, .mini-view, .mem-i, .mem-h, .mem, .shot, .graph:not(.pending), #pointbar button, #updated button, .redo, .replay, #fold, #agents-pill, .dn button, .tip .support');
       if (el?.closest('#x')) return post({ close: true });   // the drawn ×, hover-grown, reaches past native's × corner
       const field = el?.closest('.ok input, .ok textarea, .pk input, .pk textarea');   // "Something else…": a text field in a card takes the cursor
       if (field) return field.focus();

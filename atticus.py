@@ -8237,8 +8237,12 @@ _SENTENCE_END = re.compile(r'[.!?…]+["\'”’)\]]*\s|\n')
 
 def _short(label, limit):
     if len(label) <= limit: return label
-    cut = label[:limit + 1].rsplit(' ', 1)[0]
-    return (cut if len(cut) >= limit // 2 else label[:limit]).rstrip(' ,;:-')
+    math = r'\$\$.*?\$\$|\$[^$]*\$'   # a cut inside $…$ shows raw TeX: math is one word and the limit grows to its end
+    s = re.sub(math, lambda m: m[0].replace(' ', '\0'), label)
+    limit = next((m.end() for m in re.finditer(math, s) if m.start() < limit < m.end()), limit)
+    if len(s) <= limit: return label
+    cut = s[:limit + 1].rsplit(' ', 1)[0]
+    return (cut if len(cut) >= limit // 2 else s[:limit]).rstrip(' ,;:-').replace('\0', ' ')
 
 
 def _draw_end(raw, final=False):
@@ -8304,6 +8308,7 @@ def parse_draw(raw):
         dashed = dashed or tail == 'dashed'
         label = label[:-len(tail)].rstrip(' ,;')
     if shape != 'text' and ':' in label: label = label.rpartition(':')[2].strip() or label.replace(':', ' ').strip()   # "Tooth:card around …:Big teeth"
+    label = re.sub(r'\$\s*:\s*[a-z]+$', '$', label, flags=re.I)   # "$…$:flip": a step name after the math is a field, not text
     label = _short(label, 52 if shape == 'text' else 32)
     if len(points) < _DRAW_NEEDS[shape] or shape in ('text', 'word') and not label: return None
     pen = {'color': tone or ('yellow' if shape == 'highlight' else 'blue')}
