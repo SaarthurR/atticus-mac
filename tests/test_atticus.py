@@ -2298,7 +2298,7 @@ class BoxLookTests(unittest.TestCase):
         self.assertEqual(out.call_args_list[0].args[0], '✓ **Options:**\u2028\u20281. one two\u20282. three')
         self.assertEqual(out.call_args_list[1].args[0], '▸ Reading the page')
         self.assertIn('line.dropFirst(2).replacingOccurrences(of: "\\u{2028}", with: "\\n")', self.SOURCE)   # the app turns them back once
-        self.assertIn('LaTeX math: $inline$, $$display$$.', atticus.SYSTEM)
+        self.assertIn('LaTeX math: $inline$, $$display$$; all math, never a/b.', atticus.SYSTEM)
         self.assertIn('TeX math inside $…$ or $$…$$', atticus.DRAW_HELP)   # read only when drawing
         self.assertIn('≤3 short sentences, more if asked', atticus.SYSTEM)   # concise by default; detail only on request
         self.assertNotIn('plain text', atticus.SYSTEM.split('Final:', 1)[1].split('\n', 1)[0])

@@ -261,11 +261,11 @@ class GuideTests(unittest.TestCase):
         retry.assert_not_called(); self.assertFalse(atticus.run.ok)
 
     def test_prompt_budget_against_base(self):
-        baseline = {'cheapest': '963c425d5194558013b597d21253730267aba9b3db2ffc56c24d3ab8f75a9f1e',
-                    'balanced': 'f2e62b355bca6e999c0f3ed34ad435af2a1f1e2232324c19ca215c988314f845'}
+        baseline = {'cheapest': 'f0aa7fd9007b43e328403f212327aa093dbe7b1aa7e8bfc37122ef831aeb7b3a',
+                    'balanced': 'b57a23b59a8f7d9d60134efc9510294e55fcc8805ee92cbd883d1ed0472bae32'}
         # the one charts line; the rest is the a3e1175 prompt with one same-length handoff phrase: "unwatched look-act loops" (Nov 18),
         # the helper path named once, its flags bare after it (Nov 20), same-length memory/workflow learning guards (Nov 26),
-        # and a corrected fact replacing the fact, not a rule (+12 chars, Nov 26)
+        # a corrected fact replacing the fact, not a rule (+12 chars, Nov 26), and "; all math, never a/b" (Nov 30)
         graphs = next(l for l in atticus.SYSTEM.splitlines() if l.startswith('Graphs: ')) + '\n'
         for mode, model in [('cheapest','haiku'), ('balanced','haiku'), ('capable','sonnet')]:
             with patch.object(atticus, 'pref', side_effect=lambda k,d:d), patch.object(atticus, 'routing_mode', return_value=mode):
@@ -277,7 +277,7 @@ class GuideTests(unittest.TestCase):
                 self.assertEqual(hashlib.sha256((system.replace(graphs, '')+json.dumps(content,ensure_ascii=False)).encode()).hexdigest(),baseline[mode])
             else:
                 self.assertIn(atticus.WALKTHROUGH,system)
-                self.assertLessEqual(len(system)-10025,600)  # b1418a9 with the same helper path and default prefs
+                self.assertLessEqual(len(system)-10025,621)  # b1418a9 with the same helper path and default prefs; +21 math in LaTeX (Nov 30)
             installed = str(Path.home()/'Applications/Atticus.app/Contents/Resources/atticus.py')
             print('PROMPT-FINAL', mode, 'system_utf8_bytes', len(system.encode()),
                   'user_utf8_bytes', len(json.dumps(content, ensure_ascii=False).encode()),
