@@ -49,7 +49,7 @@ Works on photos, pages, code, anything you can see.
 curl -fsSL https://raw.githubusercontent.com/SaarthurR/atticus-mac/main/install.sh | bash
 ```
 
-Needs **macOS 26** and an AI client: Claude Code on a Claude plan, Devin, Pi or a local model. Nix: `nix run github:SaarthurR/atticus-mac` (Nix installations show this update path in Settings). More in the [install guide](docs/GUIDE.md#install).
+Needs **macOS 26** and an AI client: Claude Code on a Claude plan, Codex on a ChatGPT plan, Devin, Pi or a local model. Nix: `nix run github:SaarthurR/atticus-mac` (Nix installations show this update path in Settings). More in the [install guide](docs/GUIDE.md#install).
 
 ## Just ask
 
@@ -78,7 +78,7 @@ Needs **macOS 26** and an AI client: Claude Code on a Claude plan, Devin, Pi or 
 - **Background agents.** Big jobs run behind your apps while you keep working.
 - **Meeting Copilot.** On by default. Answers and notes during calls, saved on your Mac. Press ⌘↩ any time for what to say next.
 - **Watch and routines.** "Tell me when Codex is done." "Every weekday at 8, summarize my calendar."
-- **Your plan, no API key.** Runs on Claude, Devin, Pi or a [local model](docs/GUIDE.md#use-a-local-model).
+- **Your plan, no API key.** Runs on Claude, Codex (ChatGPT), Devin, Pi or a [local model](docs/GUIDE.md#use-a-local-model).
 - **Private and safe.** Your voice stays on your Mac. Deletes, sends and purchases ask first.
 
 Every feature in detail: **[the guide](docs/GUIDE.md)**.

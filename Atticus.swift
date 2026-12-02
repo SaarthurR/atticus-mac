@@ -6617,7 +6617,7 @@ final class RoutineWake {
 // Shows until finished once; to see it again: defaults delete com.atticus.app onboarded, then restart the app.
 final class Onboarding: NSObject, WKScriptMessageHandler, NSWindowDelegate {
     var win: NSWindow?, web: WKWebView?, timer: Timer?
-    var checkingPlan = false, setupShown = false
+    var checkingPlan = false, setupShown = false, signingIn: Date?
     var dictationFocus = false
     var screenInitiallyGranted = false, screenGrantedDuringSetup = false
     let pane = "x-apple.systempreferences:com.apple.preference.security?Privacy_"
@@ -6669,7 +6669,7 @@ final class Onboarding: NSObject, WKScriptMessageHandler, NSWindowDelegate {
             call("ob.keys", held)
             tick += 1
             if tick % 20 == 1 { push() }
-            if tick % 100 == 1 { checkPlan() }   // every 5 s: it starts Claude Code, too slow for every second
+            if tick % (signingIn == nil ? 100 : 40) == 1 { checkPlan() }   // every 5 s (it starts Claude Code, too slow for every second); 2 s while a sign-in is open
         }
     }
 
@@ -6709,8 +6709,15 @@ final class Onboarding: NSObject, WKScriptMessageHandler, NSWindowDelegate {
         guard !checkingPlan else { return }
         checkingPlan = true
         Onboarding.plan { [weak self] c in
-            self?.checkingPlan = false
-            self?.call("ob.plan", c)
+            guard let self else { return }
+            self.checkingPlan = false
+            self.call("ob.plan", c)
+            guard let since = self.signingIn, c["ok"] as? Bool == true || Date().timeIntervalSince(since) > 300 else { return }
+            self.signingIn = nil
+            if c["ok"] as? Bool == true {   // signed in from the browser or Terminal: setup comes back with its check, Settings' row updates too
+                NSApp.activate(ignoringOtherApps: true); self.win?.makeKeyAndOrderFront(nil)
+                if Atticus.settings.win != nil { Atticus.settings.refresh() }
+            }
         }
     }
 
@@ -6718,23 +6725,25 @@ final class Onboarding: NSObject, WKScriptMessageHandler, NSWindowDelegate {
     func fixPlan() {
         Onboarding.plan { [weak self] c in
             let need = c["need"] as? String ?? ""
-            let devin = (c["client"] as? String) == "devin", pi = (c["client"] as? String) == "pi", server = (c["client"] as? String) == "server"
+            let devin = (c["client"] as? String) == "devin", pi = (c["client"] as? String) == "pi", codex = (c["client"] as? String) == "codex", server = (c["client"] as? String) == "server"
             if need.isEmpty, c["ok"] as? Bool == false { Atticus.settings.open(); return }
             if need == "upgrade" { NSWorkspace.shared.open(URL(string: "https://claude.ai/upgrade")!); return }
             var cmd = need == "install"
                 ? devin ? "curl -fsSL https://cli.devin.ai/install.sh | bash && devin auth login"
                         : pi ? "curl -fsSL https://pi.dev/install.sh | sh && echo 'In Pi, use /login or /model to choose your provider.' && pi"
+                             : codex ? "curl -fsSL https://chatgpt.com/codex/install.sh | sh && codex login"
                              : "curl -fsSL https://claude.ai/install.sh | bash" + (server ? "" : " && ~/.local/bin/claude auth login")   // a custom server needs Claude Code, not a Claude account
-                : devin ? "devin auth login" : pi ? "echo 'In Pi, use /login or /model to choose your provider.' && pi" : "claude auth login"
-            if !devin && !pi && !server {
+                : devin ? "devin auth login" : pi ? "echo 'In Pi, use /login or /model to choose your provider.' && pi" : codex ? "codex login" : "claude auth login"
+            if !devin && !pi && !codex && !server {
                 let marker = ((Prefs.path as NSString).deletingLastPathComponent + "/claude-signed-out").replacingOccurrences(of: "'", with: "'\\''")
                 cmd += " && rm -f -- '\(marker)'"
             }
-            let title = devin ? "Devin" : pi ? "Pi" : "Claude Code"
-            let f = NSTemporaryDirectory() + "atticus-\(devin ? "devin" : pi ? "pi" : "claude").command"
+            let title = devin ? "Devin" : pi ? "Pi" : codex ? "Codex" : "Claude Code"
+            let f = NSTemporaryDirectory() + "atticus-\(devin ? "devin" : pi ? "pi" : codex ? "codex" : "claude").command"
             try? "#!/bin/zsh\nexport PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"\necho 'Atticus: setting up \(title)'\n\(cmd)\necho; echo 'Done. You can close this window.'\n".write(toFile: f, atomically: true, encoding: .utf8)
             chmod(f, 0o755)
             NSWorkspace.shared.open(URL(fileURLWithPath: f))
+            self?.signingIn = Date()
             self?.checkPlan()
         }
     }
@@ -6933,7 +6942,7 @@ final class Onboarding: NSObject, WKScriptMessageHandler, NSWindowDelegate {
             return
         }
         if b["do"] == "feedback" { Atticus.settings.open(tab: "feedback"); return }
-        if b["do"] == "provider", let c = b["client"], ["claude", "devin", "pi"].contains(c) {   // the plan row's Change provider sheet
+        if b["do"] == "provider", let c = b["client"], ["claude", "codex", "devin", "pi"].contains(c) {   // the plan row's Change provider sheet
             Atticus.settings.apply("client", c)
             for k in ["apiBase", "apiKey", "apiModel"] { if let v = b[k] { Atticus.settings.apply(k, v) } }
             Atticus.settings.push(); return checkPlan()
@@ -7954,6 +7963,7 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
             calendar.requestFullAccessToEvents { ok, _ in if !ok { DispatchQueue.main.async { Prefs.set("meetingNudge", false); settings.push() } } }
         }
         if ["routing", "model", "client", "apiBase", "apiKey", "apiModel"].contains(k) {   // a new key must not reuse a worker started with the old one
+            if k == "client" || k == "apiBase" { refresh() }   // Account's row: the new provider's sign-in, not the old one's
             app.dismissUpgrade()
             app.unwarm(); app.js("models", app.modelChoices())
             if meeting.answering == nil {

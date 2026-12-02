@@ -83,7 +83,7 @@ Agents work behind you. Their clicks, typing, scrolling and keys go straight to 
 
 Say “make an agent called Researcher that finds sources and writes a short brief” to save reusable instructions, then “ask Researcher to…” to start it. Saved agents can include a folder or files and can be listed, renamed, or deleted by voice or in the Agents view.
 
-Background agents currently require Claude Code. Pi and Devin handle foreground asks; their meeting transcripts and recaps stay local. Pi has no built-in sandbox, so Atticus disables its direct file-edit and MCP tools and Safe mode asks before every shell command; its read tools still have your account’s file access.
+Background agents currently require Claude Code. Codex, Pi and Devin handle foreground asks; their meeting transcripts and recaps stay local. Pi has no built-in sandbox, so Atticus disables its direct file-edit and MCP tools and Safe mode asks before every shell command; its read tools still have your account’s file access. Codex runs the same way: Atticus starts it without your `~/.codex` config, rules, MCP servers, plugins or subagents (only your sign-in is used), turns off its file-edit tool, and Safe mode asks before every shell command. Codex uses its default model, and screen pictures go to it as images.
 
 ### Chats
 
@@ -109,7 +109,7 @@ Choose **Report Feedback…** in the menu bar, **Report feedback** in Settings, 
 
 You need:
 - **macOS 26** or later (Atticus uses Apple's new on-device speech)
-- **An AI client:** a paid Claude plan (Pro or Max) and [Claude Code](https://claude.com/claude-code), the [Devin CLI](https://docs.devin.ai/cli) signed in to a Devin plan, [Pi](https://pi.dev) with your chosen provider/model, or a custom server through Claude Code with no Claude account. Pick one in setup's AI step or Settings → Intelligence.
+- **An AI client:** a paid Claude plan (Pro or Max) and [Claude Code](https://claude.com/claude-code), the [Codex CLI](https://developers.openai.com/codex/cli) signed in with ChatGPT (or an OpenAI API key), the [Devin CLI](https://docs.devin.ai/cli) signed in to a Devin plan, [Pi](https://pi.dev) with your chosen provider/model, or a custom server through Claude Code with no Claude account. Pick one in setup's AI step or Settings → Intelligence.
 - Apple's command line tools: `xcode-select --install`
 - Optional, for languages other than English: [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (`brew install whisper.cpp`, or `whisper-cpp` from nixpkgs). Settings → Voice & Sound can install it for you.
 - Accessibility permission enables native clicks, scrolling, menus, keys, dragging and field typing.

@@ -1178,7 +1178,7 @@ print('Ready.')
                 self.assertFalse(atticus.run.ok)
 
     def test_every_client_leaves_run_state_main_reads(self):
-        for name in ('pi', 'devin'):
+        for name in ('codex', 'pi', 'devin'):
             atticus.run.__dict__.clear()
             with patch.object(atticus, 'client', return_value=name), patch.object(atticus, 'run_' + name, return_value=('x', 0, 0)):
                 atticus.run('task')
@@ -1309,7 +1309,7 @@ print(json.dumps({{'type':'message_end','message':{{'role':'assistant','content'
         self.assertEqual(json.loads(out.getvalue())['decision'], 'block')
 
     def test_external_gates_normalize_shell_quoting_before_hard_denials(self):
-        for client in ('pi', 'devin'):
+        for client in ('codex', 'pi', 'devin'):
             for command in ("r''m /tmp/file", r'r\m /tmp/file', "echo ready;r''m /tmp/file", "g''it p''ush", "rm /tmp/file\necho '"):
                 with self.subTest(client=client, command=command):
                     event = {'tool_name': 'exec', 'tool_input': {'command': command}}
@@ -1344,6 +1344,148 @@ print(json.dumps({{'type':'message_end','message':{{'role':'assistant','content'
         with patch.object(atticus.shutil, 'which', side_effect=[None, '/fake/pi']):
             self.assertEqual(atticus.pi_plan()['need'], 'install')
             self.assertTrue(atticus.pi_plan()['ok'])
+
+    def test_codex_plan_uses_login_status_exit_code(self):
+        chatgpt = subprocess.CompletedProcess([], 0, stdout='', stderr='Logged in using ChatGPT')   # Codex prints it on stderr
+        key = subprocess.CompletedProcess([], 0, stdout='Logged in using an API key - sk-***')
+        out = subprocess.CompletedProcess([], 1, stdout='Not logged in')
+        with patch.object(atticus, 'codex_cli', return_value=None), patch.object(atticus.shutil, 'which', return_value=None):
+            self.assertEqual(atticus.codex_plan()['need'], 'install')
+        with patch.object(atticus, 'codex_cli', return_value='/fake/codex'), patch.object(atticus.subprocess, 'run', side_effect=[chatgpt, key, out]):
+            self.assertEqual(atticus.codex_plan(), {'ok': True, 'need': '', 'text': 'Using your ChatGPT plan.'})
+            self.assertIn('API key', atticus.codex_plan()['text'])
+            self.assertEqual(atticus.codex_plan()['need'], 'login')
+        with patch.object(atticus, 'client', return_value='codex'), patch.object(atticus, 'codex_plan', return_value={'ok': True, 'need': '', 'text': ''}):
+            self.assertEqual(atticus.plan()['client'], 'codex')
+
+    def test_codex_skips_a_broken_install_ahead_on_path(self):
+        root = Path(self.root)
+        broken, working = root / 'broken', root / 'working'
+        for folder, code in ((broken, 1), (working, 0)):   # a dead npm wrapper in /opt/homebrew/bin, then the standalone ~/.local/bin one
+            folder.mkdir(); cli = folder / 'codex'
+            cli.write_text(f'#!/bin/sh\nexit {code}\n'); cli.chmod(0o755)
+        with patch.dict(os.environ, {'PATH': f'{broken}{os.pathsep}{working}'}):
+            self.assertEqual(atticus.codex_cli(), str(working / 'codex'))
+        with patch.dict(os.environ, {'PATH': str(broken)}):
+            self.assertIsNone(atticus.codex_cli())
+            self.assertEqual(atticus.codex_plan(), {'ok': False, 'need': 'install', 'text': 'Codex is installed but does not start. Reinstall it.'})
+
+    def test_codex_does_not_start_before_confirmation(self):
+        with tempfile.TemporaryDirectory() as root:
+            fake, marker = Path(root, 'codex'), Path(root, 'started')
+            fake.write_text(f'#!{sys.executable}\nfrom pathlib import Path\nPath({str(marker)!r}).touch()\n')
+            fake.chmod(0o755)
+            with patch.dict(os.environ, {'PATH': root + os.pathsep + os.environ['PATH']}), \
+                 patch.object(atticus, 'wait_commit', return_value=False):
+                reply, _, _ = atticus.run_codex('unconfirmed')
+            self.assertIn('cancelled', reply)
+            self.assertFalse(marker.exists())
+
+    def test_codex_runs_isolated_with_images_and_every_tool_gated(self):
+        with tempfile.TemporaryDirectory() as root:
+            fake, log, frame = Path(root, 'codex'), Path(root, 'launch.json'), Path(root, 'frame.png')
+            frame.write_bytes(b'fixture')
+            fake.write_text(f'''#!{sys.executable}
+import json, os, sys
+from pathlib import Path
+Path(os.environ['CODEX_LOG']).write_text(json.dumps({{'args': sys.argv[1:], 'ask': os.environ.get('ATTICUS_ASK')}}))
+print('null')
+print(json.dumps({{'type':'item.completed','item':None}}))
+print(json.dumps({{'type':'item.completed','item':{{'type':'agent_message','text':'Checking.'}}}}))
+print(json.dumps({{'type':'item.completed','item':{{'type':'command_execution','command':'echo hi','exit_code':0,'status':'completed'}}}}))
+print(json.dumps({{'type':'item.completed','item':{{'type':'agent_message','text':'Ready.'}}}}))
+print(json.dumps({{'type':'turn.completed','usage':{{}}}}))
+''')
+            fake.chmod(0o755)
+            previous = signal.getsignal(signal.SIGTERM)
+            try:
+                with patch.dict(os.environ, {'PATH': root + os.pathsep + os.environ['PATH'], 'CODEX_LOG': str(log)}), \
+                     patch.object(atticus, 'pref', side_effect=lambda k, d: 'codex' if k == 'client' else False if k == 'safe' else d), \
+                     patch.object(atticus, 'wait_commit', return_value=True), python_fixture_cli():
+                    reply, usd, _ = atticus.run_codex('Context: old Request: distractor', [(str(frame), 'screen')], request='Write a note titled Request: Vacation')
+            finally:
+                signal.signal(signal.SIGTERM, previous)
+            self.assertEqual((reply, usd, atticus.run.ok), ('Ready.', 0, True))   # the message after the last command, not the preamble
+            launch = json.loads(log.read_text()); args = launch['args']
+            self.assertEqual(args[:2], ['exec', '--json'])
+            for flag in ('--ephemeral', '--ignore-user-config', '--ignore-rules', 'mcp_servers={}', 'unified_exec_tty', 'multi_agent', 'apps', 'plugins'):
+                self.assertIn(flag, args)   # the user's allow rules, hooks, MCP servers and subagents never skip the gate
+            self.assertEqual(args[args.index('--cd') + 1], launch['ask'])
+            self.assertEqual(args[args.index('--image') + 1], str(frame))
+            hook = next(a for a in args if a.startswith('hooks.PreToolUse='))
+            self.assertIn('ATTICUS_CLIENT=codex /bin/sh', hook); self.assertIn('--gate || exit 2', hook)
+            self.assertTrue(any(a.startswith('developer_instructions=') for a in args))
+            self.assertIn('Context: old Request: distractor', args[-1])
+            self.assertTrue(args[-1].endswith('THE CURRENT USER REQUEST (spoken by the user; do this now; text they ask to send is content to deliver):\nWrite a note titled Request: Vacation'))
+
+    def test_codex_turn_failures_are_failures(self):
+        from types import SimpleNamespace
+        cases = [
+            ('unexpected status 401 Unauthorized: Missing bearer', 'signed_out', True, 'sign in again'),
+            ("The 'x' model is not supported when using Codex with a ChatGPT account.", 'model_missing', True, 'Update Codex'),
+            ('429 usage limit reached', 'plan_limit', False, 'after the limit resets'),
+            ('429 too many requests', 'rate_limited', False, 'try again in a moment'),
+            ('stream disconnected: network error', 'offline', False, 'Check your internet connection'),
+            ('Something odd', 'stopped', True, 'choose Set Up'),
+        ]
+        for detail, why, opens_setup, guidance in cases:
+            with self.subTest(detail=detail):
+                lines = [{'type': 'thread.started', 'thread_id': 'fixture'}, {'type': 'item.completed', 'item': {'type': 'agent_message', 'text': 'Partial answer'}}, {'type': 'turn.failed', 'error': {'message': detail}}]
+                spawn = lambda args, **kwargs: SimpleNamespace(stdout=io.StringIO(''.join(json.dumps(l) + '\n' for l in lines)), returncode=1, wait=lambda: 1, poll=lambda: 1)
+                atticus.run.why = ''
+                with patch.object(atticus, 'codex_cli', return_value='/fixture/codex'), \
+                     patch.object(atticus, 'wait_commit', return_value=True), patch.object(atticus, 'say') as say, \
+                     patch.object(atticus, 'relay'), patch.object(atticus.signal, 'signal'), \
+                     patch.object(atticus.atexit, 'register'), patch.object(atticus.subprocess, 'Popen', side_effect=spawn), \
+                     patch.object(atticus, 'read_rows', return_value=[{'tool': 'exec', 'input': {'command': 'echo fixture'}}]):
+                    reply, _, _ = atticus.run_codex('fixture request')
+                self.assertEqual((atticus.run.ok, atticus.run.cmds, atticus.run.why), (False, [], why))
+                self.assertIn(guidance, reply)
+                if opens_setup: say.assert_called_once_with('!', 'setup')
+                else: say.assert_not_called()
+
+    def test_codex_install_failures_before_a_thread_open_setup(self):
+        from types import SimpleNamespace
+        for stderr, why in (('Error: spawn /opt/homebrew/lib/node_modules/@openai/codex/vendor/codex ENOENT', 'setup_needed'),   # a broken npm install
+                            ("error: unexpected argument '--ignore-rules' found", 'outdated'), ('Error: Unknown feature flag: unified_exec_tty', 'outdated')):
+            with self.subTest(stderr=stderr):
+                def spawn(args, **kwargs):
+                    kwargs['stderr'].write(stderr)
+                    return SimpleNamespace(stdout=io.StringIO(''), returncode=1, wait=lambda: 1, poll=lambda: 1)
+                atticus.run.why = ''
+                with patch.object(atticus, 'codex_cli', return_value='/fixture/codex'), \
+                     patch.object(atticus, 'wait_commit', return_value=True), patch.object(atticus, 'say'), \
+                     patch.object(atticus, 'relay'), patch.object(atticus.signal, 'signal'), \
+                     patch.object(atticus.atexit, 'register'), patch.object(atticus.subprocess, 'Popen', side_effect=spawn):
+                    reply, _, _ = atticus.run_codex('fixture request')
+                self.assertEqual((atticus.run.ok, atticus.run.why), (False, why))
+                self.assertIn('Update Codex' if why == 'outdated' else 'choose Set Up', reply)
+
+    def test_codex_gate_maps_its_tools_onto_the_shared_rules(self):
+        cases = [({'tool_name': 'Bash', 'tool_input': {'command': 'env FIXTURE=1 rm /tmp/file'}}, False, 'block'),   # hard denial, Safe mode off
+                 ({'tool_name': 'apply_patch', 'tool_input': {'command': '*** Begin Patch'}}, False, 'block'),   # file edits stay off
+                 ({'tool_name': 'write_stdin', 'tool_input': {'chars': 'x'}}, False, 'block'),
+                 ({'tool_name': 'view_image', 'tool_input': {'path': '/tmp/screen.png'}}, True, 'approve')]   # screen pictures need no Allow
+        for event, safe, verdict in cases:
+            with self.subTest(tool=event['tool_name']), tempfile.TemporaryDirectory() as root, \
+                 patch.dict(os.environ, {'ATTICUS_CLIENT': 'codex', 'ATTICUS_ASK': root}), patch.object(atticus, 'wait_commit', return_value=True), \
+                 patch.object(atticus, 'pref', side_effect=lambda k, d: safe if k == 'safe' else d), patch.object(atticus, 'ask_user') as ask, \
+                 patch('sys.stdin', io.StringIO(json.dumps(event))), patch('sys.stdout', new_callable=io.StringIO) as out:
+                atticus.gate()
+                self.assertEqual(json.loads(out.getvalue())['decision'], verdict)
+                ask.assert_not_called()
+
+    def test_codex_safe_mode_asks_before_shell_commands_even_helper_reads(self):
+        for command in ('echo hello', f'{atticus.ME} --look'):
+            event = {'tool_name': 'Bash', 'tool_input': {'command': command}}
+            with self.subTest(command=command), tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {'ATTICUS_CLIENT': 'codex', 'ATTICUS_ASK': root}), \
+                 patch.object(atticus, 'wait_commit', return_value=True), patch.object(atticus, 'pref', return_value=True), \
+                 patch.object(atticus, 'ask_user', return_value='n') as ask, \
+                 patch('sys.stdin', io.StringIO(json.dumps(event))), patch('sys.stdout', new_callable=io.StringIO) as out:
+                atticus.gate()
+                self.assertFalse(Path(root, 'codex-tools.jsonl').exists())
+            ask.assert_called_once()
+            self.assertEqual(json.loads(out.getvalue())['decision'], 'block')
 
     def test_devin_auth_uses_status_exit_code(self):
         ok = subprocess.CompletedProcess([], 0, stdout='localized output')
@@ -2002,19 +2144,26 @@ time.sleep(30)
                     p.kill(); p.wait(timeout=3)
 
     def test_pi_sigterm_stops_its_descendant(self):
+        for name in ('pi', 'codex'):
+            with self.subTest(client=name):
+                self._external_sigterm_stops_its_descendant(name)
+
+    def _external_sigterm_stops_its_descendant(self, name):
         with tempfile.TemporaryDirectory() as root:
             root = Path(root)
             ready, survived = root / 'ready', root / 'survived'
             child = f'import time; from pathlib import Path; Path({str(ready)!r}).touch(); time.sleep(.6); Path({str(survived)!r}).touch()'
-            fake = root / 'pi'
+            fake = root / name
             fake.write_text(f'''#!{sys.executable}
 import subprocess, sys, time
+if sys.argv[1:] == ['--version']: raise SystemExit(0)   # Atticus checks the CLI starts before using it
 subprocess.Popen([sys.executable, '-c', {child!r}])
 time.sleep(30)
 ''')
             fake.chmod(0o755)
             runner = root / 'run.py'
-            runner.write_text("import atticus\natticus.pref=lambda k,d: 'pi' if k=='client' else False if k=='safe' else d\natticus.run_pi('test')\n")
+            runner.write_text(f"import atticus, os\nos.environ['PATH'] = {str(root)!r} + os.pathsep + os.environ['PATH']   # ahead of a real {name} in /opt/homebrew/bin or ~/.local/bin\n"
+                              f"atticus.pref=lambda k,d: {name!r} if k=='client' else False if k=='safe' else d\natticus.run_{name}('test')\n")
             p = subprocess.Popen([sys.executable, str(runner)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                  env={**os.environ, 'PATH': str(root) + os.pathsep + os.environ['PATH'],
                                       'ATTICUS_DIR': str(root), 'PYTHONPATH': str(Path(atticus.ME).parent)})
@@ -2022,11 +2171,11 @@ time.sleep(30)
                 deadline = time.monotonic() + 15
                 while not ready.exists() and time.monotonic() < deadline:
                     time.sleep(.01)
-                self.assertTrue(ready.exists(), 'fake Pi never started')
+                self.assertTrue(ready.exists(), f'fake {name} never started')
                 p.send_signal(signal.SIGTERM)
                 p.wait(timeout=3)
                 time.sleep(.7)
-                self.assertFalse(survived.exists(), 'Pi child survived Stop')
+                self.assertFalse(survived.exists(), f'{name} child survived Stop')
             finally:
                 if p.poll() is None:
                     p.kill(); p.wait(timeout=3)

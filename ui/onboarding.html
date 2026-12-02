@@ -340,6 +340,7 @@
   <p class="note anytime r">You can change this anytime.</p>
   <div class="list r" role="radiogroup" aria-labelledby="ai-h">
     <button class="opt" role="radio" data-p="claude"><span class="dot"></span><div class="txt"><b>Claude</b><span>Your Claude Pro or Max plan.</span></div></button>
+    <button class="opt" role="radio" data-p="codex"><span class="dot"></span><div class="txt"><b>Codex</b><span>Your ChatGPT plan.</span></div></button>
     <button class="opt" role="radio" data-p="devin"><span class="dot"></span><div class="txt"><b>Devin</b><span>Your Devin plan.</span></div></button>
     <button class="opt" role="radio" data-p="pi"><span class="dot"></span><div class="txt"><b>Pi</b><span>Your cloud or local models.</span></div></button>
     <button class="opt" role="radio" data-p="server"><span class="dot"></span><div class="txt"><b>Custom server</b><span>Ollama, LM Studio or your own API.</span></div></button>
@@ -648,8 +649,8 @@
   };
   document.querySelectorAll('.allow[data-id]').forEach(b => b.onclick = () => grant(b, b.dataset.id));
 
-  // The AI: Claude, Devin and Pi switch on click; a custom server saves once it has an address and a model.
-  const NAMES = { claude: 'Claude Plan', devin: 'Devin', pi: 'Pi', server: 'Custom Server' };
+  // The AI: Claude, Codex, Devin and Pi switch on click; a custom server saves once it has an address and a model.
+  const NAMES = { claude: 'Claude Plan', codex: 'Codex', devin: 'Devin', pi: 'Pi', server: 'Custom Server' };
   let want = null, provider = 'claude', saved = { apiBase: '', apiModel: '' }, pick = 'claude', picking = false, probeTimer = 0;
   const srvOK = () => /^https?:\/\/\S+$/.test($('srv-base').value.trim()) && !!$('srv-model').value.trim();
   const paintProv = () => {
@@ -667,7 +668,7 @@
     probeTimer = setTimeout(() => post({ do: 'probe', base, key: $('srv-key').value.trim() }), 400);
   };
   const use = p => {
-    const m = { do: 'provider', client: ['devin', 'pi'].includes(p) ? p : 'claude' };
+    const m = { do: 'provider', client: ['codex', 'devin', 'pi'].includes(p) ? p : 'claude' };
     if (p === 'claude') { m.apiBase = ''; saved.apiBase = ''; }
     if (p === 'server') {
       m.apiBase = $('srv-base').value.trim(); m.apiModel = $('srv-model').value.trim();

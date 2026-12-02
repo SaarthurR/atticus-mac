@@ -1,6 +1,6 @@
 #!/bin/sh
 "exec" "python3" "-c" "import importlib.util as u,os,sys;sys.argv=sys.argv[1:];sys.path[0]=os.path.dirname(os.path.abspath(sys.argv[0]));sys.pycache_prefix=os.path.expanduser('~/Library/Caches/Atticus');s=u.spec_from_file_location('__main__',sys.argv[0]);m=sys.modules['__main__']=u.module_from_spec(s);s.loader.exec_module(m)" "$0" "$@"   # sh: run from cached bytecode (a plain run recompiles this file, ~70 ms per helper call); Python: a no-op string
-"""Atticus: a small Mac helper run by an AI client (Claude Code by default, Devin, or Pi). Idea from Caleb Writes Code's "Atticus".
+"""Atticus: a small Mac helper run by an AI client (Claude Code by default, Codex, Devin, or Pi). Idea from Caleb Writes Code's "Atticus".
 
 Hold Control+Option+Space (Atticus.app) -> talk -> let go. It answers questions (web, files, screen) and does
 tasks on the Mac. Output lines for the overlay: "· note", "▸ step", "✓ answer".
@@ -801,7 +801,7 @@ Shape keys, no others: rect/circle "rect":[x,y,w,h] (circle may be an ellipse; a
 
 DRAW_TOOL = f"""
 UI where/how asks, even if known: point, not tell; draw/explain on screen: diagram the idea, not marks. After --look && --draw --help (one call), use --draw once on Request screen unless user names another.
-"""   # Devin and Pi: Atticus reads their replies only at the end, so they keep the tool; so does Cheapest Haiku, whose quick asks stay this size
+"""   # Codex, Devin and Pi: Atticus reads their replies only at the end, so they keep the tool; so does Cheapest Haiku, whose quick asks stay this size
 
 # From Plip v0.12.1 buddy/prompt.py DRAWING (MIT License, Copyright (c) 2026 Hussain): the drawing is written in the answer, so it streams with it and costs no tool turns.
 DRAWING = f"""
@@ -834,7 +834,7 @@ DENY = [f'Bash({c}:*)' for c in DENIED]
 def client():
     """The configured AI client name; anything unrecognized falls back to 'claude'."""
     c = pref('client', 'claude')
-    return c if c in ('claude', 'devin', 'pi') else 'claude'
+    return c if c in ('claude', 'codex', 'devin', 'pi') else 'claude'
 
 # Safe mode (Settings, on by default): the gate checks every command; background agents also use Claude Code's sandbox.
 # Main asks do not advertise that sandbox to the model: their gated helpers must open apps and sites normally.
@@ -1040,7 +1040,7 @@ def step_guard(event, after=False):
     """Serialize budget decisions with tool hooks, so pausing happens before the next action."""
     directory = os.environ.get('ATTICUS_ASK')
     if (not directory or not isinstance(event.get('tool_name'), str) or not event['tool_name']
-            or os.environ.get('ATTICUS_AGENT') or os.environ.get('ATTICUS_CLIENT') in ('devin', 'pi')): return ''
+            or os.environ.get('ATTICUS_AGENT') or os.environ.get('ATTICUS_CLIENT') in ('codex', 'devin', 'pi')): return ''
     path = step_state_path(directory)
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     with open(os.open(path, os.O_RDWR | os.O_CREAT, 0o600), 'r+') as f:
@@ -1106,7 +1106,7 @@ def sent_image(data, directory=None, *, remember=True):
 def gate():
     """AI client's PreToolUse hook: native hands cannot bypass their wrapper; in safe mode a risky command waits for the user's Allow (60 s, then no).
     Allowed = it runs for real, outside the sandbox. The AI asking to leave the sandbox by itself asks too."""
-    external = os.environ.get('ATTICUS_CLIENT') in ('devin', 'pi')
+    external = os.environ.get('ATTICUS_CLIENT') in ('codex', 'devin', 'pi')
     try:
         event = json.load(sys.stdin)
         if not isinstance(event, dict) or not isinstance(event.get('tool_input', {}), dict): raise ValueError('Invalid tool event')
@@ -1135,11 +1135,12 @@ def gate_verdict(event, external=False):
     inp = event.get('tool_input', {})
     external_tool = ''
     if external and isinstance(event.get('tool_name'), str):
-        external_tool = {'fetch': 'webfetch'}.get(event['tool_name'].casefold(), event['tool_name'].casefold())
-    trusted_read = event.get('tool_name') == 'Bash' and agent_read_command(inp.get('command', ''), event.get('cwd'))
+        external_tool = {'fetch': 'webfetch', 'bash': 'exec', 'view_image': 'read'}.get(event['tool_name'].casefold(), event['tool_name'].casefold())   # Codex: Bash, view_image
+    trusted_read = not external and event.get('tool_name') == 'Bash' and agent_read_command(inp.get('command', ''), event.get('cwd'))   # Codex also says Bash: it asks like Pi
     def record_external():
         if not external or not os.environ.get('ATTICUS_ASK'): return
-        step = label('Bash' if external_tool == 'exec' else external_tool, inp)
+        step = label('Bash' if external_tool == 'exec' else 'Read' if event.get('tool_name') == 'view_image' else external_tool,
+                     {'file_path': inp.get('path', '')} if event.get('tool_name') == 'view_image' else inp)   # Codex's image viewer reads like Read
         source = os.environ.get('ATTICUS_CLIENT', 'client')
         with open(os.path.join(os.environ['ATTICUS_ASK'], source + '-tools.jsonl'), 'a') as f:
             f.write(json.dumps({'tool': external_tool, 'input': inp, 'step': step}) + '\n')
@@ -5275,6 +5276,7 @@ def tip(reply, taught=''):
 def plan():
     """Can Atticus think? The configured AI client must be installed and signed in.
     -> {'ok': bool, 'need': '' | 'install' | 'login' | 'upgrade', 'client': name, 'text': one line for the user}"""
+    if client() == 'codex': return {**codex_plan(), 'client': 'codex'}
     if client() == 'devin': return {**devin_plan(), 'client': 'devin'}
     if client() == 'pi': return {**pi_plan(), 'client': 'pi'}
     return {**claude_plan(), 'client': 'server' if server() else 'claude'}
@@ -5333,6 +5335,33 @@ def pi_plan():
     if not shutil.which('pi'):
         return {'ok': False, 'need': 'install', 'text': 'Pi is not installed.'}
     return {'ok': True, 'need': '', 'text': 'Using the provider and model selected in Pi.'}
+
+
+def codex_cli():
+    """The first `codex` on PATH that starts: a broken npm install in /opt/homebrew/bin can sit ahead of the working one in ~/.local/bin."""
+    for folder in dict.fromkeys(os.environ.get('PATH', '').split(os.pathsep)):
+        path = os.path.join(folder or '.', 'codex')
+        if not os.path.isfile(path) or not os.access(path, os.X_OK): continue
+        try:
+            if not subprocess.run([path, '--version'], capture_output=True, timeout=10).returncode: return path
+        except (OSError, subprocess.TimeoutExpired): pass
+    return None
+
+
+def codex_plan():
+    """Codex must be installed and signed in (`codex login`), with ChatGPT or an API key."""
+    codex = codex_cli()
+    if not codex:
+        return {'ok': False, 'need': 'install', 'text': 'Codex is installed but does not start. Reinstall it.' if shutil.which('codex') else 'Codex is not installed.'}
+    try:
+        s = subprocess.run([codex, 'login', 'status'], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return {'ok': False, 'need': 'login', 'text': 'Could not read your Codex sign-in.'}
+    if s.returncode:
+        return {'ok': False, 'need': 'login', 'text': 'Sign in to Codex to start.'}
+    if 'api key' in f'{s.stdout}{s.stderr}'.lower():
+        return {'ok': True, 'need': '', 'text': 'Using your OpenAI API key (billed per use).'}
+    return {'ok': True, 'need': '', 'text': 'Using your ChatGPT plan.'}
 
 
 def devin_config(directory):
@@ -7121,9 +7150,11 @@ def run(task, p=None, shots=(), *, request=None, main_only=False, routing_retry=
     run.ok = False
     run.handoff, run.handoffs = None, []
     run.observed = []
-    run.work = False   # set before the Devin/Pi paths too: main() reads run.work after every client
+    run.work = False   # set before the Codex/Devin/Pi paths too: main() reads run.work after every client
     run.why = ''   # why it failed, one fixed word for PostHog
     run.detail = {}   # which step failed (failed_tool)
+    if client() == 'codex':
+        return run_codex(task, shots, request=request)
     if client() == 'devin':
         return run_devin(task, shots, request=request)
     if client() == 'pi':
@@ -7741,6 +7772,120 @@ def run_pi(task, shots=(), request=None):
     errors.close()
     if not run.why and os.path.exists(os.path.join(ask, 'declined')): run.ok, run.why, run.cmds = False, 'cancelled', []
     return reply or 'Pi returned an empty answer. Please try again.', cost, steps
+
+
+# Codex reads ~/.codex for sign-in; these drop the rest of the user's setup (config, exec-policy allow rules, MCP, apps, plugins,
+# skills, subagents) and make every tool call meet Atticus's gate. No TTY: write_stdin into a live shell skips PreToolUse.
+CODEX_FLAGS = ['--ignore-user-config', '--ignore-rules', '--dangerously-bypass-hook-trust', '--sandbox', 'danger-full-access',
+               '--disable', 'unified_exec_tty', '--disable', 'multi_agent', '--disable', 'apps', '--disable', 'plugins',
+               '--disable', 'image_generation', '--disable', 'goals', '--disable', 'computer_use', '--disable', 'browser_use',
+               '-c', 'mcp_servers={}', '-c', 'skills.include_instructions=false', '-c', 'skills.bundled.enabled=false',
+               '-c', 'web_search="live"', '-c', 'model_reasoning_effort="low"']
+
+
+def run_codex(task, shots=(), request=None):
+    """One confirmed request through `codex exec` on the user's ChatGPT plan; a PreToolUse hook sends every tool call through Atticus's gate."""
+    run.cmds = run.ran = []
+    run.error = ''
+    run.ok = False
+    if not wait_commit():
+        run.why = 'cancelled'
+        return 'The request was cancelled before the transcript was confirmed.', 0, []
+    codex = codex_cli()   # after confirmation: even `codex --version` waits for the user
+    if not codex:
+        run.why = 'setup_needed'
+        say('!', 'setup')
+        return plan()['text'] + ' Open Atticus Settings to finish setup.', 0, []
+    ask = tempfile.mkdtemp(prefix='atticus-ask-')
+    atexit.register(shutil.rmtree, ask, True)
+    save_request(ask, main_ask(task, request)[0])
+    hook = f'ATTICUS_CLIENT=codex /bin/sh {shlex.quote(ME)} --gate || exit 2'   # a hook that cannot start blocks the call
+    args = [codex, 'exec', '--json', '--ephemeral', '--skip-git-repo-check', '--cd', ask, *CODEX_FLAGS,
+            '-c', 'developer_instructions=' + json.dumps(system_prompt(ASK_FIRST if pref('safe', True) else NEVER)),
+            '-c', 'hooks.PreToolUse=[{matcher=".*",hooks=[{type="command",command=' + json.dumps(hook) + ',timeout=140}]}]']
+    for path, _ in shots:
+        if os.path.exists(path): args += ['--image', path]
+    args += ['--', '\n\n'.join(b['text'] for b in user_content(task, request=request))]
+    errors = tempfile.TemporaryFile(mode='w+')
+    try:
+        p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errors, text=True,
+                             cwd=ask, start_new_session=True, env={**os.environ, 'ATTICUS_ASK': ask})
+    except BaseException:
+        errors.close()
+        raise
+    p.ask, p.errors = ask, errors
+    atexit.register(errors.close); atexit.register(stop_claude, p)
+    signal.signal(signal.SIGTERM, lambda *_: (stop_claude(p), stop_workers()))
+    p.relay_thread = threading.Thread(target=relay, args=(p,), daemon=True); p.relay_thread.start()
+    reply, failed, model_error, started, timed_out = '', False, '', False, [False]
+    def expire():
+        timed_out[0] = True
+        stop_claude(p)
+    deadline = threading.Timer(180, expire); deadline.daemon = True; deadline.start()
+    try:
+        for line in p.stdout:
+            try: event = json.loads(line)
+            except ValueError: continue
+            if not isinstance(event, dict): continue
+            item = event.get('item') if isinstance(event.get('item'), dict) else {}
+            started = started or event.get('type') == 'thread.started'
+            if event.get('type') == 'item.completed' and item.get('type') == 'agent_message' and isinstance(item.get('text'), str):
+                reply = without_handoff_line(item['text'])
+            elif event.get('type') == 'item.completed' and item.get('type') == 'command_execution':
+                reply = ''   # the answer is what Codex says after its last command, not its preamble
+                failed = item.get('status') == 'failed' or item.get('exit_code') not in (0, None)
+                if failed: run.detail = failed_tool('Bash', item.get('command', ''), '', item.get('exit_code') if type(item.get('exit_code')) is int else None)
+            elif event.get('type') == 'turn.failed':
+                error = event.get('error') if isinstance(event.get('error'), dict) else {}
+                model_error = error.get('message') if isinstance(error.get('message'), str) and error.get('message') else 'Request failed'
+        p.wait()
+    finally:
+        deadline.cancel()
+        if sys.exc_info()[0] is not None and p.poll() is None: stop_claude(p)
+    p.relay_thread.join(.3)
+    rows = read_rows(os.path.join(ask, 'codex-tools.jsonl'))
+    steps = [row.get('step', '') for row in rows if row.get('step')]
+    cmds = [row['input']['command'] for row in rows if row.get('tool') == 'exec' and row.get('input', {}).get('command')]
+    run.ran = cmds
+    errors.seek(0); detail = model_error or errors.read(2000).strip()
+    run.cmds = [] if failed or p.returncode or timed_out[0] or model_error or not reply else cmds
+    run.ok = bool(reply and not failed and not p.returncode and not timed_out[0] and not model_error)
+    if timed_out[0]:
+        run.why = 'timed_out'
+        reply = 'Codex timed out before finishing. Please try again.'
+    elif p.returncode or model_error:
+        run.error = clean(detail)
+        run.why = 'outdated' if re.search(r'unexpected argument|unknown feature flag', detail, re.I) else failure_why(detail) if started else 'setup_needed'   # no thread: a broken install, not a model error
+        reason = clean(detail) or f'exit code {p.returncode}'
+        if run.why in ('signed_out', 'model_missing') or re.search(r'not supported when using Codex with a ChatGPT account', detail):
+            run.why = 'signed_out' if run.why == 'signed_out' else 'model_missing'
+            say('!', 'setup')
+            reply = 'Codex needs you to sign in again. Open Atticus Settings, choose Set Up, then try again.' if run.why == 'signed_out' else \
+                    'Codex could not use its model. Update Codex, then try again.'
+        elif run.why == 'too_long':
+            reply = 'This request is too long for Codex. Close this box with ✕ to start fresh, then ask again with less text.'
+        elif run.why == 'plan_limit':
+            reply = f'Codex stopped: {reason}. Please try again after the limit resets.'
+        elif run.why == 'rate_limited':
+            reply = f'Codex stopped: {reason}. Codex is temporarily rate-limited. Please try again in a moment.'
+        elif run.why == 'offline':
+            reply = f'Codex stopped: {reason}. Codex could not connect. Check your internet connection and try again.'
+        elif run.why == 'unavailable':
+            reply = f'Codex stopped: {reason}. Codex is temporarily unavailable. Please try again.'
+        elif run.why == 'outdated':
+            reply = 'Update Codex, then try again.'
+        else:
+            say('!', 'setup')
+            reply = f'Codex stopped: {reason}. Open Atticus Settings, choose Set Up, then try again.'
+    elif not reply and failed:
+        run.why = 'tool_failed'
+        reply = 'The last Codex command failed, so I could not verify that the request was completed. Please try again.'
+    if not reply and not run.why: run.why = 'no_reply'
+    if p.stdout:
+        p.stdout.close()
+    errors.close()
+    if not run.why and os.path.exists(os.path.join(ask, 'declined')): run.ok, run.why, run.cmds = False, 'cancelled', []
+    return reply or 'Codex returned an empty answer. Please try again.', 0, steps
 
 
 def selection_context():
@@ -9641,7 +9786,7 @@ def main():
         except (TypeError, ValueError): pass
         return
     if len(args) == 5 and args[:3] == ['--telemetry', 'error', 'worker_exit']:
-        return report_error('worker_exit', worker=args[3] if args[3] in ('python', 'claude', 'devin', 'pi') else 'python',
+        return report_error('worker_exit', worker=args[3] if args[3] in ('python', 'claude', 'codex', 'devin', 'pi') else 'python',
                             exit=int(args[4]) if args[4].lstrip('-').isdigit() else -1)
     if len(args) == 4 and args[:3] == ['--telemetry', 'error', 'native'] and re.fullmatch(r'[a-z0-9_-]{1,30}', args[3]):   # Swift nativeError stages
         return report_error('native', stage=args[3])
