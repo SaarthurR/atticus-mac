@@ -459,6 +459,14 @@ return {lines,translated,fits};
         self.assertEqual(out['result'], ['Atticus thinks with Codex, on your ChatGPT plan.', 'Your ChatGPT plan, through the Codex CLI.', True, 'Codex',
                                          'Every Codex command waits for approval. File-edit, MCP and subagent tools stay off.', True, True, True])
 
+    def test_other_clients_show_their_sign_in_on_the_intelligence_page(self):
+        out = self.page("""st.load({prefs:{client:'codex',hotkeyLabel:'⌃⌥Space'}});
+            st.state({today: use, week: use, all: use, rules: [], skills: [], me: {facts: []}, plan: {ok: false, text: 'Sign in to Codex to start.'}, asks: []});
+            const codex=[$('clientplan').hidden,$('planname2').textContent,$('ptext2').textContent,$('pdot2').classList.contains('bad'),$('pbtn2').style.display];
+            st.load({prefs:{client:'claude',hotkeyLabel:'⌃⌥Space'}});
+            return [...codex,$('clientplan').hidden];""")
+        self.assertEqual(out['result'], [False, 'Codex', 'Sign in to Codex to start.', True, '', True])
+
     def test_stale_server_models_cannot_change_the_current_model(self):
         out = self.page("""P.apiBase='server-b'; P.apiKey='key-b';
             st.models({base:'server-b',key:'key-b',list:['b']});

@@ -434,6 +434,7 @@
     <p class="lede" id="brainlede">Atticus thinks with Claude, on your Claude plan.</p>
     <div class="group">
       <div class="row"><div class="t"><b>AI provider</b><span id="clientwhy"></span></div><div class="seg" data-k="client"><button data-v="claude">Claude</button><button data-v="codex">Codex</button><button data-v="devin">Devin</button><button data-v="pi">Pi</button></div></div>
+      <div class="row" id="clientplan"><div class="t"><b id="planname2">Codex</b><span class="status"><i class="dot" id="pdot2"></i><span id="ptext2">Checking…</span></span></div><button class="btn" data-do="setup" id="pbtn2">Set Up</button></div>
     </div>
     <h3 id="modelsheading">Models</h3>
     <div class="group" id="models">
@@ -915,7 +916,8 @@
     $('modelsheading').hidden = $('models').hidden = other || !!P.apiBase;
     $('serverheading').hidden = $('server').hidden = other;   // only Claude Code talks to a custom server; Codex, Pi and Devin use their own CLI's provider
     $('agentsettings').hidden = other;
-    $('planname').textContent = codex ? 'Codex' : devin ? 'Devin' : pi ? 'Pi' : 'Claude';
+    $('clientplan').hidden = !other;   // Codex, Devin and Pi have no models here: show their sign-in instead of an empty page
+    $('planname').textContent = $('planname2').textContent = codex ? 'Codex' : devin ? 'Devin' : pi ? 'Pi' : 'Claude';
     $('safenote').textContent = codex ? 'Every Codex command waits for approval. File-edit, MCP and subagent tools stay off.'
       : devin ? 'Every Devin command waits for approval. File-edit, MCP and subagent tools stay off.'
       : pi ? 'Every Pi command waits for approval. File-edit and MCP tools stay off.'
@@ -966,8 +968,8 @@
       : '<div class="empty">None yet. What works lands here.</div>';
     document.querySelectorAll('[data-u]').forEach(b => b.onclick = () => undoable({ do: 'unlearn', say: s.skills[+b.dataset.u].say }, `[data-u="${b.dataset.u}"]`, 'Command forgotten.'));
     paintProfile(s.me || { facts: [] }); hidePending();
-    $('ptext').textContent = s.plan.text; $('pdot').classList.toggle('bad', !s.plan.ok);
-    $('pbtn').style.display = s.plan.ok ? 'none' : '';
+    $('ptext').textContent = $('ptext2').textContent = s.plan.text; ['pdot', 'pdot2'].forEach(k => $(k).classList.toggle('bad', !s.plan.ok));
+    $('pbtn').style.display = $('pbtn2').style.display = s.plan.ok ? 'none' : '';
     asks = s.asks || []; paintAsks();
     painted = true; reveal();
   }
