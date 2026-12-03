@@ -192,8 +192,8 @@ buttons[1].dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:tr
 buttons[0].dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true,cancelable:true}));
 return {selected,server:!document.getElementById('srv').hidden,tab:buttons.map(b=>b.tabIndex)};
 ''')
-        self.assertEqual(got['result'], {'selected':[['false',-1],['true',0],['false',-1],['false',-1]], 'server':True, 'tab':[-1,-1,-1,0]})
-        self.assertEqual([p['client'] for p in got['posts'] if isinstance(p,dict) and p.get('do')=='provider'], ['devin','claude'])
+        self.assertEqual(got['result'], {'selected':[['false',-1],['true',0],['false',-1],['false',-1],['false',-1]], 'server':True, 'tab':[-1,-1,-1,-1,0]})
+        self.assertEqual([p['client'] for p in got['posts'] if isinstance(p,dict) and p.get('do')=='provider'], ['codex','claude'])
 
     def test_skip_setup_stays_at_top_right_and_jumps_to_the_optional_pages(self):
         script = '''
@@ -241,14 +241,14 @@ while (!window.ob) await new Promise(r=>setTimeout(r,10));
 const $=id=>document.getElementById(id), on=()=>document.querySelector('.page.on').id, dot=()=>!document.querySelector('[data-to=model]').hidden;
 const after=(plan, prefs={}, server='')=>{ob.server({apiBase:server,apiModel:''});ob.prefs({routing:'balanced',...prefs});ob.plan(plan);$('try').classList.contains('on')||document.querySelector('[data-to=try]').click();$('next').click();const next=on();$('back').click();return [next,dot(),on()];};
 const ok=c=>({ok:true,need:'',client:c,text:'Ready.'});
-const claude=after(ok('claude')), devin=after(ok('devin')), pi=after(ok('pi')), server=after(ok('server'),{},'http://localhost:11434');
+const claude=after(ok('claude')), codex=after(ok('codex')), devin=after(ok('devin')), pi=after(ok('pi')), server=after(ok('server'),{},'http://localhost:11434');
 const cheapest=after(ok('claude'),{routing:'cheapest'}), signedOut=after({ok:false,need:'login',client:'claude',text:'Sign in'});
 after(ok('claude'),{model:'haiku',agentModel:'sonnet'});$('next').click();
 const picked=document.querySelector('.mc[aria-checked=true]').dataset.m;
 document.querySelector('.mc[data-m=opus]').click();const opus=document.querySelector('.mc[aria-checked=true]').dataset.m;$('next').click();
-return {claude,devin,pi,server,cheapest,signedOut,picked,opus,after:on()};
+return {claude,codex,devin,pi,server,cheapest,signedOut,picked,opus,after:on()};
 """)
-        self.assertEqual(out['result'], {'claude': ['model', True, 'try'], 'devin': ['dictate', False, 'try'], 'pi': ['dictate', False, 'try'],
+        self.assertEqual(out['result'], {'claude': ['model', True, 'try'], 'codex': ['dictate', False, 'try'], 'devin': ['dictate', False, 'try'], 'pi': ['dictate', False, 'try'],
                                          'server': ['dictate', False, 'try'], 'cheapest': ['dictate', False, 'try'], 'signedOut': ['dictate', False, 'try'],
                                          'picked': 'sonnet', 'opus': 'opus', 'after': 'dictate'})
         self.assertEqual([p for p in out['posts'] if p.get('do') == 'set'], [{'do': 'set', 'k': 'model', 'v': 'opus'}])

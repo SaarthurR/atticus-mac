@@ -427,7 +427,7 @@ class AgentTests(unittest.TestCase):
                 self.assertNotIn(atticus.MODEL_OFFER.strip(),json.dumps(atticus.run.handoff))
                 for k in prefs:self.prefs.pop(k)
                 atticus.MainMove.carried.clear()
-        for name in ('devin','pi'):
+        for name in ('codex','devin','pi'):
             self.prefs['client']=name
             with patch.object(atticus,'run_'+name,side_effect=lambda *a,**kw:print('fixture reply') or ('done',0,[])),patch.dict(os.environ,{'ATTICUS_UI':'1'}), \
                  contextlib.redirect_stdout(io.StringIO()) as output:

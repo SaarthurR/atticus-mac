@@ -255,7 +255,7 @@ precondition(takes(("AXButton", "", false, false), [.maskNumericPad, .maskSecond
         self.assertIn('My note', result['brief'])
 
     def test_non_claude_meeting_and_prep_stay_local(self):
-        for selected in ('devin', 'pi'):
+        for selected in ('codex', 'devin', 'pi'):
             with self.subTest(client=selected), patch.object(atticus, 'client', return_value=selected), \
                  patch.object(atticus.subprocess, 'Popen') as start:
                 with self.assertRaisesRegex(RuntimeError, 'stays on this Mac'):

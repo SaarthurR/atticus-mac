@@ -266,13 +266,23 @@ for (const [saved, page] of want) if (pick(saved) !== page) { console.error(save
         check = swift.split('    func checkPlan() {', 1)[1].split('\n    }', 1)[0]
         self.assertIn('guard !checkingPlan else { return }', check)
         self.assertLess(check.index('checkingPlan = true'), check.index('Onboarding.plan'))
-        self.assertIn('self?.checkingPlan = false', check)
+        self.assertIn('self.checkingPlan = false', check)
+
+    def test_signin_is_noticed_quickly_and_brings_atticus_back(self):
+        swift = (ROOT / 'Atticus.swift').read_text()
+        fix = swift.split('    func fixPlan() {', 1)[1].split('    func tried()', 1)[0]
+        check = swift.split('    func checkPlan() {', 1)[1].split('\n    }\n', 1)[0]
+        self.assertLess(fix.index('NSWorkspace.shared.open(URL(fileURLWithPath: f))'), fix.index('self?.signingIn = Date()'))
+        self.assertIn('tick % (signingIn == nil ? 100 : 40) == 1', swift)   # 2 s checks while Terminal and the browser are open, 5 s otherwise
+        self.assertLess(check.index('self.call("ob.plan", c)'), check.index('NSApp.activate(ignoringOtherApps: true)'))   # the row turns green as setup comes forward
+        self.assertIn('Atticus.settings.refresh()', check)   # Settings → Account updates as well
+        self.assertIn('> 300', check)   # an abandoned sign-in stops the fast checks
 
     @unittest.skipUnless(shutil.which('zsh'), 'runs the sign-in command in zsh, like the app')
     def test_signin_clears_failure_only_after_success(self):
         swift = (ROOT / 'Atticus.swift').read_text()
         fix = swift.split('    func fixPlan() {', 1)[1].split('    func tried()', 1)[0]
-        self.assertIn('if !devin && !pi && !server {', fix)
+        self.assertIn('if !devin && !pi && !codex && !server {', fix)
         self.assertIn('replacingOccurrences(of: "\'", with: "\'\\\\\'\'")', fix)
         suffix = re.search(r'cmd \+= "([^"\n]+)"', fix).group(1)
         with tempfile.TemporaryDirectory() as root:
