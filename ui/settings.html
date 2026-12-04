@@ -442,6 +442,8 @@
         <span id="routingwhy" aria-live="polite"></span></div>
       <div class="row"><div class="t"><b>Work model</b><span>Opus is stronger, uses more.</span></div><div class="seg" data-k="model"><button data-v="sonnet">Sonnet</button><button data-v="opus">Opus</button></div></div>
       <div class="row"><div class="t"><b>Explanations and drawings</b><span>Used when Atticus explains or draws.</span></div><div class="seg" data-k="drawModel"><button data-v="sonnet">Sonnet</button><button data-v="opus">Opus</button></div></div>
+      <div class="row" id="codexModelRow" hidden><div class="t"><b>Work model</b><span>Codex models that can see your screen.</span></div><select data-k="codexModel" aria-label="Codex work model"><option value="">Codex default</option></select></div>
+      <div class="row" id="codexDrawRow" hidden><div class="t"><b>Explanations and drawings</b><span>Used when Atticus explains or draws.</span></div><select data-k="codexDrawModel" aria-label="Codex explanations and drawings model"><option value="">Same as work model</option></select></div>
       <div class="row"><div class="t"><b>Suggest a stronger model</b><span>Offers a retry with a stronger model.</span></div><label class="sw"><input type="checkbox" data-k="modelSuggestions" aria-label="Suggest a stronger model"></label></div>
     </div>
     <h3 id="serverheading">Custom server</h3>
@@ -598,6 +600,7 @@
   const esc = t => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));   // for text put into innerHTML
   const post = m => window.webkit?.messageHandlers.st.postMessage(m);
   let P = {};
+  let codexAsked = false;   // Intelligence asked Atticus for Codex's model list on this page
   let hotkeyTaken = false, dictateHotkeyTaken = false;   // another app owns a saved shortcut, so it does nothing
   const shortcutHint = () => hotkeyTaken ? 'Another app uses this shortcut. Change it to use Atticus.' : P.talkMode === 'toggle' ? 'Press to listen. Press again to send.' : 'Hold it, talk, let go.';
   const set = (k, v) => { P[k] = v; post({ do: 'set', k, v }); paint(); if (k === 'uiLanguage') window.i18n?.setLanguage(v); };
@@ -893,16 +896,21 @@
     document.querySelectorAll('select').forEach(s => {
       const value = P[s.dataset.k];
       s.value = s.dataset.k === 'microphone' && ![...s.options].some(o => o.value === value) ? 'automatic' : value;
+      if (s.selectedIndex < 0 && /^codex/.test(s.dataset.k)) s.value = '';   // a model Codex no longer lists runs on the default, so show it
     });
     document.querySelectorAll('input[type=range]').forEach(r => r.value = P[r.dataset.k]);
     document.querySelectorAll('[data-w]').forEach(r => r.hidden = P.speechModel !== 'whisper'); paintWhisper();
     $('volv').textContent = Math.round(P.volume / .6 * 100) + '%';
     $('ratev').textContent = (P.voiceRate / 175).toFixed(1) + '×';   // against say's own pace
-    $('routingwhy').textContent = {
+    $('routingwhy').textContent = (codex ? {
+      cheapest: 'Low effort for everything. Lightest on your plan.',
+      balanced: 'Low effort for quick asks; medium otherwise.',
+      capable: 'High effort for everything. Highest plan use.'
+    } : {
       cheapest: 'Haiku for everything. Lightest on your plan.',
       balanced: 'Haiku for quick asks; work model otherwise.',
       capable: 'Work model for everything. Highest plan use.'
-    }[P.routing] || 'Haiku for quick asks; work model otherwise.';
+    })[P.routing] || (codex ? 'Low effort for quick asks; medium otherwise.' : 'Haiku for quick asks; work model otherwise.');
     SERVER.forEach(k => { if (document.activeElement !== $(k)) $(k).value = P[k] || ''; });
     $('agentServerModel').hidden = !P.apiBase || other;
     $('brainlede').textContent = codex ? 'Atticus thinks with Codex, on your ChatGPT plan.' : devin ? 'Atticus thinks with Devin, on your Devin plan.' : pi ? 'Atticus thinks with the provider and model selected in Pi.'
@@ -910,10 +918,14 @@
     $('clientwhy').textContent = codex ? 'Your ChatGPT plan, through the Codex CLI.' : devin ? 'Your Devin plan, through the Devin CLI.'
       : pi ? 'The provider and model set in the Pi CLI, including local models.'
       : P.apiBase ? 'Uses your server below.' : 'Your Claude Pro or Max plan, through Claude Code.';
-    ['routing', 'drawModel', 'modelSuggestions'].forEach(k => document.querySelector(`[data-k=${k}]`).closest('.row').hidden = other || !!P.apiBase);   // Claude's own models
-    document.querySelector('[data-k=model]').closest('.row').hidden = other || !!P.apiBase || P.routing === 'cheapest';
-    dim('drawModel', P.routing !== 'balanced');
-    $('modelsheading').hidden = $('models').hidden = other || !!P.apiBase;
+    const claudeModels = !other && !P.apiBase;   // Codex: the same Intelligence modes on its own models; Pi and Devin pick in their CLI
+    ['routing', 'modelSuggestions'].forEach(k => document.querySelector(`[data-k=${k}]`).closest('.row').hidden = !claudeModels && !codex);
+    document.querySelector('[data-k=drawModel]').closest('.row').hidden = !claudeModels;   // Claude's own models
+    document.querySelector('[data-k=model]').closest('.row').hidden = !claudeModels || P.routing === 'cheapest';
+    $('codexModelRow').hidden = $('codexDrawRow').hidden = !codex;
+    if (codex && !codexAsked) { codexAsked = true; post({ do: 'codexModels' }); }
+    dim('drawModel', P.routing !== 'balanced'); dim('codexDrawModel', P.routing !== 'balanced');
+    $('modelsheading').hidden = $('models').hidden = !claudeModels && !codex;
     $('serverheading').hidden = $('server').hidden = other;   // only Claude Code talks to a custom server; Codex, Pi and Devin use their own CLI's provider
     $('agentsettings').hidden = other;
     $('clientplan').hidden = !other;   // Codex, Devin and Pi have no models here: show their sign-in instead of an empty page
@@ -1061,6 +1073,7 @@
   const CATEGORY = Object.fromEntries(PROFILE.map(([key, title]) => [key, title]));
   const SERVER = ['apiBase', 'apiKey', 'apiModel', 'agentApiModel'];   // Intelligence → Custom server, saved like About you
   const probe = () => {   // ask the saved server for its models; st.models says whether it answered
+    if (P.client === 'codex') { codexAsked = true; post({ do: 'codexModels' }); return; }   // its list can change between visits
     $('srvnote').textContent = P.apiBase ? 'Checking the server…' : 'Needs vision for screen tasks.';
     if (P.apiBase) post({ do: 'models' });
   };
@@ -1205,6 +1218,11 @@
       $('apimodels').innerHTML = list.map(m => `<option value="${esc(m)}">`).join('');
       if (list.length && !P.apiModel && document.activeElement !== $('apiModel')) set('apiModel', list[0]);
     },
+    codexModels({ list = [] }) {   // Codex's own list; the empty choice runs config.toml's model, else Codex's
+      const fill = (k, first) => document.querySelector(`select[data-k=${k}]`).replaceChildren(new Option(first, ''), ...list.map(m => new Option(m.name, m.slug)));
+      fill('codexModel', 'Codex default'); fill('codexDrawModel', 'Same as work model');
+      paint();
+    },
     local(list) {
       const found = !P.apiBase && list[0], row = $('localserver'); row.hidden = !found;
       if (!found) return;
@@ -1243,7 +1261,7 @@
     whisper(s) { W = s; paintWhisper(); },
     globe(on) { $('globefix').hidden = !on; },   // fn alone also fires macOS's own 🌐 action
     load(d) {
-      P = {uiLanguage: 'auto', talkMode: 'hold', dictateMode: 'verbatim', dictateHotkeyLabel: '', microphone: 'automatic', whisperModel: 'turbo', whisperLanguage: 'auto', meetingSave: true, meetingSummary: true, client: 'claude', ...d.prefs}; recording = '';
+      P = {uiLanguage: 'auto', talkMode: 'hold', dictateMode: 'verbatim', dictateHotkeyLabel: '', microphone: 'automatic', whisperModel: 'turbo', whisperLanguage: 'auto', meetingSave: true, meetingSummary: true, client: 'claude', codexModel: '', codexDrawModel: '', ...d.prefs}; recording = '';
       window.i18n?.setLanguage(P.uiLanguage);
       P.routines = d.routines || []; paintRoutines();
       $('shortcut').classList.remove('rec'); $('change').textContent = 'Change Shortcut'; $('dictatechange').classList.remove('rec');

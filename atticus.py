@@ -648,8 +648,61 @@ def ask_route(task):
 
 def ask_model(route='work'):
     """Balanced: Haiku for easy asks, the drawing model for show-me asks, the work model for the rest. Other modes keep main_model()."""
+    if client() == 'codex': return codex_tier(route)
     if server() or client() != 'claude' or routing_mode() != 'balanced': return main_model()
     return 'haiku' if route == 'easy' else draw_model() if route == 'show' else work_model()
+
+
+# Settings → Intelligence for Codex: the same three modes, as reasoning effort on the user's chosen model. A tier names one ask's attempt.
+CODEX_TIERS = {'codex-quick': 'low', 'codex-work': 'medium', 'codex-show': 'medium', 'codex-capable': 'high'}
+CODEX_EFFORTS = ('minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra')   # weakest first; anything else never reaches -c
+
+
+def codex_tier(route='work'):
+    mode = routing_mode()
+    if mode == 'capable': return 'codex-capable'
+    if mode == 'cheapest' or route == 'easy': return 'codex-quick'
+    return 'codex-show' if route == 'show' else 'codex-work'
+
+
+def codex_home():
+    return os.environ.get('CODEX_HOME') or os.path.join(HOME, '.codex')
+
+
+def codex_models():
+    """Models Codex lists that can see a screenshot, best first, from Codex's own cache.
+    shortcut: models_cache.json is internal to Codex; a new shape gives [] and Codex runs its default, until it has a models command."""
+    try:
+        with open(os.path.join(codex_home(), 'models_cache.json')) as f: models = json.load(f)['models']
+        found = [m for m in models if isinstance(m, dict) and isinstance(m.get('slug'), str) and re.fullmatch(r'[\w.:-]{1,80}', m['slug'])
+                 and not m['slug'].startswith('-') and m.get('visibility') == 'list' and isinstance(m.get('input_modalities'), list) and 'image' in m['input_modalities']]
+        found.sort(key=lambda m: m.get('priority') if type(m.get('priority')) is int else 999)
+        return [{'slug': m['slug'], 'name': m['display_name'] if isinstance(m.get('display_name'), str) and m['display_name'].strip() else m['slug'],
+                 'efforts': [e for e in CODEX_EFFORTS if any(isinstance(l, dict) and l.get('effort') == e for l in (m.get('supported_reasoning_levels') if isinstance(m.get('supported_reasoning_levels'), list) else []))]}
+                for m in found]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return []
+
+
+def codex_default_model():
+    """The top-level `model = "…"` in ~/.codex/config.toml: the one value read from a config Atticus otherwise ignores."""
+    try:
+        with open(os.path.join(codex_home(), 'config.toml')) as f: top = re.split(r'^\s*\[', f.read(), 1, flags=re.M)[0]
+    except (OSError, UnicodeDecodeError):
+        return ''
+    found = re.search(r'''^\s*model\s*=\s*["']([^"'\n]+)["']''', top, re.M)
+    return found.group(1) if found else ''
+
+
+def codex_choice(tier=None):
+    """(model, effort) for one Codex attempt. A pick Codex no longer lists falls back to config.toml's model, then to Codex's own (None)."""
+    models = {m['slug']: m for m in codex_models()}
+    picks = ([pref('codexDrawModel', '')] if tier == 'codex-show' else []) + [pref('codexModel', ''), codex_default_model()]
+    model = next((p for p in picks if isinstance(p, str) and p in models), None)
+    effort, have = CODEX_TIERS.get(tier, 'medium'), models[model]['efforts'] if model else []
+    if have and effort not in have:   # the next level up the model has, else its strongest
+        effort = next((e for e in CODEX_EFFORTS[CODEX_EFFORTS.index(effort):] if e in have), have[-1])
+    return model, effort
 
 
 def server(model=None):
@@ -5022,12 +5075,17 @@ def turn_outcome(row):
 
 
 def upgrade_available(model):
-    return (model in ('haiku', 'sonnet') and os.environ.get('ATTICUS_UI') == '1' and pref('modelSuggestions', True)
-            and client() == 'claude' and not server())
+    return (os.environ.get('ATTICUS_UI') == '1' and pref('modelSuggestions', True)
+            and (model in ('haiku', 'sonnet') and client() == 'claude' and not server() or model in CODEX_TIERS and model != 'codex-capable' and client() == 'codex'))
+
+
+def stronger_model():
+    """What "Try Most capable" retries with: Opus, or Codex's chosen model at high effort."""
+    return 'codex-capable' if client() == 'codex' else 'opus'
 
 
 def upgrade_needed(task, reply, model, turns=(), correction=False):
-    if model not in ('haiku', 'sonnet') or getattr(run, 'why', '') in ('rate_limited', 'paused'): return False
+    if not (model in ('haiku', 'sonnet') or model in CODEX_TIERS) or getattr(run, 'why', '') in ('rate_limited', 'paused'): return False
     repeated = False
     if turns and time.time() - turns[-1]['t'] < 90:
         asked = plain(task)
@@ -5048,9 +5106,9 @@ def retry_capable(prompt, task, reply, images, main_only):
     if answer != 'r': return None
     previous = run.ran[:]
     context = continuation_context(previous, getattr(run, 'observed', []))
-    checkpoint(status='running', outcome=None, model='opus', escalated=True, escalate_why='user')
+    checkpoint(status='running', outcome=None, model=stronger_model(), escalated=True, escalate_why='user')
     say('♧', 'retry')
-    result = run(prompt + context, start_ai('opus'), images, request=task, main_only=main_only)
+    result = run(prompt + context, start_ai(stronger_model()), images, request=task, main_only=main_only)
     run.ran = previous + run.ran
     run.cmds = []   # a continuation alone cannot replay the whole goal
     return result
@@ -7154,7 +7212,7 @@ def run(task, p=None, shots=(), *, request=None, main_only=False, routing_retry=
     run.why = ''   # why it failed, one fixed word for PostHog
     run.detail = {}   # which step failed (failed_tool)
     if client() == 'codex':
-        return run_codex(task, shots, request=request)
+        return run_codex(task, shots, request=request, model=TURN.get('model'))
     if client() == 'devin':
         return run_devin(task, shots, request=request)
     if client() == 'pi':
@@ -7780,11 +7838,12 @@ CODEX_FLAGS = ['--ignore-user-config', '--ignore-rules', '--dangerously-bypass-h
                '--disable', 'unified_exec_tty', '--disable', 'multi_agent', '--disable', 'apps', '--disable', 'plugins',
                '--disable', 'image_generation', '--disable', 'goals', '--disable', 'computer_use', '--disable', 'browser_use',
                '-c', 'mcp_servers={}', '-c', 'skills.include_instructions=false', '-c', 'skills.bundled.enabled=false',
-               '-c', 'web_search="live"', '-c', 'model_reasoning_effort="low"']
+               '-c', 'web_search="live"']
 
 
-def run_codex(task, shots=(), request=None):
-    """One confirmed request through `codex exec` on the user's ChatGPT plan; a PreToolUse hook sends every tool call through Atticus's gate."""
+def run_codex(task, shots=(), request=None, model=None):
+    """One confirmed request through `codex exec` on the user's ChatGPT plan; a PreToolUse hook sends every tool call through Atticus's gate.
+    model: this attempt's tier (codex_tier), turned into a model and effort by Settings → Intelligence."""
     run.cmds = run.ran = []
     run.error = ''
     run.ok = False
@@ -7800,7 +7859,9 @@ def run_codex(task, shots=(), request=None):
     atexit.register(shutil.rmtree, ask, True)
     save_request(ask, main_ask(task, request)[0])
     hook = f'ATTICUS_CLIENT=codex /bin/sh {shlex.quote(ME)} --gate || exit 2'   # a hook that cannot start blocks the call
-    args = [codex, 'exec', '--json', '--ephemeral', '--skip-git-repo-check', '--cd', ask, *CODEX_FLAGS,
+    slug, effort = codex_choice(model)
+    args = [codex, 'exec', '--json', '--ephemeral', '--skip-git-repo-check', '--cd', ask, *CODEX_FLAGS, *(['-m', slug] if slug else []),
+            '-c', f'model_reasoning_effort={json.dumps(effort)}',
             '-c', 'developer_instructions=' + json.dumps(system_prompt(ASK_FIRST if pref('safe', True) else NEVER)),
             '-c', 'hooks.PreToolUse=[{matcher=".*",hooks=[{type="command",command=' + json.dumps(hook) + ',timeout=140}]}]']
     for path, _ in shots:
@@ -9757,7 +9818,8 @@ def meeting_demo():
 def feedback(data):
     model = pref('model', 'haiku')
     model = model if model in ('haiku', 'sonnet', 'opus') else 'custom'
-    ai = f'Model: {model}\nRouting: {routing_mode()}\n' if client() == 'claude' else f'Model: set in the {client().capitalize()} CLI\n'
+    ai = f'Model: {model}\nRouting: {routing_mode()}\n' if client() == 'claude' else \
+        f'Model: {codex_choice()[0] or "Codex default"}\nRouting: {routing_mode()}\n' if client() == 'codex' else f'Model: set in the {client().capitalize()} CLI\n'
     mac = subprocess.run(['/usr/sbin/sysctl', '-n', 'hw.model'], capture_output=True, text=True).stdout.strip()
     text = str(data.get('text', '')).strip()[:4000]   # what the user typed in Settings; they see it in the preview before it goes anywhere
     body = (f'## What happened\n\n{text}\n\n' if text else '## What happened\n\n\n## What you expected\n\n\n') + ('## Atticus\n'
@@ -9907,6 +9969,8 @@ def main():
         return gate()
     if args == ['--models']:
         return print(json.dumps(models()))
+    if args == ['--codex-models']:   # Settings → Intelligence's Codex lists
+        return print(json.dumps({'list': [{'slug': m['slug'], 'name': m['name']} for m in codex_models()]}))
     if args == ['--local-servers']:
         return print(json.dumps(local_servers()))
     if args[:1] == ['--set'] and len(args) == 3:
@@ -10380,7 +10444,7 @@ def main():
         retried = retry_capable(prompt, confirmed_task, reply, images or (), main_only)
         if retried is not None:
             again, more, extra = retried
-            model, escalated, escalate_why = 'opus', True, 'user'
+            model, escalated, escalate_why = stronger_model(), True, 'user'
             if more is not None: attempt_usd.append(more)
             if TURN: TURN['attempt_usd'] = attempt_usd
             reply, cost, steps = again or reply, None if cost is None or more is None else cost + more, steps + extra

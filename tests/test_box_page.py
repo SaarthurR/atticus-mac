@@ -357,6 +357,25 @@ return {before, open, model:chip.textContent, typed:ask.value, hearing:document.
         self.assertTrue(any(isinstance(p, dict) and p.get('model') == 'capable' for p in got['posts']))
         self.assertFalse(any(isinstance(p, dict) and p.get('mic') for p in got['posts']))
 
+    def test_codex_picker_and_retry_speak_in_effort_not_claude_models(self):
+        got = self.render(r'''
+ui.models({list:['cheapest','balanced','capable'], pick:'balanced', client:'codex'});
+ui.listen(); ui.msg(''); ui.hover(true);
+await new Promise(r => setTimeout(r, 400));
+document.getElementById('model').click();
+const why = document.getElementById('modewhy'), out = {};
+document.querySelector('#models button[data-v="capable"]').dispatchEvent(new FocusEvent('focusin', {bubbles:true}));
+out.codex = why.textContent;
+ui.models({list:['cheapest','balanced','capable'], pick:'balanced'});
+document.querySelector('#models button[data-v="capable"]').dispatchEvent(new FocusEvent('focusin', {bubbles:true}));
+out.claude = why.textContent;
+return out;
+''')
+        self.assertEqual(got['result'], {'codex': 'High effort for everything. Highest plan use.', 'claude': 'Work model for everything. Highest plan use.'})
+        html = (ROOT / 'ui/ui.html').read_text()
+        self.assertIn("boxClient === 'codex' ? 'Retry this ask with high effort.", html)
+        self.assertIn("${boxClient === 'codex' ? 'High effort' : 'Opus'} uses more of your plan.", html)
+
     def test_mic_click_keeps_listening_until_typing(self):
         got = self.render(r"""
 await new Promise(r => setTimeout(r, 500));

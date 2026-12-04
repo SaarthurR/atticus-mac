@@ -658,13 +658,17 @@
   let pickTimer = 0;
   const spread = () => [...$('models').children].forEach((b, i) => { b.style.setProperty('--i', i); b.style.setProperty('--dx', $('model').offsetLeft - b.offsetLeft + 'px'); });
   // while picking: what the choice under the pointer or focus costs (Settings → Intelligence has the same words)
-  const WHY = { cheapest: 'Haiku for everything. Lightest on your plan.',
+  let boxClient = 'claude';   // st models(): Codex's modes are effort on its own model
+  const WHYS = { claude: { cheapest: 'Haiku for everything. Lightest on your plan.',
     balanced: 'Haiku for quick asks; work model otherwise.',
-    capable: 'Work model for everything. Highest plan use.' };
+    capable: 'Work model for everything. Highest plan use.' },
+    codex: { cheapest: 'Low effort for everything. Lightest on your plan.',
+    balanced: 'Low effort for quick asks; medium otherwise.',
+    capable: 'High effort for everything. Highest plan use.' } };
   const why = b => {
-    const v = $('comp').classList.contains('pick') && WHY[b?.dataset.v] ? b.dataset.v : '', e = $('modewhy');
-    if ((e.dataset.v || '') === v) return;   // the text may be translated: compare the choice
-    e.dataset.v = v; e.textContent = WHY[v] || ''; e.hidden = !v; window.i18n?.refresh(); fit();
+    const WHY = WHYS[boxClient] || WHYS.claude, v = $('comp').classList.contains('pick') && WHY[b?.dataset.v] ? b.dataset.v : '', e = $('modewhy');
+    if ((e.dataset.v || '') === v && e.dataset.c === boxClient) return;   // the text may be translated: compare the choice
+    e.dataset.v = v; e.dataset.c = boxClient; e.textContent = WHY[v] || ''; e.hidden = !v; window.i18n?.refresh(); fit();
   };
   const pickRow = on => {
     clearTimeout(pickTimer);
@@ -1323,7 +1327,7 @@
       this.upgradeClear(); t.dataset.upgrade = '1';
       const d = document.createElement('div'); d.className = 'upgrade';
       d.innerHTML = '<span>Not what you wanted?</span><button>Try Most capable</button><button>Don’t remind me</button>';
-      d.querySelector('button').title = 'Retry this ask with Opus. Uses more of your plan.';
+      d.querySelector('button').title = boxClient === 'codex' ? 'Retry this ask with high effort. Uses more of your plan.' : 'Retry this ask with Opus. Uses more of your plan.';
       d.querySelectorAll('button').forEach((b, i) => b.onclick = e => {
         e.stopPropagation(); if (!d.isConnected) return;
         d.remove(); post({upgrade:{id,action:i?'off':'try'}}); fit();
@@ -1341,7 +1345,7 @@
     upgradeKeepOffer() {
       const id = upgradeKeep; upgradeKeep = null; if (!id || !turn()) return;
       const d = document.createElement('div'); d.className = 'upgrade';
-      d.innerHTML = '<span>Opus uses more of your plan.</span><button>Keep using it</button><button>Just this once</button>';
+      d.innerHTML = `<span>${boxClient === 'codex' ? 'High effort' : 'Opus'} uses more of your plan.</span><button>Keep using it</button><button>Just this once</button>`;
       d.querySelectorAll('button').forEach((b, i) => b.onclick = e => {
         e.stopPropagation(); if (!d.isConnected) return;
         d.remove(); if (!i) post({upgrade:{id,action:'keep'}}); fit();
@@ -1454,7 +1458,8 @@
     },
     language(value) { window.i18n?.setLanguage(value); },
     mode(safe) { $('mode').classList.toggle('on', !safe); },
-    models({ list, pick }) {   // Claude's models, or the custom server's; none for a client without a choice
+    models({ list, pick, client = 'claude' }) {   // Claude's models, or the custom server's, or Codex's effort modes; none for a client without a choice
+      boxClient = client;
       const name = v => ({cheapest: 'Cheapest', balanced: 'Balanced', capable: 'Most capable'})[v] || (/^(haiku|sonnet|opus)$/.test(v) ? v[0].toUpperCase() + v.slice(1) : v);
       $('model').hidden = !list.length; $('model').textContent = name(pick); window.i18n?.refresh();
       $('models').replaceChildren(...list.map(v => { const b = document.createElement('button'); b.dataset.v = v; b.textContent = name(v); b.classList.toggle('on', v === pick); b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', v === pick); return b; }));
