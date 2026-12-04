@@ -316,10 +316,14 @@ else:
 """)
             fake.chmod(0o755)
             (root / 'settings.json').write_text(json.dumps({'meetingSummary': True}))
+            # atticus.py puts Homebrew's bin ahead of ~/.claude/local on import: a Mac with Claude Code from Homebrew ran the real one
+            runner = root / 'run.py'
+            runner.write_text("import atticus,os,sys\nos.environ['PATH']=sys.argv[1]+os.pathsep+os.environ['PATH']\n"
+                              "sys.argv=[atticus.ME,'--meeting-gather']\natticus.main()\n")
             ready, survived = root / 'ready', root / 'survived'
-            p = subprocess.Popen([sys.executable, atticus.ME, '--meeting-gather'], stdin=subprocess.PIPE,
+            p = subprocess.Popen([sys.executable, str(runner), str(bindir)], stdin=subprocess.PIPE,
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True,
-                                 env={**os.environ, 'HOME': str(root), 'ATTICUS_DIR': str(root),
+                                 env={**os.environ, 'HOME': str(root), 'ATTICUS_DIR': str(root), 'PYTHONPATH': str(Path(atticus.ME).parent),
                                       'READY': str(ready), 'SURVIVED': str(survived)})
             self.addCleanup(lambda: p.poll() is None and p.kill())
             p.stdin.write(json.dumps({'event': {'title': 'Pilot'}, 'text': 'Notes'}))
