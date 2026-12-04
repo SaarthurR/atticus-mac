@@ -470,6 +470,8 @@ return {lines,translated,fits};
     def test_codex_gets_intelligence_modes_and_its_own_model_lists(self):
         out = self.page("""st.load({prefs:{client:'codex',hotkeyLabel:'⌃⌥Space',routing:'balanced',codexModel:'sol',codexDrawModel:'retired'}});
             const row=k=>document.querySelector(`[data-k=${k}]`).closest('.row'), sel=k=>document.querySelector(`select[data-k=${k}]`);
+            const unlisted=[row('codexModel').hidden,row('codexDrawModel').hidden,!row('routing').hidden];
+            st.codexModels({list:[]}); unlisted.push(row('codexModel').hidden,row('codexDrawModel').hidden);
             st.codexModels({list:[{slug:'sol',name:'Sol'},{slug:'astra',name:'Astra'}]});
             const shown=['routing','modelSuggestions','codexModel','codexDrawModel','model','drawModel'].map(k=>!row(k).hidden);
             const picked=[sel('codexModel').value,sel('codexDrawModel').value,[...sel('codexModel').options].map(o=>o.textContent),$('routingwhy').textContent];
@@ -477,8 +479,9 @@ return {lines,translated,fits};
             document.querySelector('[data-k=routing] [data-v=capable]').click();
             const capable=[$('routingwhy').textContent,row('codexDrawModel').classList.contains('dim'),!row('codexModel').classList.contains('dim')];
             st.load({prefs:{client:'pi',hotkeyLabel:'⌃⌥Space'}});
-            return {shown,picked,capable,pi:[$('models').hidden,row('codexModel').hidden]};""")
+            return {unlisted,shown,picked,capable,pi:[$('models').hidden,row('codexModel').hidden]};""")
         r = out['result']
+        self.assertEqual(r['unlisted'], [True, True, True, True, True])   # no list (yet, or a missing cache): no picker, Intelligence modes still shown
         self.assertEqual(out['posts'].count({'do': 'codexModels'}), 1)   # asked once, when Codex's rows first show
         self.assertEqual(r['shown'], [True, True, True, True, False, False])   # Claude's Sonnet/Opus rows stay hidden
         self.assertEqual(r['picked'], ['sol', '', ['Codex default', 'Sol', 'Astra'], 'Low effort for quick asks; medium otherwise.'])

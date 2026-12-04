@@ -677,9 +677,12 @@ def codex_models():
         found = [m for m in models if isinstance(m, dict) and isinstance(m.get('slug'), str) and re.fullmatch(r'[\w.:-]{1,80}', m['slug'])
                  and not m['slug'].startswith('-') and m.get('visibility') == 'list' and isinstance(m.get('input_modalities'), list) and 'image' in m['input_modalities']]
         found.sort(key=lambda m: m.get('priority') if type(m.get('priority')) is int else 999)
+        def efforts(m):   # the levels Codex lists for the model, only known ones, weakest first
+            levels = m.get('supported_reasoning_levels') if isinstance(m.get('supported_reasoning_levels'), list) else []
+            listed = {l['effort'] for l in levels if isinstance(l, dict) and isinstance(l.get('effort'), str)}
+            return [e for e in CODEX_EFFORTS if e in listed]
         return [{'slug': m['slug'], 'name': m['display_name'] if isinstance(m.get('display_name'), str) and m['display_name'].strip() else m['slug'],
-                 'efforts': [e for e in CODEX_EFFORTS if any(isinstance(l, dict) and l.get('effort') == e for l in (m.get('supported_reasoning_levels') if isinstance(m.get('supported_reasoning_levels'), list) else []))]}
-                for m in found]
+                 'efforts': efforts(m)} for m in found]
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return []
 
@@ -4927,7 +4930,12 @@ def report(task, reply, ran, secs, why):
     """Settings → Help improve Atticus (off until the user says yes): a task that failed goes to the maker, cleaned."""
     if POSTHOG_KEY and pref('improve', False) and os.environ.get('ATTICUS_LIVE') != '1':
         posthog('task_failed', {'task': clean(task), 'reply': clean(reply), 'steps': [clean(c) for c in list(ran)[:12]], 'why': why,
-                                'secs': round(secs, 1), 'model': pref('model', 'haiku')})
+                                'secs': round(secs, 1), 'model': telemetry_model(pref('model', 'haiku'))})
+
+
+def telemetry_model(model):
+    """One fixed word for PostHog: codex for any Codex ask, Claude's own model, else custom (a server's model name is the user's)."""
+    return 'codex' if client() == 'codex' else model if model in ('haiku', 'sonnet', 'opus') else 'custom'
 
 
 def report_error(kind, **props):
@@ -4975,7 +4983,7 @@ def report_worker_failure(worker, model, why, error='', detail=None):
     if why in ('cancelled', 'paused'): return
     setup = why in ('setup_needed', 'provider_needed', 'model_missing', 'server_rejected', 'signed_out', 'too_long', 'plan_limit', 'billing', 'rate_limited', 'offline', 'unavailable', 'sandbox')
     hint = re.search(ERROR_HINT, str(error or ''))
-    report_error('setup' if setup else 'worker_exit', worker=worker, model=model if model in ('haiku', 'sonnet', 'opus') else 'custom', why=why,
+    report_error('setup' if setup else 'worker_exit', worker=worker, model=telemetry_model(model), why=why,
                  **({'hint': hint[0][:40]} if hint and not setup else {}), **(detail if isinstance(detail, dict) and not setup else {}))
 
 
@@ -7841,9 +7849,9 @@ CODEX_FLAGS = ['--ignore-user-config', '--ignore-rules', '--dangerously-bypass-h
                '-c', 'web_search="live"']
 
 
-def run_codex(task, shots=(), request=None, model=None):
+def run_codex(task, shots=(), request=None, model=None, default=False):
     """One confirmed request through `codex exec` on the user's ChatGPT plan; a PreToolUse hook sends every tool call through Atticus's gate.
-    model: this attempt's tier (codex_tier), turned into a model and effort by Settings → Intelligence."""
+    model: this attempt's tier (codex_tier), turned into a model and effort by Settings → Intelligence. default: no -m, Codex's own model."""
     run.cmds = run.ran = []
     run.error = ''
     run.ok = False
@@ -7859,7 +7867,7 @@ def run_codex(task, shots=(), request=None, model=None):
     atexit.register(shutil.rmtree, ask, True)
     save_request(ask, main_ask(task, request)[0])
     hook = f'ATTICUS_CLIENT=codex /bin/sh {shlex.quote(ME)} --gate || exit 2'   # a hook that cannot start blocks the call
-    slug, effort = codex_choice(model)
+    slug, effort = (None, CODEX_TIERS.get(model, 'medium')) if default else codex_choice(model)
     args = [codex, 'exec', '--json', '--ephemeral', '--skip-git-repo-check', '--cd', ask, *CODEX_FLAGS, *(['-m', slug] if slug else []),
             '-c', f'model_reasoning_effort={json.dumps(effort)}',
             '-c', 'developer_instructions=' + json.dumps(system_prompt(ASK_FIRST if pref('safe', True) else NEVER)),
@@ -7918,7 +7926,13 @@ def run_codex(task, shots=(), request=None, model=None):
         run.error = clean(detail)
         run.why = 'outdated' if re.search(r'unexpected argument|unknown feature flag', detail, re.I) else failure_why(detail) if started else 'setup_needed'   # no thread: a broken install, not a model error
         reason = clean(detail) or f'exit code {p.returncode}'
-        if run.why in ('signed_out', 'model_missing') or re.search(r'not supported when using Codex with a ChatGPT account', detail):
+        model_gone = run.why == 'model_missing' or re.search(r'not supported when using Codex with a ChatGPT account|model_not_found', detail)
+        if model_gone and slug and not cmds:   # a picked model Codex stopped offering since its list was read: once more on Codex's own
+            if p.stdout: p.stdout.close()
+            errors.close()
+            run.why, run.detail = '', {}
+            return run_codex(task, shots, request, model, default=True)
+        if run.why in ('signed_out', 'model_missing') or model_gone:
             run.why = 'signed_out' if run.why == 'signed_out' else 'model_missing'
             say('!', 'setup')
             reply = 'Codex needs you to sign in again. Open Atticus Settings, choose Set Up, then try again.' if run.why == 'signed_out' else \
@@ -9818,8 +9832,11 @@ def meeting_demo():
 def feedback(data):
     model = pref('model', 'haiku')
     model = model if model in ('haiku', 'sonnet', 'opus') else 'custom'
-    ai = f'Model: {model}\nRouting: {routing_mode()}\n' if client() == 'claude' else \
-        f'Model: {codex_choice()[0] or "Codex default"}\nRouting: {routing_mode()}\n' if client() == 'codex' else f'Model: set in the {client().capitalize()} CLI\n'
+    if client() == 'codex':   # a work ask's model and effort; Routing says when quick asks drop to low
+        slug, effort = codex_choice(codex_tier())
+        ai = f'Model: {slug or "Codex default"}\nEffort: {effort}\nRouting: {routing_mode()}\n'
+    else:
+        ai = f'Model: {model}\nRouting: {routing_mode()}\n' if client() == 'claude' else f'Model: set in the {client().capitalize()} CLI\n'
     mac = subprocess.run(['/usr/sbin/sysctl', '-n', 'hw.model'], capture_output=True, text=True).stdout.strip()
     text = str(data.get('text', '')).strip()[:4000]   # what the user typed in Settings; they see it in the preview before it goes anywhere
     body = (f'## What happened\n\n{text}\n\n' if text else '## What happened\n\n\n## What you expected\n\n\n') + ('## Atticus\n'

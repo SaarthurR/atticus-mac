@@ -7970,7 +7970,7 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
         if k == "meetingNudge", v as? Bool == true, EKEventStore.authorizationStatus(for: .event) != .fullAccess {
             calendar.requestFullAccessToEvents { ok, _ in if !ok { DispatchQueue.main.async { Prefs.set("meetingNudge", false); settings.push() } } }
         }
-        if ["routing", "model", "client", "apiBase", "apiKey", "apiModel"].contains(k) {   // a new key must not reuse a worker started with the old one
+        if ["routing", "model", "client", "apiBase", "apiKey", "apiModel", "codexModel", "codexDrawModel"].contains(k) {   // a new key must not reuse a worker started with the old one
             if k == "client" || k == "apiBase" { refresh() }   // Account's row: the new provider's sign-in, not the old one's
             app.dismissUpgrade()
             app.unwarm(); app.js("models", app.modelChoices())

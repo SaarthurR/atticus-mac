@@ -600,7 +600,7 @@
   const esc = t => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));   // for text put into innerHTML
   const post = m => window.webkit?.messageHandlers.st.postMessage(m);
   let P = {};
-  let codexAsked = false;   // Intelligence asked Atticus for Codex's model list on this page
+  let codexAsked = false, codexListed = false;   // Intelligence asked Atticus for Codex's model list on this page; it named at least one
   let hotkeyTaken = false, dictateHotkeyTaken = false;   // another app owns a saved shortcut, so it does nothing
   const shortcutHint = () => hotkeyTaken ? 'Another app uses this shortcut. Change it to use Atticus.' : P.talkMode === 'toggle' ? 'Press to listen. Press again to send.' : 'Hold it, talk, let go.';
   const set = (k, v) => { P[k] = v; post({ do: 'set', k, v }); paint(); if (k === 'uiLanguage') window.i18n?.setLanguage(v); };
@@ -922,7 +922,7 @@
     ['routing', 'modelSuggestions'].forEach(k => document.querySelector(`[data-k=${k}]`).closest('.row').hidden = !claudeModels && !codex);
     document.querySelector('[data-k=drawModel]').closest('.row').hidden = !claudeModels;   // Claude's own models
     document.querySelector('[data-k=model]').closest('.row').hidden = !claudeModels || P.routing === 'cheapest';
-    $('codexModelRow').hidden = $('codexDrawRow').hidden = !codex;
+    $('codexModelRow').hidden = $('codexDrawRow').hidden = !codex || !codexListed;   // no list to pick from: Codex runs its default
     if (codex && !codexAsked) { codexAsked = true; post({ do: 'codexModels' }); }
     dim('drawModel', P.routing !== 'balanced'); dim('codexDrawModel', P.routing !== 'balanced');
     $('modelsheading').hidden = $('models').hidden = !claudeModels && !codex;
@@ -1221,7 +1221,7 @@
     codexModels({ list = [] }) {   // Codex's own list; the empty choice runs config.toml's model, else Codex's
       const fill = (k, first) => document.querySelector(`select[data-k=${k}]`).replaceChildren(new Option(first, ''), ...list.map(m => new Option(m.name, m.slug)));
       fill('codexModel', 'Codex default'); fill('codexDrawModel', 'Same as work model');
-      paint();
+      codexListed = list.length > 0; paint();
     },
     local(list) {
       const found = !P.apiBase && list[0], row = $('localserver'); row.hidden = !found;
