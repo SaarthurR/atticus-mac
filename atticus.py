@@ -7926,7 +7926,7 @@ def run_codex(task, shots=(), request=None, model=None, default=False):
         run.error = clean(detail)
         run.why = 'outdated' if re.search(r'unexpected argument|unknown feature flag', detail, re.I) else failure_why(detail) if started else 'setup_needed'   # no thread: a broken install, not a model error
         reason = clean(detail) or f'exit code {p.returncode}'
-        model_gone = run.why == 'model_missing' or re.search(r'not supported when using Codex with a ChatGPT account|model_not_found', detail)
+        model_gone = run.why == 'model_missing' or re.search(r'not supported when using Codex with a ChatGPT account|model_not_found', detail, re.I)
         if model_gone and slug and not cmds:   # a picked model Codex stopped offering since its list was read: once more on Codex's own
             if p.stdout: p.stdout.close()
             errors.close()
@@ -10405,7 +10405,8 @@ def main():
     if handed_off(): return
     if not wait_commit() or cancelled(): return
     previous = []
-    final = getattr(run, 'why', '') in ('plan_limit', 'too_long', 'signed_out', 'setup_needed', 'provider_needed', 'outdated', 'paused')   # another run or model can't lift these
+    final_why = ('plan_limit', 'too_long', 'signed_out', 'setup_needed', 'provider_needed', 'model_missing', 'outdated', 'paused')   # another run or model can't lift these
+    final = getattr(run, 'why', '') in final_why
     # One continuation, including CLI asks; no task classifier or second fast-path call.
     if offer_model and not final and (reply.rstrip().endswith(('[sonnet]', '[explain]')) or not run.ok and run.work):   # a trailing [sonnet]: the model stopped short of a reachable goal
         explain = reply.rstrip().endswith('[explain]')
@@ -10446,7 +10447,7 @@ def main():
         steps += extra
         if cancelled(): return
     provisional = None
-    final = getattr(run, 'why', '') in ('plan_limit', 'too_long', 'signed_out', 'setup_needed', 'provider_needed', 'outdated', 'paused')
+    final = getattr(run, 'why', '') in final_why
     offer_upgrade = not final and upgrade_needed(confirmed_task, reply, model, turns, correction=fix)
     if offer_upgrade:
         restore_focus(app, task, run.ran)

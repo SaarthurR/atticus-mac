@@ -637,7 +637,7 @@ print(json.dumps({{"type": "result", "is_error": True, "result": "Authentication
                 self.assertEqual(brain.call_count, runs)
 
     def test_plan_limits_skip_the_retry_card(self):
-        for why, offered in (('plan_limit', False), ('too_long', False), ('provider_needed', False), ('outdated', False), ('rate_limited', True), ('stopped', True)):
+        for why, offered in (('plan_limit', False), ('too_long', False), ('provider_needed', False), ('model_missing', False), ('outdated', False), ('rate_limited', True), ('stopped', True)):
             with self.subTest(why=why):
                 brain = unittest.mock.Mock(return_value=('Claude: You’ve hit your weekly limit · resets 3pm', 0, []))
                 brain.ok = False; brain.cmds = brain.ran = brain.observed = []; brain.handoff = None; brain.handoffs = []; brain.work = False; brain.why = why
@@ -1458,6 +1458,8 @@ print(json.dumps({{'type':'turn.completed','usage':{{}}}}))
             with prefs(codexModel='astra', codexDrawModel='sol'):
                 self.assertEqual(atticus.codex_choice('codex-show'), ('sol', 'medium'))
                 self.assertEqual(atticus.codex_choice('codex-work'), ('astra', 'medium'))
+            with prefs(codexModel='odd'):
+                self.assertEqual(atticus.codex_choice('codex-capable'), ('odd', 'low'))   # odd tops out at low: its strongest
             with prefs(codexModel='retired', codexDrawModel=['not', 'a', 'name']):
                 self.assertEqual(atticus.codex_choice('codex-show'), ('astra', 'medium'))   # gone from Codex: its default
         with tempfile.TemporaryDirectory() as root, self.codex_home(root, models=[]), prefs(codexModel='astra'):
@@ -1516,6 +1518,9 @@ print(json.dumps({{'type':'turn.completed','usage':{{}}}}))
         self.assertEqual([('-m' in a, a[a.index('-m') + 1] if '-m' in a else None) for a in launched], [(True, 'sol'), (False, None)])
         self.assertTrue(all('model_reasoning_effort="high"' in a for a in launched))   # the retry keeps the tier's effort
         say.assert_not_called()
+        upper_gone = [{'type': 'thread.started', 'thread_id': 'fixture'}, {'type': 'turn.failed', 'error': {'message': 'MODEL_NOT_FOUND: sol'}}]
+        reply, launched, _ = attempt(None, [upper_gone, done])
+        self.assertEqual((reply, len(launched), atticus.run.ok), ('Done.', 2, True))
         reply, launched, _ = attempt(None, [gone, gone])
         self.assertEqual((len(launched), atticus.run.why), (2, 'model_missing'))   # once, never a loop
         self.assertIn('Update Codex', reply)
@@ -1525,13 +1530,14 @@ print(json.dumps({{'type':'turn.completed','usage':{{}}}}))
         self.assertEqual((len(launched), atticus.run.why), (1, 'model_missing'))   # a command already ran: never redo the ask
 
     def test_codex_telemetry_and_diagnostics_name_codex(self):
-        with patch.object(atticus, 'telemetry_enabled', return_value=True), patch.object(atticus, 'posthog') as sent:
-            with patch.object(atticus, 'pref', side_effect=lambda k, d: 'codex' if k == 'client' else d):
+        with patch.object(atticus, 'telemetry_enabled', return_value=True), patch.object(atticus, 'POSTHOG_KEY', 'fixture-token'), patch.object(atticus, 'posthog') as sent:
+            with patch.object(atticus, 'pref', side_effect=lambda k, d: {'client': 'codex', 'improve': True}.get(k, d)):
                 atticus.report_worker_failure('codex', 'codex-work', 'stopped')
+                atticus.report('fixture', 'failed', (), 1, 'error')
             with patch.object(atticus, 'pref', side_effect=lambda k, d: d):
                 atticus.report_worker_failure('claude', 'sonnet', 'stopped')
                 atticus.report_worker_failure('claude', 'qwen3:4b', 'stopped')   # a server's model name is the user's
-        self.assertEqual([c.args[1]['model'] for c in sent.call_args_list], ['codex', 'sonnet', 'custom'])
+        self.assertEqual([c.args[1]['model'] for c in sent.call_args_list], ['codex', 'codex', 'sonnet', 'custom'])
         with tempfile.TemporaryDirectory() as root, self.codex_home(root), \
              patch.object(atticus, 'pref', side_effect=lambda k, d: {'client': 'codex', 'codexModel': 'sol', 'routing': 'capable'}.get(k, d)):
             self.assertIn('AI client: codex\nModel: sol\nEffort: high\nRouting: capable\n', atticus.feedback({})['body'])
@@ -1542,6 +1548,24 @@ print(json.dumps({{'type':'turn.completed','usage':{{}}}}))
             self.assertEqual([atticus.upgrade_available(m) for m in ('codex-quick', 'codex-work', 'codex-show', 'codex-capable', 'haiku')],
                              [True, True, True, False, False])
             self.assertEqual(atticus.stronger_model(), 'codex-capable')
+            atticus.run.ok, atticus.run.why, atticus.run.ran, atticus.run.observed = False, 'stopped', [], []
+            self.assertTrue(atticus.upgrade_needed('fixture ask', 'Could not finish.', 'codex-work'))
+            self.assertFalse(atticus.upgrade_needed('fixture ask', 'Could not finish.', 'codex-capable'))
+            with patch.dict(atticus.TURN, {'model': 'codex-work', 'id': 'fixture', 'status': 'running', '_started': time.time()}, clear=True), \
+                 patch.object(atticus, 'append_log'), patch.object(atticus, 'say'), \
+                 patch.object(atticus, 'ask_user', return_value='r'), \
+                 patch.object(atticus, 'run_codex', return_value=('Stronger answer.', 0, [])) as codex_run:
+                retried = atticus.retry_capable('context', 'fixture ask', 'Could not finish.', (), False)
+            self.assertEqual(retried, ('Stronger answer.', 0, []))
+            self.assertEqual(codex_run.call_args.kwargs['model'], 'codex-capable')
+        with patch.dict(os.environ, {'ATTICUS_UI': '1'}):
+            for mode in ('balanced', 'capable'):
+                with self.subTest(mode=mode):
+                    brain, _, ask, _ = self.routing_ask({'client': 'codex', 'routing': mode},
+                                                        [('Codex could not use its model. Update Codex, then try again.', False, [])],
+                                                        why='model_missing')
+                    self.assertEqual(brain.call_count, 1)
+                    ask.assert_not_called()
         with patch.dict(os.environ, {'ATTICUS_UI': '1'}), patch.object(atticus, 'pref', side_effect=lambda k, d: d):
             self.assertEqual((atticus.upgrade_available('codex-work'), atticus.upgrade_available('haiku'), atticus.stronger_model()), (False, True, 'opus'))
 
