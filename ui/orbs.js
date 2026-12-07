@@ -920,7 +920,7 @@ const tex = (src, block) => {
   return box;
 };
 const math = (src, block) => { try { return tex(src.trim(), block); } catch { return el('span', block ? 'tex block' : 'tex', src.trim()); } };   // unreadable TeX: show what the model wrote
-// Plip explain.py (MIT, LICENSE-Plip): adapted bounded declarative input; its diagram/3D renderer has no plotter.
+// Plip explain.py (MIT, licenses/Plip.txt): adapted bounded declarative input; its diagram/3D renderer has no plotter.
 // Expressions are parsed as arithmetic, never executed as JavaScript.
 const graphFunction = source => {
   if (typeof source !== 'string' || source.length > 160) throw Error('expression');
@@ -1132,7 +1132,7 @@ const shut = s => {   // a streamed line waits at a **bold, `code, [link or $mat
 };
 export { MML, markdown, shut };
 
-// Plip buddy/results.py link_title (MIT; LICENSE-Plip), shared by source chips and made cards.
+// Plip buddy/results.py link_title (MIT; licenses/Plip.txt), shared by source chips and made cards.
 function linkTitle(title, url) {
   let parsed; try { parsed = new URL(url); } catch {}
   const host = (parsed?.hostname || '').replace(/^www\./, '');

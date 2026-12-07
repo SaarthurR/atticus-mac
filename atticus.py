@@ -3192,7 +3192,7 @@ def move_target(t):
     return app, 'center' if where == 'middle' else where, screen
 
 
-# Adapted from Plip 0.12.1 buddy/gesture.py and geometry.py (MIT; LICENSE-Plip).
+# Adapted from Plip 0.12.1 buddy/gesture.py and geometry.py (MIT; licenses/Plip.txt).
 import math
 from dataclasses import dataclass
 

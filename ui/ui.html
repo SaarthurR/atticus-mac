@@ -16,7 +16,7 @@
     background: Canvas; color: CanvasText; padding: 3px 6px; border-radius: 4px; font: 11px -apple-system, sans-serif; pointer-events: none; }
   :root { color-scheme: dark; --fg2: rgb(var(--gray-78-rgb)); --accent: rgb(var(--blue-dark-rgb));
     /* motion: the same tokens in every page and in Atticus.swift's Motion. Plip's ease [.32,.72,0,1] and its Island spring
-       (stiffness 420, damping 34, mass 0.9) sampled over --t-slow (MIT, LICENSE-Plip) */
+       (stiffness 420, damping 34, mass 0.9) sampled over --t-slow (MIT, licenses/Plip.txt) */
     --t-fast: 120ms; --t-base: 200ms; --t-slow: 280ms; --ease: cubic-bezier(.32,.72,0,1);
     --spring: linear(0, .057, .184, .334, .48, .61, .717, .801, .865, .912, .946, .969, .984, .993, .999, 1.002, 1); }
   html, body { margin: 0; background: transparent; overflow: hidden; -webkit-user-select: none; cursor: default;
@@ -504,7 +504,7 @@
     const n = $('dn'); n.className = ok ? 'dn tick' : 'dn'; n.textContent = s; fit(false); return n;
   };
   const dictateMode = on => {
-    foldBox(false);
+    foldBox(false, () => fit());   // the unfold puts back the scroll from before a drawing minimized the box; the new ask's turn then follows to the bottom again
     document.body.classList.toggle('dictate', !!on); document.body.classList.remove('locked', 'hearing'); $('thread').querySelectorAll('.turn.dict').forEach(e => e.remove());
     for (const b of $('dictwave').children) b.style.height = ''; pill('');
     if (!on && listening) { listening = false; setState('breathing'); status(''); boost = 1; $('orb').style.transform = ''; }   // Esc on a dictation that heard nothing: the box under it is not listening

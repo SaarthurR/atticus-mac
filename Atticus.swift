@@ -1617,7 +1617,8 @@ final class DrawingView: NSView {
                 ?? ScreenDrawing.labelBox(pill,at:anchor,keepOff:keep,in:screen.insetBy(dx:6,dy:6))
             guard !placed.isNull else { deferredLabels.append(shape.text ?? ""); continue }
             labels[i] = (text,image,placed,textSize,anchor)
-            if let c = connection { connections[c.0,default:[:]][c.1] = placed }
+            // a pill pushed off its arrow's end gets a leader; the arrow keeps the line it was given (a number line once bent toward its moved name)
+            if let c = connection, ScreenDrawing.holdsEnd(placed,end:c.2,other:c.3) { connections[c.0,default:[:]][c.1] = placed }
         }
         var drawn = CGRect.null, pen: CFTimeInterval = 0, start = CACurrentMediaTime()
         var rendered: [Int:CGRect] = [:], currentShape = 0
@@ -2178,6 +2179,11 @@ final class ScreenDrawing {
         let t = min(dx == 0 ? .infinity : box.width/2/abs(dx),dy == 0 ? .infinity : box.height/2/abs(dy))
         guard t.isFinite else { return CGPoint(x:box.midX,y:box.midY) }
         return CGPoint(x:box.midX+dx*t,y:box.midY+dy*t)
+    }
+    static func holdsEnd(_ box: CGRect, end p: CGPoint, other: CGPoint) -> Bool {   // the arrow can start at this pill without moving far or turning
+        let tip = boxEdge(box,toward:other)
+        let turn = abs(remainder(atan2(other.y-tip.y,other.x-tip.x) - atan2(other.y-p.y,other.x-p.x), 2 * .pi))
+        return hypot(tip.x-p.x,tip.y-p.y) <= 30 && turn <= 8 * .pi/180
     }
     static func arrowLabelBox(_ size: CGSize, at p: CGPoint, away other: CGPoint, keepOff: [CGRect], in area: CGRect) -> CGRect {
         let dx = p.x-other.x, dy = p.y-other.y
@@ -2958,7 +2964,7 @@ final class MiniScreen: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 }
 
-// Adapted from Plip buddy/ink_macos.py Pen (MIT; LICENSE-Plip). Global Quartz samples.
+// Adapted from Plip buddy/ink_macos.py Pen (MIT; licenses/Plip.txt). Global Quartz samples.
 final class TalkPen: NSView {
     var samples: [[Double]] = []
     var windows: [NSPanel] = []
@@ -3699,7 +3705,7 @@ func boxWidth(_ saved: Double, _ bounds: NSRect) -> CGFloat {
 }
 
 // One set of timings for every native fade and resize; the pages use the same values (--t-fast, --t-base, --t-slow, --ease).
-// The ease is Plip's page and step curve [0.32, 0.72, 0, 1] (MIT, LICENSE-Plip). Reduce Motion: fades stay, frames just change.
+// The ease is Plip's page and step curve [0.32, 0.72, 0, 1] (MIT, licenses/Plip.txt). Reduce Motion: fades stay, frames just change.
 enum Motion {
     static let fast = 0.12, base = 0.2, slow = 0.28
     static let ease = CAMediaTimingFunction(controlPoints: 0.32, 0.72, 0, 1)
@@ -9123,7 +9129,7 @@ final class MeetingCopilot: NSObject, WKScriptMessageHandler {
 }
 
 // MARK: - Hands (AX first; Quartz only when an app has no accessibility action)
-// Hands traversal, ranking and action fallbacks adapt ideas from Plip; see LICENSE-Plip.
+// Hands traversal, ranking and action fallbacks adapt ideas from Plip; see licenses/Plip.txt.
 enum Hands {
     struct Failure: Error { let message: String; init(_ message: String) { self.message = message } }
     struct Node: Codable {

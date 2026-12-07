@@ -5,7 +5,7 @@
 /*TOKENS*/
   :root {
     color-scheme: light dark;
-    /* motion: the same tokens in every page and in Atticus.swift's Motion (Plip's ease and Island spring, MIT, LICENSE-Plip) */
+    /* motion: the same tokens in every page and in Atticus.swift's Motion (Plip's ease and Island spring, MIT, licenses/Plip.txt) */
     --t-fast: 120ms; --t-base: 200ms; --t-slow: 280ms; --ease: cubic-bezier(.32,.72,0,1);
     --spring: linear(0, .057, .184, .334, .48, .61, .717, .801, .865, .912, .946, .969, .984, .993, .999, 1.002, 1);
     --hover: color-mix(in srgb, var(--fg) 4%, var(--card)); --lift: .96;   /* --hover is opaque: floating row actions mask text with it */
@@ -818,7 +818,7 @@
   document.addEventListener('pointerdown', e => { if (!e.target.closest('#change,#dictatechange')) cancelRecord(); });
 
   document.querySelectorAll('.seg[data-k],input[data-k],select[data-k]').forEach(e=>{if(e.matches('.seg'))e.setAttribute('role','radiogroup');if(!e.hasAttribute('aria-label')&&!e.hasAttribute('aria-labelledby'))e.setAttribute('aria-label',e.closest('.row')?.querySelector('.t b')?.textContent||e.dataset.k)});
-  // Plip web/index.html Segmented (d_), MIT, LICENSE-Plip: one tab stop; arrow keys select and wrap.
+  // Plip web/index.html Segmented (d_), MIT, licenses/Plip.txt: one tab stop; arrow keys select and wrap.
   document.querySelectorAll('.seg').forEach(g => {
     g.querySelectorAll('button').forEach(b => b.setAttribute('role', 'radio'));
     g.onkeydown = e => {

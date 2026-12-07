@@ -1153,6 +1153,11 @@ if let main = NSScreen.screens.first {
     precondition(boardView.hits.count == 2 && boardView.layer!.sublayers!.compactMap { $0 as? CATextLayer }.first!.opacity == 0.7,"Board lines are not selectable, or the earlier line is not quieter")
 }
 
+let screenA0 = CGRect(x:0,y:0,width:1512,height:944)
+// a pill at its arrow's end holds it; one pushed aside (a number line's name, Dec 6) leaves the arrow straight
+let end = CGPoint(x:300,y:300), far = CGPoint(x:800,y:300), pillSize = CGSize(width:90,height:22)
+precondition(ScreenDrawing.holdsEnd(ScreenDrawing.arrowLabelBox(pillSize,at:end,away:far,keepOff:[],in:screenA0),end:end,other:far),"A pill at its arrow's end did not take the end")
+precondition(!ScreenDrawing.holdsEnd(CGRect(x:312,y:245,width:90,height:22),end:end,other:far),"A pill pushed above the line still bent the arrow toward it")
 let screenA = CGRect(x:0,y:0,width:1512,height:944), screenB = CGRect(x:1512,y:0,width:1920,height:1050), box = CGRect(x:14,y:800,width:340,height:120)
 precondition(ScreenDrawing.clearSpot(box,avoiding:[CGRect(x:600,y:300,width:100,height:100)],in:[screenA,screenB]) == box.origin,"A clear box moved")
 let covering = CGRect(x:0,y:780,width:400,height:100), spot = ScreenDrawing.clearSpot(box,avoiding:[covering],in:[screenA,screenB])!

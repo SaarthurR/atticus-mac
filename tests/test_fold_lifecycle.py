@@ -12,7 +12,7 @@ DRIVER = r'''
 box.ready = { DispatchQueue.global().async {
     var out: [String: Any] = [:]
     func js(_ s: String) { _ = eval(s + "; 1") }
-    func state() -> [String: Any] { ["panel": panelH(), "card": card(), "folded": eval("document.body.classList.contains('folded')") as? Bool ?? false, "status": eval("document.getElementById('status').textContent") as? String ?? ""] }
+    func state() -> [String: Any] { ["panel": panelH(), "card": card(), "folded": eval("document.body.classList.contains('folded')") as? Bool ?? false, "status": eval("document.getElementById('status').textContent") as? String ?? "", "gap": eval("(t => t.scrollHeight - t.scrollTop - t.clientHeight)(document.getElementById('thread'))") as? Double ?? -1] }
     js("ui.autoMinimize(true); ui.visible(true)"); wait(0.6)
     for gap in [0.0, 0.05, 0.35] {
         js("ui.reset(); ui.listen(); ui.words('First question'); ui.think()"); wait(0.5)
@@ -36,6 +36,11 @@ box.ready = { DispatchQueue.global().async {
     js("ui.drawing(false)")
     js("ui.upgrade('retry'); ui.upgradeStarted('retry'); ui.line('… Stronger answer arrives and'); ui.line('✓ Stronger answer.'); ui.finished()"); wait(0.7)
     out["retry"] = state()
+    // Dec 6: the next ask after a drawing minimized the box unfolded to the old scroll spot, so the new words sat below the edge
+    js("ui.reset()"); for n in 1...3 { js("ui.listen(); ui.words('Long \(n)'); ui.line('✓ ' + 'A long answer that fills the box. '.repeat(40)); ui.finished()"); wait(0.4) }
+    js("ui.listen(); ui.words('Draw it'); ui.think(); ui.drawing(true); ui.line('✓ On screen.'); ui.finished()"); wait(0.6)
+    js("ui.drawing(false); ui.listen(); ui.words('Next words after the drawing')"); wait(1.2)
+    out["listen-after-drawing"] = state()
     js("ui.listen(); ui.words('Motion sample'); ui.line('✓ ' + 'A visible answer with several words. '.repeat(8)); ui.finished()"); wait(1.6)   // every word in, so it is an earlier turn at rest
     // Recorded where the motion happens (a main-thread timer for the panel, animation frames for the page), never by
     // round trips from this thread: on a loaded guest one round trip can outlast the whole 0.2 s move.
@@ -130,6 +135,7 @@ class FoldLifecycleTests(unittest.TestCase):
                 continue
             self.assertEqual(state['folded'], name.startswith('working'), name)
             self.assertAlmostEqual(state['panel'], state['card'], delta=1, msg=name)
+        self.assertLess(got['listen-after-drawing']['gap'], 4, 'the next ask after a drawing did not follow to the bottom')
         return got
 
     @staticmethod

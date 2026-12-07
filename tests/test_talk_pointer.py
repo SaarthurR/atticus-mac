@@ -1,4 +1,4 @@
-"""Adapted Plip gesture cases (MIT; LICENSE-Plip), stdlib-only fixtures; run in the Tart VM."""
+"""Adapted Plip gesture cases (MIT; licenses/Plip.txt), stdlib-only fixtures; run in the Tart VM."""
 import math
 import subprocess
 import tempfile

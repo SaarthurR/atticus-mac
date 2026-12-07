@@ -7,7 +7,7 @@
 /*TOKENS*/
   :root {
     --card: rgba(var(--white-rgb),.62); --green: rgb(var(--green-traffic-rgb));
-    /* motion: the same tokens in every page and in Atticus.swift's Motion (Plip's ease and Island spring, MIT, LICENSE-Plip) */
+    /* motion: the same tokens in every page and in Atticus.swift's Motion (Plip's ease and Island spring, MIT, licenses/Plip.txt) */
     --t-fast: 120ms; --t-base: 200ms; --t-slow: 280ms; --ease: cubic-bezier(.32,.72,0,1);
     --spring: linear(0, .057, .184, .334, .48, .61, .717, .801, .865, .912, .946, .969, .984, .993, .999, 1.002, 1);
   }
@@ -689,7 +689,7 @@
       paintProv(); if ($('srv-base').value) probe(); else $('srv-base').focus();
     } else if (pick !== provider) use(pick);
   });
-  // Plip web/index.html Segmented (d_), MIT, LICENSE-Plip: the providers are one keyboard choice.
+  // Plip web/index.html Segmented (d_), MIT, licenses/Plip.txt: the providers are one keyboard choice.
   const providers = document.querySelector('#ai [role=radiogroup]');
   providers.onkeydown = e => {
     const step = ['ArrowRight', 'ArrowDown'].includes(e.key) ? 1 : ['ArrowLeft', 'ArrowUp'].includes(e.key) ? -1 : 0;
