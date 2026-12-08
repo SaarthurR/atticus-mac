@@ -135,7 +135,7 @@ class ModelUpgradePageTests(unittest.TestCase):
         dismiss = source[start:source.index('    func run(_ t:', start)]
         swift = r'''import Foundation
 final class Meeting { var running = false }; let meeting = Meeting()
-enum Prefs { static var enabled = true; static func bool(_ k:String)->Bool { enabled } }
+enum Prefs { static var enabled = true, client = "claude"; static func bool(_ k:String)->Bool { enabled }; static func str(_ k:String)->String { k == "client" ? client : "" } }
 final class Settings {
     var changed:[String:String] = [:]
     func apply(_ key:String,_ value:Any) { changed[key] = String(describing:value) }
@@ -178,6 +178,10 @@ precondition(try! String(contentsOfFile:one,encoding:.utf8)=="unchanged")
 precondition(Atticus.settings.changed.isEmpty)
 h.receive(message(one,"keep"))
 precondition(Atticus.settings.changed==["model":"opus","routing":"capable"])
+Atticus.settings.changed=[:]; Prefs.client="codex"; h.upgradeKeep=one
+h.receive(message(one,"keep"))
+precondition(Atticus.settings.changed==["routing":"capable"])   // Codex keeps its high effort; Claude's own model stays
+Prefs.client="claude"
 Atticus.settings.changed=[:]; h.calls=[]; meeting.running=true
 let two=path("meeting")
 h.line("♧ " + String(data:try! JSONSerialization.data(withJSONObject:["id":two]),encoding:.utf8)!)

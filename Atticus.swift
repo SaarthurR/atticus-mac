@@ -187,7 +187,7 @@ enum Prefs {
     static let path = (ProcessInfo.processInfo.environment["ATTICUS_DIR"] ?? NSString(string: "~/.config/atticus").expandingTildeInPath) + "/settings.json"
     static let defaults: [String: Any] = ["hotkeyCode": 49, "hotkeyMods": controlKey | optionKey, "hotkeyLabel": "⌃⌥Space", "login": true, "paused": false, "corner": "top-left", "linger": "normal",
         "soundStart": "Pop", "soundRelease": "Bottle", "soundDone": "Glass", "soundStop": "Tink", "volume": 0.16, "client": "claude", "model": "haiku", "instant": true,
-        "wakeWord": false, "wakeWordName": "Atticus", "microphone": "automatic", "quietAudio": false, "quietLevel": 0.18, "agentModel": "sonnet", "drawModel": "sonnet", "agentUserTools": true, "fixSetup": false,
+        "wakeWord": false, "wakeWordName": "Atticus", "microphone": "automatic", "quietAudio": false, "quietLevel": 0.18, "agentModel": "sonnet", "drawModel": "sonnet", "codexModel": "", "codexDrawModel": "", "agentUserTools": true, "fixSetup": false,
         "modelSuggestions": true,
         "meetingStyle": "Direct", "meetingCustom": "", "meetingStyles": [
             ["name": "Direct", "text": "Lead with the answer in plain words. No hedging or filler."],
@@ -4543,7 +4543,8 @@ final class App: NSObject, WKScriptMessageHandler {
             if b["retry"] != nil, !busy, !engine.isRunning { typed(text, keep: true) }
             if let choice = b["upgrade"] as? [String:String], let id = choice["id"], let action = choice["action"] {
                 if action == "keep", id == upgradeKeep, !meeting.running {
-                    upgradeKeep = ""; Atticus.settings.apply("model", "opus"); Atticus.settings.apply("routing", "capable"); Atticus.settings.push()
+                    upgradeKeep = ""; if Prefs.str("client") == "claude" { Atticus.settings.apply("model", "opus") }   // Codex: Most capable is its high effort
+                    Atticus.settings.apply("routing", "capable"); Atticus.settings.push()
                 } else if id == upgradeFile, !upgradeFile.isEmpty, proc?.isRunning == true {
                     let retry = action == "try" && !meeting.running && Prefs.bool("modelSuggestions")
                     do { try (retry ? "r" : "n").write(toFile: upgradeFile, atomically: true, encoding: .utf8) }
@@ -4562,9 +4563,9 @@ final class App: NSObject, WKScriptMessageHandler {
             if b["ready"] != nil { js("autoMinimize", Prefs.bool("autoMinimize")); js("tiny", !Prefs.bool("fullFold")); pageReady = true; if panel.isVisible && !pillOn { let n = Updater.takeNotice(); js("updated", n); if !n.isEmpty && !Prefs.bool("keepReady") { js("readyNote") } }; js("size", Prefs.num("boxH")); if Prefs.bool("tips") && !Prefs.bool("pointCoached") { js("pointCoach") } }
             if b["safe"] != nil { Prefs.set("safe", true); js("mode", true); Atticus.settings.push() }
             if let m = b["model"] as? String {   // picked in the box: the same setting Settings shows; a worker warmed on the old model goes
-                Atticus.settings.apply(Prefs.str("apiBase").isEmpty ? "routing" : "apiModel", m); Atticus.settings.push()
+                Atticus.settings.apply(Prefs.str("apiBase").isEmpty || Prefs.str("client") == "codex" ? "routing" : "apiModel", m); Atticus.settings.push()
             }
-            if b["models"] != nil, !Prefs.str("apiBase").isEmpty {   // a custom server's list can change: ask it again
+            if b["models"] != nil, !Prefs.str("apiBase").isEmpty, Prefs.str("client") == "claude" {   // a custom server's list can change: ask it again
                 let base = Prefs.str("apiBase"), key = Prefs.str("apiKey")
                 DispatchQueue.global().async { [weak self] in
                     let p = py(["--models"], ["ATTICUS_PROBE_BASE":base, "ATTICUS_PROBE_KEY":key]), out = Pipe(); p.standardOutput = out
@@ -4623,6 +4624,7 @@ final class App: NSObject, WKScriptMessageHandler {
 
     var serverModels: [String] = []
     func modelChoices() -> [String: Any] {
+        if Prefs.str("client") == "codex" { return ["list": ["cheapest", "balanced", "capable"], "pick": Prefs.str("routing"), "client": "codex"] }   // effort on Codex's model, never the Claude server's
         if Prefs.str("client") != "claude" { return ["list": [], "pick": ""] }
         if Prefs.str("apiBase").isEmpty { return ["list": ["cheapest", "balanced", "capable"], "pick": Prefs.str("routing")] }
         let pick = Prefs.str("apiModel").isEmpty ? serverModels.first ?? "" : Prefs.str("apiModel")
@@ -7968,7 +7970,7 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
         if k == "meetingNudge", v as? Bool == true, EKEventStore.authorizationStatus(for: .event) != .fullAccess {
             calendar.requestFullAccessToEvents { ok, _ in if !ok { DispatchQueue.main.async { Prefs.set("meetingNudge", false); settings.push() } } }
         }
-        if ["routing", "model", "client", "apiBase", "apiKey", "apiModel"].contains(k) {   // a new key must not reuse a worker started with the old one
+        if ["routing", "model", "client", "apiBase", "apiKey", "apiModel", "codexModel", "codexDrawModel"].contains(k) {   // a new key must not reuse a worker started with the old one
             if k == "client" || k == "apiBase" { refresh() }   // Account's row: the new provider's sign-in, not the old one's
             app.dismissUpgrade()
             app.unwarm(); app.js("models", app.modelChoices())
@@ -8078,6 +8080,12 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
                 self?.send("models", ["base":base, "key":key, "list":(try? JSONSerialization.jsonObject(with: d)) as? [String] ?? []])
             }
         case "localServers": detectLocalServers { [weak self] found in self?.send("local", found) }
+        case "codexModels":   // Intelligence → the models Codex lists, read fresh on each visit
+            DispatchQueue.global().async { [weak self] in
+                let p = py(["--codex-models"]), out = Pipe(); p.standardOutput = out
+                try? p.run(); let d = out.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
+                self?.send("codexModels", (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] ?? ["list": []])
+            }
         case "copy": if let text = b["text"] as? String { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string); send("notice", ["text": "Copied."]) }
         case "globeKey": NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")!)
         case "openLog": NSWorkspace.shared.open(URL(fileURLWithPath:(Prefs.path as NSString).deletingLastPathComponent + "/log.jsonl"))

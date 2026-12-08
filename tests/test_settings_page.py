@@ -467,6 +467,29 @@ return {lines,translated,fits};
             return [...codex,$('clientplan').hidden];""")
         self.assertEqual(out['result'], [False, 'Codex', 'Sign in to Codex to start.', True, '', True])
 
+    def test_codex_gets_intelligence_modes_and_its_own_model_lists(self):
+        out = self.page("""st.load({prefs:{client:'codex',hotkeyLabel:'⌃⌥Space',routing:'balanced',codexModel:'sol',codexDrawModel:'retired'}});
+            const row=k=>document.querySelector(`[data-k=${k}]`).closest('.row'), sel=k=>document.querySelector(`select[data-k=${k}]`);
+            const unlisted=[row('codexModel').hidden,row('codexDrawModel').hidden,!row('routing').hidden];
+            st.codexModels({list:[]}); unlisted.push(row('codexModel').hidden,row('codexDrawModel').hidden);
+            st.codexModels({list:[{slug:'sol',name:'Sol'},{slug:'astra',name:'Astra'}]});
+            const shown=['routing','modelSuggestions','codexModel','codexDrawModel','model','drawModel'].map(k=>!row(k).hidden);
+            const picked=[sel('codexModel').value,sel('codexDrawModel').value,[...sel('codexModel').options].map(o=>o.textContent),$('routingwhy').textContent];
+            sel('codexDrawModel').value='astra'; sel('codexDrawModel').dispatchEvent(new Event('change'));
+            document.querySelector('[data-k=routing] [data-v=capable]').click();
+            const capable=[$('routingwhy').textContent,row('codexDrawModel').classList.contains('dim'),!row('codexModel').classList.contains('dim')];
+            st.load({prefs:{client:'pi',hotkeyLabel:'⌃⌥Space'}});
+            return {unlisted,shown,picked,capable,pi:[$('models').hidden,row('codexModel').hidden]};""")
+        r = out['result']
+        self.assertEqual(r['unlisted'], [True, True, True, True, True])   # no list (yet, or a missing cache): no picker, Intelligence modes still shown
+        self.assertEqual(out['posts'].count({'do': 'codexModels'}), 1)   # asked once, when Codex's rows first show
+        self.assertEqual(r['shown'], [True, True, True, True, False, False])   # Claude's Sonnet/Opus rows stay hidden
+        self.assertEqual(r['picked'], ['sol', '', ['Codex default', 'Sol', 'Astra'], 'Low effort for quick asks; medium otherwise.'])
+        self.assertEqual(r['capable'], ['High effort for everything. Highest plan use.', True, True])
+        self.assertEqual(r['pi'], [True, True])
+        sets = [p for p in out['posts'] if isinstance(p, dict) and p.get('do') == 'set']
+        self.assertEqual(sets, [{'do': 'set', 'k': 'codexDrawModel', 'v': 'astra'}, {'do': 'set', 'k': 'routing', 'v': 'capable'}])
+
     def test_stale_server_models_cannot_change_the_current_model(self):
         out = self.page("""P.apiBase='server-b'; P.apiKey='key-b';
             st.models({base:'server-b',key:'key-b',list:['b']});
