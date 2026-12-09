@@ -679,7 +679,7 @@ print(json.dumps({{"type": "result", "is_error": True, "result": "Authentication
                             front=lambda: ('Fixture', 'Scratch'), osa=lambda *a: '', screens=lambda: [],
                             describe=lambda *a: '', me_line=lambda: '', selection_context=lambda: '',
                             relevant_rules=lambda _: '', recent=lambda: [], workflows=lambda *a: '',
-                            screen_for=lambda *a: None, wait_commit=lambda: True, run=brain,
+                            screen_for=lambda *a: None, wait_commit=lambda: True, run=brain, start_ai=lambda *a, **k: None,
                             remember_turn=lambda *a: None, restore_focus=lambda *a: None,
                             remember_workflow=lambda task, reply, *a: (reply, False), learn=lambda *a: False, tip=lambda *a: None), \
              patch.object(atticus.threading, 'Thread', NoThread), patch('sys.argv', ['atticus.py', 'Do fixture']), \
@@ -695,7 +695,7 @@ print(json.dumps({{"type": "result", "is_error": True, "result": "Authentication
                             front=lambda: ('Fixture', 'Scratch'), osa=lambda *a: '', screens=lambda: [],
                             describe=lambda *a: '', me_line=lambda: '', selection_context=lambda: '',
                             relevant_rules=lambda _: '', recent=lambda: earlier, workflows=lambda *a: '',
-                            screen_for=lambda *a: None, wait_commit=lambda: True, run=brain, unlearn=lambda *a: None,
+                            screen_for=lambda *a: None, wait_commit=lambda: True, run=brain, start_ai=lambda *a, **k: None, unlearn=lambda *a: None,
                             remember_turn=lambda *a: None, restore_focus=lambda *a: None, POSTHOG_KEY='fixture-token',
                             remember_workflow=lambda task, reply, *a: (reply, False), learn=lambda *a: False, tip=lambda *a: None), \
              patch.object(atticus, 'pref', side_effect=lambda k, d: True if k == 'improve' else d), \
@@ -714,7 +714,7 @@ print(json.dumps({{"type": "result", "is_error": True, "result": "Authentication
         displays = unittest.mock.Mock(return_value=[('Built-in', 0, 0, 1470, 956, True), ('Acer', -1920, 0, 1920, 1080, False)])
         with patch.multiple(atticus, licensed=lambda: True, ping=lambda: None, fast=lambda _: None, osa=osa, screens=displays, window_target=target,
                             window_summary=lambda *a: {'text': 'Readable'}, tool_help=lambda *a, **k: '', selection_context=lambda: '',
-                            relevant_rules=lambda _: '', recent=lambda: [], workflows=lambda *a: '', wait_commit=lambda: True, run=brain,
+                            relevant_rules=lambda _: '', recent=lambda: [], workflows=lambda *a: '', wait_commit=lambda: True, run=brain, start_ai=lambda *a, **k: None,
                             remember_turn=lambda *a: None, restore_focus=lambda *a: None, remember_workflow=lambda task, reply, *a: (reply, False),
                             learn=lambda *a: False, tip=lambda *a: None), \
              patch.dict(os.environ, {'ATTICUS_FRONT': 'Notes', 'ATTICUS_UI': '1'}), patch('sys.argv', ['atticus.py', 'Do fixture']), patch('sys.stdout', io.StringIO()):

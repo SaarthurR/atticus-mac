@@ -70,6 +70,11 @@ view.render(shapes,animate:false,previous:nil)
 guard let area = view.hits.first?.area.boundingBoxOfPath else { fatalError("second display mark missing") }
 guard let hit = view.mark(at:CGPoint(x:view.origin.x+area.midX,y:view.origin.y+area.minY+1)) else { fatalError("visible stroke not selectable") }
 precondition(hit.shape == 1,"display filtering changed original shape 1 to \(hit.shape)")
+precondition(view.hits.count == 1 && view.originalHits.count == 2,"Off-display source hits were lost or exposed")
+view.follow(window:CGPoint(x:1000,y:0),content:[:],hidden:[],clip:nil)
+precondition(view.hits.count == 1 && view.hits[0].shape == 0,"A mark moving onto this display lost its original identity")
+view.follow(window:.zero,content:[:],hidden:[],clip:nil)
+precondition(view.hits.count == 1 && view.hits[0].shape == 1,"Returning to the original display lost the mark")
 print("display mark identity ok")
 ''')
         self.assertIn('display mark identity ok', out)
@@ -79,7 +84,7 @@ print("display mark identity ok")
         drawing = source[source.index('// Screen drawings use Quartz'):source.index('// The box can take typing')]
         out = run_swift(self, 'import Cocoa\n' + MATH_STUB + swift_motion(source) + '\nfunc applySharing(_ w: NSWindow) {}\n' + drawing + r'''
 func strokePoint(_ view: DrawingView, _ target: CGRect) -> CGPoint {   // the drawn ring's ink straight above the target
-    let ring = view.layer!.sublayers!.compactMap { $0 as? CAShapeLayer }.last { $0.lineWidth == 3 }!.path!.copy(strokingWithWidth:3,lineCap:.round,lineJoin:.round,miterLimit:2)
+    let ring = view.layer!.sublayers!.flatMap { $0.sublayers ?? [$0] }.compactMap { $0 as? CAShapeLayer }.last { $0.lineWidth == 3 }!.path!.copy(strokingWithWidth:3,lineCap:.round,lineJoin:.round,miterLimit:2)
     let x = target.midX-view.origin.x
     let y = stride(from:target.minY-view.origin.y,to:-40,by:-0.5).first { ring.contains(CGPoint(x:x,y:$0)) }!
     return CGPoint(x:x+view.origin.x,y:y+view.origin.y)
@@ -88,7 +93,7 @@ func strokePoint(_ view: DrawingView, _ target: CGRect) -> CGPoint {   // the dr
 let view = DrawingView(frame:CGRect(x:0,y:0,width:1440,height:900)); view.visibleArea = CGRect(x:0,y:30,width:1440,height:870)
 for target in [CGRect(x:600,y:30,width:80,height:24),CGRect(x:900,y:14,width:66,height:66)] {
     view.render([DrawingShape(kind:"circle",rect:[target.minX,target.minY,target.width,target.height]),DrawingShape(kind:"label",at:[target.maxX,target.midY],text:"Insert")],animate:false,previous:nil)
-    let ink = view.layer!.sublayers!.compactMap { $0 as? CAShapeLayer }.first { $0.lineWidth == 3 }!.path!.boundingBoxOfPath
+    let ink = view.layer!.sublayers!.flatMap { $0.sublayers ?? [$0] }.compactMap { $0 as? CAShapeLayer }.first { $0.lineWidth == 3 }!.path!.boundingBoxOfPath
     precondition(ink.minY < 30 && ink.insetBy(dx:-1.5,dy:-1.5).minY >= 0 && ink.contains(target),"A ring by the menu bar was cut or left its target: \(ink)")
     let full = ScreenDrawing.ring(target,circle:true)
     if full.minY > 10 { precondition(abs(ink.minY-full.minY) < 4,"A ring with room was flattened: \(ink) vs \(full)") }
@@ -101,7 +106,8 @@ let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let screen = NSScreen.screens[0], area = ScreenDrawing.visibleArea(screen)
 let window = NSWindow(contentRect:CGRect(x:screen.visibleFrame.minX+40,y:screen.visibleFrame.minY+40,width:500,height:300),styleMask:.titled,backing:.buffered,defer:false)
-window.isReleasedWhenClosed = false; window.ignoresMouseEvents = true; window.makeKeyAndOrderFront(nil); app.activate()
+// Capture settled geometry; the follower correctly rejects a resize during the opening animation.
+window.isReleasedWhenClosed = false; window.ignoresMouseEvents = true; window.animationBehavior = .none; window.makeKeyAndOrderFront(nil); app.activate()
 var info: [[String:Any]] = []
 let deadline = Date().addingTimeInterval(2)
 repeat {
@@ -118,7 +124,7 @@ let payload = try! JSONSerialization.data(withJSONObject:["teaching":true,"state
 let d = ScreenDrawing()
 precondition(d.receive(payload) && d.waiting,"The click step did not show and wait")
 let panel = d.panels.first { ($0.contentView as! DrawingView).display.contains(target) }!, guide = panel.contentView as! DrawingView
-let ink = guide.layer!.sublayers!.compactMap { $0 as? CAShapeLayer }.first { $0.lineWidth == 3 }!.path!.boundingBoxOfPath.offsetBy(dx:guide.origin.x,dy:guide.origin.y)
+let ink = guide.layer!.sublayers!.flatMap { $0.sublayers ?? [$0] }.compactMap { $0 as? CAShapeLayer }.first { $0.lineWidth == 3 }!.path!.boundingBoxOfPath.offsetBy(dx:guide.origin.x,dy:guide.origin.y)
 if area.minY-guide.display.minY >= 20 { precondition(ink.minY < area.minY && ink.contains(target),"The ring stopped at the menu bar: \(ink)") }
 func hover(_ p: CGPoint) { CGWarpMouseCursorPosition(p); RunLoop.current.run(until:Date().addingTimeInterval(0.1)); d.hoverMarks() }
 let inside = CGPoint(x:target.midX,y:target.midY), stroke = strokePoint(guide,target)
@@ -314,7 +320,8 @@ let previousCard = d.calloutPanel!
 d.next(); precondition(d.index == 1 && !previousCard.isVisible,"The old card covered the next step while fading")
 let built = d.panels.compactMap { $0.contentView as? DrawingView }
 precondition(Set(built.flatMap { $0.hits }.map { $0.step }) == [0,1],"Next dropped the previous step marks")
-let builtLayers: [CALayer] = built.flatMap { $0.layer?.sublayers ?? [] }
+let builtGroups: [CALayer] = built.flatMap { $0.layer?.sublayers ?? [] }
+let builtLayers: [CALayer] = builtGroups.flatMap { $0.sublayers ?? [$0] }
 let strokes: [CAShapeLayer] = builtLayers.compactMap { $0 as? CAShapeLayer }.filter { $0.lineWidth == 3 }
 precondition(strokes.contains { $0.opacity == 0.5 } && strokes.contains { $0.opacity == 0.85 },"Earlier marks are not dimmed under the current step's full ink")
 let dimmed: [CALayer] = builtLayers.filter { $0.opacity == 0.5 }
@@ -378,7 +385,7 @@ let connected = DrawingView(frame:CGRect(x:0,y:0,width:900,height:600))
 let targetRect = CGRect(x:450,y:220,width:80,height:40)
 connected.render([DrawingShape(kind:"circle",rect:[450,220,80,40]),DrawingShape(kind:"arrow",points:[[240,240],[490,240]],color:"blue"),DrawingShape(kind:"label",at:[240,240],text:"Search",color:"blue")],animate:false,previous:nil)
 let pill = connected.hits.first { $0.shape == 2 }!.area.boundingBoxOfPath
-let arrow = connected.layer!.sublayers!.compactMap { $0 as? CAShapeLayer }.first { $0.lineWidth == 3 && $0.path!.boundingBoxOfPath.width > 100 && $0.path!.boundingBoxOfPath.height < 30 }!
+let arrow = connected.layer!.sublayers!.flatMap { $0.sublayers ?? [$0] }.compactMap { $0 as? CAShapeLayer }.first { $0.lineWidth == 3 && $0.path!.boundingBoxOfPath.width > 100 && $0.path!.boundingBoxOfPath.height < 30 }!
 precondition(abs(arrow.path!.boundingBoxOfPath.minX-pill.maxX) < 0.01,"Arrow tail does not touch its label")
 precondition(abs(arrow.path!.boundingBoxOfPath.maxX-ScreenDrawing.ring(targetRect,circle:true).minX) < 0.01,"Arrow tip does not touch its target ring")
 precondition(!pill.intersects(ScreenDrawing.ring(targetRect,circle:true)))
@@ -386,7 +393,7 @@ let ellipse = ScreenDrawing.ring(targetRect,circle:true)
 let tip = ScreenDrawing.inkTip(from:.zero,to:CGPoint(x:ellipse.midX,y:ellipse.midY),targets:[CGPath(ellipseIn:ellipse,transform:nil)])
 let dx = (tip.x-ellipse.midX)/(ellipse.width/2), dy = (tip.y-ellipse.midY)/(ellipse.height/2)
 precondition(abs(dx*dx+dy*dy-1) < 0.0001,"Diagonal arrow stopped at the ellipse bounding box instead of its ink")
-let caption = connected.layer!.sublayers!.compactMap { $0 as? CATextLayer }.first!
+let caption = connected.layer!.sublayers!.flatMap { $0.sublayers ?? [$0] }.compactMap { $0 as? CATextLayer }.first!
 precondition((caption.string as? NSAttributedString)?.string == "Search","Color style leaked into label text")
 for area in [CGRect(x:0,y:32,width:1440,height:800),CGRect(x:-1920,y:-180,width:1920,height:1000)] {
     for x in [area.minX,area.midX,area.maxX] {
@@ -486,7 +493,7 @@ print("guide card edges, two display coordinates, silent lifetime, speech and na
     def test_real_native_and_webkit_renders(self):
         source = (ROOT / 'Atticus.swift').read_text()
         math = source[source.index('final class DrawingMath:'):source.index('// Screen drawings use Quartz')]
-        card = source[source.index('final class DrawingCalloutView:'):source.index('final class ScreenDrawing {')]
+        card = source[source.index('final class DrawingCalloutView:'):source.index('final class ScreenDrawing: NSObject {')]
         phase = 'after'
         out = run_swift(self, 'import Cocoa\nimport WebKit\n' + r'''
 func loadPage(_ web: WKWebView, _ name: String) {

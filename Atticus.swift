@@ -194,7 +194,7 @@ enum Prefs {
             ["name": "Persuasive", "text": "Speak to feelings first: why it matters to them and what it means for them, a vivid picture or short story, then the fact that backs it."],
             ["name": "Technical", "text": "Precise terms, numbers and how it works. Name the tradeoff."],
             ["name": "Friendly", "text": "Warm and conversational, like talking to a colleague. Simple words."]],
-        "selection": true, "ahead": true, "aheadDelay": 0.7, "live": true, "screen": "auto", "openOn": "here", "workIn": "back", "miniScreen": true, "draw": true, "guideSteps": "auto", "pageJS": false,
+        "selection": true, "ahead": true, "aheadDelay": 0.7, "live": true, "screen": "auto", "openOn": "here", "workIn": "back", "miniScreen": true, "draw": true, "drawingsFollowScrolling": true, "guideSteps": "auto", "pageJS": false,
         "speak": true, "showAnswers": "stream", "autoCopy": false, "hideWhenSharing": true, "menuIcon": true, "circlePreview": true, "autoUpdate": true,
         "learn": true, "safe": true, "pointer": false, "meeting": true, "meetingOnByDefault": true, "meetingSave": true, "meetingAuto": "sure", "meetingNudge": false, "meetingDetect": true, "learnMe": true, "saveChats": true, "stats": true, "tips": true, "support": true, "comeBack": true, "askMe": true, "meetingSummary": true, "typeRight": true, "talkMode": "hold", "uiLanguage": "auto", "speechModel": "speech", "whisperModel": "turbo", "whisperLanguage": "auto", "improve": false, "improveAsked": false, "draftInsert": "ask",
         "dictate": true, "keepReady": false, "dictateHotkeyCode": -1, "dictateHotkeyMods": 0, "dictateHotkeyLabel": "", "dictateMode": "cleanup", "dictateHistory": true, "dictateLearn": true, "dictateWords": [], "dictateFixes": [String: String](), "boxW": 500, "boxH": 420, "autoMinimize": true, "fullFold": false, "followPointer": true,
@@ -1415,6 +1415,299 @@ final class DrawingMath: NSObject, WKScriptMessageHandler {
 }
 
 // Screen drawings use Quartz points throughout; each flipped view translates its own display origin.
+import ScreenCaptureKit
+
+// Window-local, original-image patches avoid drift and can be found again after scrolling back.
+// shortcut: fixed-scale patches hide on zoom/reflow; use feature tracking if those gestures need following.
+struct DrawingPatch {
+    static let side = 48
+    let pixels: [UInt8], origin: CGPoint
+    var position: CGPoint
+    var velocity = CGPoint.zero
+    private var fraction = CGPoint.zero, coarse: [Int32] = [], sums: [Int32] = [], contrast = 1.0
+    private var missedSince: Double?
+    mutating func hidden(afterMiss missed: Bool, now: Double) -> Bool {
+        guard missed else { missedSince = nil; return false }
+        if missedSince == nil { missedSince = now }
+        return now - missedSince! >= 0.2
+    }
+    init?<Image: RandomAccessCollection>(_ image: Image, width: Int, height: Int, rowBytes: Int? = nil, at: CGPoint) where Image.Element == UInt8, Image.Index == Int {
+        let rowBytes = rowBytes ?? width
+        guard rowBytes >= width, image.count >= rowBytes*height else { return nil }
+        let n = Self.side
+        guard width >= n, height >= n, at.x >= 0, at.y >= 0, at.x < CGFloat(width), at.y < CGFloat(height) else { return nil }
+        let x = min(width-n,max(0,Int(at.x)-n/2)), y = min(height-n,max(0,Int(at.y)-n/2))
+        var pixels = [UInt8](); pixels.reserveCapacity(n*n)
+        for row in 0..<n { pixels.append(contentsOf:image[(y+row)*rowBytes+x..<(y+row)*rowBytes+x+n]) }
+        let mean = pixels.reduce(0) { $0 + Double($1) } / Double(pixels.count)
+        guard pixels.reduce(0, { $0 + pow(Double($1)-mean,2) }) / Double(pixels.count) > 100 else { return nil }
+        self.pixels = pixels; origin = CGPoint(x:x,y:y); position = origin
+        // Error limits scale with the patch's own contrast (1 = bold text on white): faint content gives small errors everywhere.
+        contrast = pixels.reduce(0) { $0 + abs(Double($1)-mean) } / Double(pixels.count) / 60
+        coarse = (0..<n/4*n/4).map { i in (0..<16).reduce(Int32(0)) { $0 + Int32(pixels[(i/(n/4)*4+$1/4)*n+i%(n/4)*4+$1%4]) } }
+    }
+    // Offsets are exact (sub-pixel) or nil: a lost patch comes back only on a confident, unique, whole-patch match.
+    mutating func locate<Image: RandomAccessCollection>(_ image: Image, width: Int, height: Int, rowBytes: Int? = nil, wide: Bool, axis: Bool = false) -> CGPoint? where Image.Element == UInt8, Image.Index == Int {
+        let rowBytes = rowBytes ?? width
+        guard rowBytes >= width, image.count >= rowBytes*height else { return nil }
+        let n = Self.side, q = n/4
+        guard width >= n, height >= n else { return nil }
+        // A lost patch is found again only if unique along both axes through its last position, never in a small window.
+        let axis = axis || missedSince != nil && !wide
+        let px = Int(position.x), py = Int(position.y)
+        // Tracking may follow a patch a quarter past the edge; finding a lost one needs all of it in view.
+        let reacquire = missedSince != nil || wide || axis
+        let clip = reacquire ? 0 : q
+        let minX = -clip, maxX = width-n+clip, minY = -clip, maxY = height-n+clip
+        let radius = wide || axis ? max(width,height) : min(96,max(16,Int(max(abs(velocity.x),abs(velocity.y)))*2+8))
+        let left = max(minX,px-radius), right = min(maxX,px+radius)
+        let top = max(minY,py-radius), bottom = min(maxY,py+radius)
+        guard left <= right, top <= bottom else { return nil }
+        func full(_ x: Int, _ y: Int, _ limit: Int) -> Double {
+            let r0 = max(0,-y), r1 = min(n,height-y), c0 = max(0,-x), c1 = min(n,width-x)
+            let count = (r1-r0)*(c1-c0), cap = limit*count
+            var sum = 0
+            for row in r0..<r1 {
+                let p = row*n, f = (y+row)*rowBytes+x
+                for col in c0..<c1 { sum += abs(Int(pixels[p+col])-Int(image[f+col])) }
+                if sum > cap { return 255 }
+            }
+            return Double(sum)/Double(count)
+        }
+        if !reacquire, px >= 0, py >= 0, px <= width-n, py <= height-n, full(px,py,1) < 1 { velocity = .zero; return offset() }
+        // The first miss looks across the whole window at once: any jump is found this frame, and only if unique window-wide.
+        func retry() -> CGPoint? {
+            if !wide && !axis { return locate(image,width:width,height:height,rowBytes:rowBytes,wide:true) }
+            velocity = .zero; return nil
+        }
+        var best = 18.0, found: (Int,Int)?, second: (Int,Int)?, runner = 18.0
+        func consider(_ x: Int, _ y: Int, _ error: Double) {
+            if error < best {
+                if let p = found, abs(p.0-x)+abs(p.1-y) > 8 { runner = best; second = p }
+                best = error; found = (x,y)
+            } else if let p = found, abs(p.0-x)+abs(p.1-y) > 8, error < runner { runner = error; second = (x,y) }
+        }
+        // Coarse pass on 4x4 box sums: anti-aliased, so thin text still counts (sparse samples land on background).
+        func scan(_ x0: Int, _ x1: Int, _ y0: Int, _ y1: Int) {
+            guard x0 <= x1, y0 <= y1 else { return }
+            let sw = x1-x0+n, sh = y1-y0+n
+            if sums.count < sw*sh { sums = [Int32](repeating:0,count:sw*sh) }
+            sums.withUnsafeMutableBufferPointer { box in
+                for y in 0..<sh {
+                    guard y0+y >= 0 && y0+y < height else { for x in 0..<sw { box[y*sw+x] = 0 }; continue }
+                    var run: Int32 = 0
+                    let f = (y0+y)*rowBytes
+                    for x in 0..<sw {
+                        let ix = x0+x
+                        if ix >= 0 && ix < width { run += Int32(image[f+ix]) }
+                        if x >= 4 && ix >= 4 && ix-4 < width { run -= Int32(image[f+ix-4]) }
+                        box[y*sw+x] = run
+                    }
+                }
+                for x in 0..<sw {
+                    var run: Int32 = 0, ring = (Int32(0),Int32(0),Int32(0),Int32(0))
+                    for y in 0..<sh { let v = box[y*sw+x]; run += v-ring.0; ring = (ring.1,ring.2,ring.3,v); box[y*sw+x] = run }
+                }
+                coarse.withUnsafeBufferPointer { template in
+                    let cap = 18*16*q*q
+                    for y in Swift.stride(from:y0,through:y1,by:2) {
+                        for x in Swift.stride(from:x0,through:x1,by:2) {
+                            var sum = 0, count = 0
+                            for j in 0..<q where y+j*4 >= 0 && y+j*4+4 <= height {
+                                let r = (y-y0+j*4+3)*sw+x-x0+3
+                                for i in 0..<q where x+i*4 >= 0 && x+i*4+4 <= width { sum += abs(Int(template[j*q+i])-Int(box[r+i*4])); count += 1 }
+                                if sum > cap { break }
+                            }
+                            if count > 0 && sum <= cap { consider(x,y,Double(sum)/Double(count*16)) }
+                        }
+                    }
+                }
+            }
+        }
+        // On a jump, search a thin cross through the last position on this frame.
+        if axis { scan(left,right,max(top,py-4),min(bottom,py+4)); scan(max(left,px-4),min(right,px+4),top,bottom) }
+        else { scan(left,right,top,bottom) }
+        guard let p = found else { return retry() }
+        var errors = [Double](repeating:255,count:25), fine = 255.0, at = p
+        for dy in -2...2 { for dx in -2...2 {
+            let x = p.0+dx, y = p.1+dy
+            guard x >= minX, x <= maxX, y >= minY, y <= maxY else { continue }
+            let e = full(x,y,18); errors[(dy+2)*5+dx+2] = e
+            if e < fine { fine = e; at = (x,y) }
+        } }
+        // Uniqueness at full resolution: blurred text looks alike a few pixels over, distinct content does not.
+        var rival = 255.0
+        if let s = second, abs(s.0-at.0)+abs(s.1-at.1) > 8 {
+            for y in max(minY,s.1-1)...min(maxY,s.1+1) { for x in max(minX,s.0-1)...min(maxX,s.0+1) { rival = min(rival,full(x,y,40)) } }
+        }
+        guard fine < (reacquire ? 9 : 14)*contrast, rival > max(fine*(reacquire ? 1.6 : 1.35),fine+max(reacquire ? 1.5 : 1,(reacquire ? 3 : 2)*contrast)) else { return retry() }
+        // A V fit through the error on each side of the best pixel (the shape of a summed absolute difference):
+        // 2 pt capture steps become ~0.1 pt. An exact match needs none.
+        func vertex(_ a: Double, _ b: Double, _ c: Double) -> Double {
+            let d = max(a,c)-b
+            return b >= 1 && a < 255 && c < 255 && d > 0 ? max(-0.5,min(0.5,(a-c)/(2*d))) : 0
+        }
+        let cx = at.0-p.0+2, cy = at.1-p.1+2
+        fraction = CGPoint(x:cx > 0 && cx < 4 ? vertex(errors[cy*5+cx-1],fine,errors[cy*5+cx+1]) : 0,
+                           y:cy > 0 && cy < 4 ? vertex(errors[(cy-1)*5+cx],fine,errors[(cy+1)*5+cx]) : 0)
+        velocity = CGPoint(x:at.0-px,y:at.1-py)
+        position = CGPoint(x:at.0,y:at.1)
+        return offset()
+    }
+    private func offset() -> CGPoint { CGPoint(x:position.x+fraction.x-origin.x,y:position.y+fraction.y-origin.y) }
+}
+
+// Display-rate motion between captures: the mark moves with its content instead of trailing it by the capture pipeline.
+struct DrawingMotion {
+    var offset: CGPoint, time: Double, velocity = CGPoint.zero
+    private var step = CGPoint.zero
+    init(_ offset: CGPoint, at time: Double) { self.offset = offset; self.time = time }
+    mutating func measure(_ new: CGPoint, at t: Double) {
+        let dt = t-time
+        let raw = dt > 0 && dt < 0.1 ? CGPoint(x:(new.x-offset.x)/dt,y:(new.y-offset.y)/dt) : .zero
+        // Two agreeing frames make a velocity: a lone jump (a wheel line without smooth scrolling) predicts nothing.
+        func agree(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a*b > 0 ? (abs(a) < abs(b) ? a : b) : 0 }
+        velocity = CGPoint(x:agree(raw.x,step.x),y:agree(raw.y,step.y))
+        step = raw; offset = new; time = t
+    }
+    // Where the content is when the next display frame shows; with no capture for 2.5 frames it has stopped.
+    func offset(at target: Double, frame: Double) -> CGPoint {
+        let lead = target-time
+        guard lead > 0, lead <= frame*2.5 else { return offset }
+        return CGPoint(x:offset.x+velocity.x*lead,y:offset.y+velocity.y*lead)
+    }
+}
+
+final class DrawingFollow: NSObject, SCStreamOutput, SCStreamDelegate {
+    private let queue = DispatchQueue(label:"atticus.drawing-follow",qos:.userInitiated)
+    private var stream: SCStream?, captureStream: SCStream?, generation = 0
+    private var patches: [String:DrawingPatch] = [:], seeded = Set<String>(), nextRecovery = 0.0
+    private var anchors: [String:CGPoint] = [:], motions: [String:DrawingMotion] = [:], gone = Set<String>(), frames = 0, twins: [String:String] = [:]
+    private var scale: CGFloat = 1
+    private var revision = 0, captureRevision = 0
+    private var targetID: String?, bases: [String:CGPoint] = [:]
+    var changed: (([String:DrawingMotion],Set<String>) -> Void)?
+    func start(_ target: DrawingWindow, anchors: [String:CGPoint], baseline: [String:CGPoint]) {
+        revision += 1
+        let revision = revision
+        guard !anchors.isEmpty else { stop(); return }
+        if stream != nil, targetID == target.windowID {
+            queue.sync {
+                self.captureRevision = revision
+                self.anchors = anchors.mapValues { CGPoint(x:($0.x-target.bounds.minX)*scale,y:($0.y-target.bounds.minY)*scale) }
+                // Keep original patches when a streamed guide adds or redraws steps.
+                for key in anchors.keys where !seeded.contains(key) { bases[key] = baseline[key] ?? .zero }
+            }
+            return
+        }
+        stop()
+        let still = baseline.mapValues { DrawingMotion($0,at:0) }
+        guard CGPreflightScreenCaptureAccess() else { changed?(still,[]); return }
+        let token = generation
+        Task { @MainActor [weak self] in
+            let content = try? await SCShareableContent.excludingDesktopWindows(true,onScreenWindowsOnly:true)
+            guard let self, generation == token else { return }
+            guard let window = content?.windows.first(where: { String($0.windowID) == target.windowID && $0.owningApplication?.processID == target.pid }) else { changed?(still,[]); return }
+            let cfg = SCStreamConfiguration(), scale = min(0.5,640/target.bounds.width)
+            cfg.width = max(2,Int(target.bounds.width*scale)/2*2); cfg.height = max(2,Int(target.bounds.height*scale)/2*2)
+            cfg.minimumFrameInterval = CMTime(value:1,timescale:Int32(NSScreen.screens.map(\.maximumFramesPerSecond).max() ?? 60)); cfg.queueDepth = 2; cfg.showsCursor = false
+            cfg.ignoreShadowsSingleWindow = true; cfg.scalesToFit = true
+            cfg.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+            // A single-window filter contains no Atticus overlays or other apps' windows.
+            let capture = SCStream(filter:SCContentFilter(desktopIndependentWindow:window),configuration:cfg,delegate:self)
+            queue.sync {
+                self.captureRevision = revision
+                self.scale = CGFloat(cfg.width)/target.bounds.width
+                self.anchors = anchors.mapValues { CGPoint(x:($0.x-target.bounds.minX)*self.scale,y:($0.y-target.bounds.minY)*self.scale) }
+                self.captureStream = capture; self.bases = baseline
+            }
+            do {
+                try capture.addStreamOutput(self,type:.screen,sampleHandlerQueue:queue)
+                stream = capture; targetID = target.windowID; try await capture.startCapture()
+                if generation != token { try? await capture.stopCapture() }
+            } catch { if generation == token { stop(); changed?(still,[]) } }
+        }
+    }
+    func stop() {
+        generation += 1
+        let old = stream; stream = nil; targetID = nil
+        // Drain the serial processing queue before resetting its state.
+        queue.sync { captureStream = nil; patches = [:]; seeded = []; motions = [:]; gone = []; frames = 0; twins = [:]; nextRecovery = 0; anchors = [:]; bases = [:] }
+        if let old { Task { try? await old.stopCapture() } }
+    }
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.stream === stream else { return }
+            let keys = queue.sync { Set(self.anchors.keys) }; stop(); changed?([:],keys)
+        }
+    }
+    func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard captureStream === stream, type == .screen, sample.isValid,
+              let info = (CMSampleBufferGetSampleAttachmentsArray(sample,createIfNecessary:false) as? [[SCStreamFrameInfo:Any]])?.first,
+              let status = (info[.status] as? Int).flatMap(SCFrameStatus.init(rawValue:)) else { return }
+        let now = CACurrentMediaTime()
+        // When the frame reached the screen, on CACurrentMediaTime's clock: predictions count from here.
+        let shown = (info[.displayTime] as? UInt64).map { Double($0)*Self.ticks }.flatMap { $0 <= now && now-$0 < 0.1 ? $0 : nil } ?? now
+        if status == .idle {   // nothing moved: stop predicting motion
+            guard motions.values.contains(where: { $0.velocity != .zero }) else { return }
+            for key in motions.keys { motions[key]!.measure(motions[key]!.offset,at:shown) }
+            return post(gone)
+        }
+        guard status == .complete, let buffer = CMSampleBufferGetImageBuffer(sample) else { return }
+        CVPixelBufferLockBaseAddress(buffer,.readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer,.readOnly) }
+        // Read SCK's luminance plane directly; only searched pixels are touched on the CPU.
+        guard CVPixelBufferGetPlaneCount(buffer) == 2,
+              let base = CVPixelBufferGetBaseAddressOfPlane(buffer,0)?.assumingMemoryBound(to:UInt8.self) else { return }
+        let width = CVPixelBufferGetWidthOfPlane(buffer,0), height = CVPixelBufferGetHeightOfPlane(buffer,0)
+        let rowBytes = CVPixelBufferGetBytesPerRowOfPlane(buffer,0)
+        let pixels = UnsafeBufferPointer(start:base,count:rowBytes*height)
+        let wide = now >= nextRecovery
+        if wide { nextRecovery = now+1 }
+        frames += 1
+        var hidden = Set<String>()
+        for (key,anchor) in anchors.sorted(by: { $0.key < $1.key }) {
+            if !seeded.contains(key) {
+                seeded.insert(key)
+                // A label anchored on its mark's target shares that mark's patch: one search, the same answer.
+                if let twin = patches.first(where: { anchors[$0.key] == anchor })?.key { twins[key] = twin; continue }
+                // A blank or out-of-window anchor stays visible; only a lost matched patch hides ink.
+                patches[key] = DrawingPatch(pixels,width:width,height:height,rowBytes:rowBytes,at:anchor)
+                if patches[key] != nil { motions[key] = DrawingMotion(bases[key] ?? .zero,at:shown); continue }
+            }
+            guard var patch = patches[key] else { continue }
+            // A hidden mark looks for its content every third frame; the whole window still once a second.
+            if gone.contains(key) && !wide && frames % 3 != 0 { hidden.insert(key); continue }
+            var offset = patch.locate(pixels,width:width,height:height,rowBytes:rowBytes,wide:false)
+            if offset == nil && wide { offset = patch.locate(pixels,width:width,height:height,rowBytes:rowBytes,wide:true) }
+            let hide = patch.hidden(afterMiss:offset == nil,now:now)
+            patches[key] = patch
+            if let offset {
+                motions[key, default:DrawingMotion(.zero,at:shown)].measure(CGPoint(x:offset.x/scale+(bases[key]?.x ?? 0),y:offset.y/scale+(bases[key]?.y ?? 0)),at:shown)
+            } else {
+                // Unsure: hold still where it was last matched; lost: hide.
+                motions[key] = motions[key].map { DrawingMotion($0.offset,at:$0.time) }
+                if hide { hidden.insert(key) }
+            }
+        }
+        for (key,twin) in twins {
+            let shift = CGPoint(x:(bases[key]?.x ?? 0)-(bases[twin]?.x ?? 0),y:(bases[key]?.y ?? 0)-(bases[twin]?.y ?? 0))
+            motions[key] = motions[twin].map { var m = $0; m.offset.x += shift.x; m.offset.y += shift.y; return m }
+            if hidden.contains(twin) { hidden.insert(key) }
+        }
+        gone = hidden
+        post(hidden)
+    }
+    private static let ticks: Double = { var t = mach_timebase_info_data_t(); mach_timebase_info(&t); return Double(t.numer)/Double(t.denom)/1e9 }()
+    private func post(_ hidden: Set<String>) {
+        let result = motions, revision = captureRevision, stream = captureStream
+        DispatchQueue.main.async { [weak self, weak stream] in
+            guard let self, let stream, self.stream === stream, self.revision == revision else { return }
+            changed?(result,hidden)
+        }
+    }
+}
+
 final class DrawingPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
@@ -1465,18 +1758,50 @@ struct DrawingWindow: Decodable {
 final class DrawingView: NSView {
     override var isFlipped: Bool { true }
     var origin = CGPoint.zero
+    var trackingAnchors: [String:CGPoint] = [:]
+    var trackingLayers: [String:CALayer] = [:]
+    var originalHits: [(area: CGPath, step: Int, shape: Int)] = []
+    static func key(_ step: Int, _ shape: Int) -> String { "\(step):\(shape)" }
+    func follow(window delta: CGPoint, content: [String:CGPoint], hidden: Set<String>, clip: CGRect?) {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        for (key, group) in trackingLayers {
+            let scroll = content[key] ?? .zero
+            group.setAffineTransform(CGAffineTransform(translationX:delta.x+scroll.x,y:delta.y+scroll.y))
+            group.isHidden = hidden.contains(key)
+            if let clip, content[key] != nil {
+                let mask = (group.mask as? CAShapeLayer) ?? CAShapeLayer()
+                mask.path = CGPath(rect:clip.offsetBy(dx:-origin.x-delta.x-scroll.x,dy:-origin.y-delta.y-scroll.y),transform:nil)
+                group.mask = mask
+            } else { group.mask = nil }
+        }
+        // Board text is deliberately outside the content groups.
+        for layer in layer?.sublayers ?? [] where layer.name == nil {
+            layer.setAffineTransform(CGAffineTransform(translationX:delta.x,y:delta.y))
+        }
+        hits = originalHits.compactMap { hit in
+            let key = Self.key(hit.step,hit.shape)
+            guard !hidden.contains(key) else { return nil }
+            let scroll = content[key] ?? .zero
+            var transform = CGAffineTransform(translationX:delta.x+scroll.x,y:delta.y+scroll.y)
+            guard var path = hit.area.copy(using:&transform) else { return nil }
+            if trackingLayers[key] != nil, content[key] != nil, let clip { path = path.intersection(CGPath(rect:clip.offsetBy(dx:-origin.x,dy:-origin.y),transform:nil)) }
+            guard path.boundingBoxOfPath.intersects(bounds) else { return nil }
+            return (path,hit.step,hit.shape)
+        }
+        CATransaction.commit()
+    }
     var visibleArea: CGRect?   // global Quartz work area for this display, excluding menu bar and Dock: where names go
     var workArea: CGRect { visibleArea ?? display }
     var display: CGRect { bounds.offsetBy(dx:origin.x,dy:origin.y) }   // marks show over the menu bar and Dock too, so a ring around a target beside them stays whole
     func constrainInk() {
         if visibleArea != nil, let screen = window?.screen { visibleArea = ScreenDrawing.visibleArea(screen) }
-        wantsLayer = true
+        wantsLayer = true; layer?.masksToBounds = true
     }
     var inputStart: ((CGPoint) -> Void)?, inputMove: ((CGPoint) -> Void)?, inputEnd: ((CGPoint) -> Void)?, inputHover: ((CGPoint?) -> Void)?
     var pick: ((CGPoint) -> Void)?
     var deferredLabels: [String] = []
     var hits: [(area: CGPath, step: Int, shape: Int)] = []   // local points: what a click on each mark selects
-    func reset() { layer?.sublayers?.forEach { $0.removeFromSuperlayer() }; hits = []; deferredLabels = [] }
+    func reset() { layer?.sublayers?.forEach { $0.removeFromSuperlayer() }; hits = []; originalHits = []; trackingLayers = [:]; trackingAnchors = [:]; deferredLabels = [] }
     var card: CGRect?
     static let cardColor = NSColor(calibratedRed:0.09,green:0.10,blue:0.12,alpha:1)
     func renderCard(_ frame: CGRect?) {   // under every step's marks; Plip's sketch card, dark like the box in either appearance
@@ -1499,9 +1824,10 @@ final class DrawingView: NSView {
     }
     func mark(at p: CGPoint) -> (bounds: CGRect, step: Int, shape: Int)? {
         let l = CGPoint(x:p.x-origin.x, y:p.y-origin.y)
+        guard bounds.contains(l) else { return nil }
         return hits.last { $0.area.contains(l) }.map { ($0.area.boundingBoxOfPath.offsetBy(dx:origin.x,dy:origin.y), $0.step, $0.shape) }
     }
-    var hitBounds: [CGRect] { hits.map { $0.area.boundingBoxOfPath.offsetBy(dx:origin.x,dy:origin.y) } }
+    var hitBounds: [CGRect] { hits.map { $0.area.boundingBoxOfPath.intersection(bounds).offsetBy(dx:origin.x,dy:origin.y) }.filter { !$0.isNull } }
     func highlight(_ selected: (step: Int, shape: Int)?) {   // the selected mark: an accent ring, like a selection anywhere on the Mac
         layer?.sublayers?.filter { $0.name == "pick" }.forEach { $0.removeFromSuperlayer() }
         guard let selected else { return }
@@ -1515,7 +1841,6 @@ final class DrawingView: NSView {
     // A whiteboard of large text lines on one dark panel; earlier steps' lines stay, a little quieter.
     func renderBoard(_ frame: CGRect, _ lines: [ScreenDrawing.BoardLine], current: Int, animate: Bool) {
         constrainInk()
-        guard workArea.intersects(frame) else { return }
         let local = frame.offsetBy(dx:-origin.x,dy:-origin.y), bg = CAShapeLayer()
         bg.path = CGPath(roundedRect:local,cornerWidth:14,cornerHeight:14,transform:nil); bg.fillColor = NSColor(calibratedWhite:0.08,alpha:1).cgColor
         bg.strokeColor = NSColor.white.withAlphaComponent(0.22).cgColor; bg.lineWidth = 0.5
@@ -1528,7 +1853,9 @@ final class DrawingView: NSView {
             else if animate {
                 let fade = CABasicAnimation(keyPath:"opacity"); fade.fromValue = 0; fade.toValue = 1; fade.duration = 0.3; text.add(fade,forKey:"write")
             }
-            layer?.addSublayer(text); hits.append((CGPath(rect:text.frame.insetBy(dx:-4,dy:-2),transform:nil),line.step,line.shape))
+            layer?.addSublayer(text)
+            let entry = (CGPath(rect:text.frame.insetBy(dx:-4,dy:-2),transform:nil),line.step,line.shape)
+            originalHits.append(entry); hits.append(entry)
         }
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -1554,10 +1881,9 @@ final class DrawingView: NSView {
         if !append { reset() }
         let indexed = shapes.enumerated().compactMap { index, shape -> (Int, DrawingShape)? in
             guard let area = visibleArea else { return (index, shape) }
-            let physical = display
-            let anchor = (shape.at ?? shape.rect ?? shape.points?.first).map { CGPoint(x:$0[0],y:$0[1]) }
-            guard anchor.map({ $0.x >= physical.minX && $0.x <= physical.maxX && $0.y >= physical.minY && $0.y <= physical.maxY }) ?? true else { return nil }
-            return (index, ScreenDrawing.placed(shape,in:area))
+            let point = (shape.at ?? shape.rect ?? shape.points?.first).map { CGPoint(x:$0[0],y:$0[1]) }
+            let home = point.flatMap { p in NSScreen.screens.first { CGDisplayBounds($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? CGMainDisplayID()).contains(p) } }.map(ScreenDrawing.visibleArea) ?? area
+            return (index, ScreenDrawing.placed(shape,in:home))
         }
         let shapes = indexed.map { $0.1 }
         let colors = ScreenDrawing.colors
@@ -1580,21 +1906,24 @@ final class DrawingView: NSView {
         }
         let keepOff = targets.map { $0.insetBy(dx:-ScreenDrawing.gap,dy:-ScreenDrawing.gap) } + shapes.compactMap { s in s.rect.map { _ in ScreenDrawing.outline(s,among:ink) } }
         let geometry = ScreenDrawing.markBounds(shapes,avoiding:avoid) + occupied
-        let screen = workArea
+        var contentAnchors: [Int:CGPoint] = [:]
         var labels: [Int:(text:NSAttributedString,image:NSImage?,box:CGRect,size:CGSize,anchor:CGPoint)] = [:]
         var connections: [Int:[Int:CGRect]] = [:]
         // Plip buddy/draw.py:804-812,1261-1267: name an arrow along its endpoint direction, then connect its placed pill.
         for (i,shape) in shapes.enumerated() where shape.kind == "label" {
             guard let at = shape.at else { continue }
             let color = colors[shape.color ?? "red"] ?? .systemRed
-            let size = ScreenDrawing.labelSize(shape.size,display:bounds.height) * (DrawingMath.contains(shape.text ?? "") ? 1.4 : 1)
+            let point = CGPoint(x:at[0],y:at[1])
+            let home = NSScreen.screens.first { CGDisplayBounds($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? CGMainDisplayID()).contains(point) }
+            let screen = display.contains(point) ? workArea : home.map(ScreenDrawing.visibleArea) ?? workArea
+            let dimensions = display.contains(point) ? bounds.size : home?.frame.size ?? bounds.size
+            let size = ScreenDrawing.labelSize(shape.size,display:dimensions.height) * (DrawingMath.contains(shape.text ?? "") ? 1.4 : 1)
             let plain = NSFont.systemFont(ofSize:size,weight:.semibold), font = plain.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor:$0,size:size) } ?? plain
             let attributes: [NSAttributedString.Key:Any] = [.font:font,.foregroundColor:color]
             let text = NSAttributedString(string:shape.text ?? "",attributes:attributes)
-            let image = DrawingMath.image(text,width:bounds.width-30)
-            let measured = image?.size ?? text.boundingRect(with:CGSize(width:bounds.width-30,height:.greatestFiniteMagnitude),options:[.usesLineFragmentOrigin,.usesFontLeading]).size
+            let image = DrawingMath.image(text,width:dimensions.width-30)
+            let measured = image?.size ?? text.boundingRect(with:CGSize(width:dimensions.width-30,height:.greatestFiniteMagnitude),options:[.usesLineFragmentOrigin,.usesFontLeading]).size
             let textSize = CGSize(width:ceil(measured.width)+2,height:ceil(measured.height)), pill = CGSize(width:textSize.width+16,height:textSize.height+6)
-            let point = CGPoint(x:at[0],y:at[1])
             var connection = shapes.indices.flatMap { k -> [(Int,Int,CGPoint,CGPoint)] in
                 guard let p = connector(k) else { return [] }
                 return shapes[k].kind == "arrow" ? [(k,0,p[0],p[1]),(k,1,p[1],p[0])] : [(k,0,p[0],p[1])]
@@ -1617,6 +1946,10 @@ final class DrawingView: NSView {
                 ?? ScreenDrawing.labelBox(pill,at:anchor,keepOff:keep,in:screen.insetBy(dx:6,dy:6))
             guard !placed.isNull else { deferredLabels.append(shape.text ?? ""); continue }
             labels[i] = (text,image,placed,textSize,anchor)
+            if let along, let end = connector(along)?.last { contentAnchors[i] = end }
+            else if let near = targets.min(by: { hypot($0.midX-anchor.x,$0.midY-anchor.y) < hypot($1.midX-anchor.x,$1.midY-anchor.y) }), near.insetBy(dx:-160,dy:-160).contains(anchor) {
+                contentAnchors[i] = CGPoint(x:near.midX,y:near.midY)
+            } else { contentAnchors[i] = anchor }
             // a pill pushed off its arrow's end gets a leader; the arrow keeps the line it was given (a number line once bent toward its moved name)
             if let c = connection, ScreenDrawing.holdsEnd(placed,end:c.2,other:c.3) { connections[c.0,default:[:]][c.1] = placed }
         }
@@ -1624,10 +1957,22 @@ final class DrawingView: NSView {
         var rendered: [Int:CGRect] = [:], currentShape = 0
         func add(_ l: CALayer, _ frame: CGRect, quiet: Bool = true) {   // a dimmed step's ink goes quiet; its names stay readable
             let global = frame.offsetBy(dx:origin.x,dy:origin.y)
-            guard display.intersects(global) else { return }
             let visible = global.intersection(display)
             rendered[currentShape] = (rendered[currentShape] ?? .null).union(visible)
-            if dim && quiet { l.opacity = 0.5 }; layer?.addSublayer(l); drawn = drawn.union(visible)
+            if dim && quiet { l.opacity = 0.5 }
+            let key = Self.key(step,indexed[currentShape].0)
+            if trackingLayers[key] == nil {
+                let group = CALayer(); group.name = key; layer?.addSublayer(group); trackingLayers[key] = group
+                let shape = shapes[currentShape]
+                let anchor: CGPoint?
+                if let r = shape.rect { anchor = CGPoint(x:r[0]+r[2]/2,y:r[1]+r[3]/2) }
+                else if let p = contentAnchors[currentShape] ?? connector(currentShape)?.last { anchor = p }
+                else if let p = shape.at ?? shape.points?.last { anchor = CGPoint(x:p[0],y:p[1]) }
+                else { anchor = nil }
+                trackingAnchors[key] = anchor
+            }
+            trackingLayers[key]?.zPosition = max(trackingLayers[key]?.zPosition ?? 0,l.zPosition)
+            trackingLayers[key]?.addSublayer(l); drawn = drawn.union(visible)
         }
         func pop(_ l: CALayer) {   // a label shows once its mark's ink is down
             guard animate else { return }
@@ -1637,12 +1982,17 @@ final class DrawingView: NSView {
             }
         }
         func hit(_ area: CGPath, _ shape: Int) {   // strokes take clicks near the line only, so the target inside a ring stays clickable
-            if bounds.intersects(area.boundingBoxOfPath) {
-                hits.append((bounds.contains(area.boundingBoxOfPath) ? area : area.intersection(CGPath(rect:bounds,transform:nil)),step,indexed[shape].0))
-            }
+            let entry = (area,step,indexed[shape].0)
+            originalHits.append(entry)   // keep off-display geometry so window movement can bring it onto this display
+            if area.boundingBoxOfPath.intersects(bounds) { hits.append(entry) }
         }
         for (i, shape) in shapes.enumerated() where shape.kind != "text" {
             currentShape = i
+            let anchor = (shape.at ?? shape.rect ?? shape.points?.first).map { CGPoint(x:$0[0],y:$0[1]) }
+            let display = anchor.flatMap { p in NSScreen.screens.map { screen -> CGRect in
+                let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? CGMainDisplayID()
+                return CGDisplayBounds(id)
+            }.first { $0.contains(p) } } ?? self.display
             let color = colors[shape.color ?? "red"] ?? .systemRed
             let path = CGMutablePath()
             var hand = ScreenDrawing.Hand((shape.rect.map { [[$0[0],$0[1]],[$0[2],$0[3]]] } ?? shape.points ?? []).map { CGPoint(x:$0[0],y:$0[1]) })
@@ -1703,7 +2053,6 @@ final class DrawingView: NSView {
                     add(word,box,quiet:false); hit(CGPath(rect:box,transform:nil),i); pop(word); pen += 0.18; continue
                 }
                 if shape.kind == "label" {
-                    guard screen.contains(point) else { continue }
                     guard let layout = labels[i] else { continue }
                     let (text,image,placed,textSize,anchor) = layout
                     let box = placed.offsetBy(dx:-origin.x,dy:-origin.y)
@@ -1868,7 +2217,64 @@ final class DrawingCalloutView: NSView {
     @objc func nextStep() { onNext?() }
     @objc func backStep() { onBack?() }
 }
-final class ScreenDrawing {
+final class ScreenDrawing: NSObject {
+    let follow = DrawingFollow()
+    var displayLink: CADisplayLink?, linkedScreen: NSScreen?
+    var followDirty = false, followNotify = false
+    var followScrolling: () -> Bool = { true }
+    var windowDelta = CGPoint.zero, contentOffsets: [String:CGPoint] = [:], hiddenMarks = Set<String>(), motions: [String:DrawingMotion] = [:]
+    var baseHit: CGRect?
+    var followAnchors: [String:CGPoint] = [:], lostSince: Date?, following = false
+    func applyFollow() {
+        guard let target else { return }
+        for panel in panels {
+            guard let view = panel.contentView as? DrawingView else { continue }
+            view.follow(window:windowDelta,content:contentOffsets,hidden:hiddenMarks,clip:following ? target.bounds : nil)
+            view.highlight(selected)
+        }
+        if let baseHit {
+            let anchor = followAnchors.filter { $0.key.hasPrefix("\(index):") }.min { hypot($0.value.x-baseHit.midX,$0.value.y-baseHit.midY) < hypot($1.value.x-baseHit.midX,$1.value.y-baseHit.midY) }
+            let offset = anchor.flatMap { contentOffsets[$0.key] } ?? .zero
+            hit = anchor.map { hiddenMarks.contains($0.key) } == true ? nil : baseHit.offsetBy(dx:windowDelta.x+offset.x,dy:windowDelta.y+offset.y)
+        }
+        occupied = panels.flatMap { ($0.contentView as? DrawingView)?.hitBounds ?? [] } + (calloutLayout.map { [$0.card] } ?? [])
+        focus = occupied.reduce(CGRect.null) { $0.union($1) }; followNotify = true
+    }
+    func startFollowing() {
+        guard request?.card == nil, var target else { return }
+        let anchors = panels.compactMap { $0.contentView as? DrawingView }.reduce(into:[String:CGPoint]()) { result, view in
+            result.merge(view.trackingAnchors) { first,_ in first }
+        }
+        // A target that holds the marks stays, even when covered; one that misses them was a wrong guess.
+        if followAnchors.isEmpty, windowDelta == .zero, anchors.values.filter(target.bounds.contains).count*2 < anchors.count {
+            let windows: [[String:Any]] = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] ?? []
+            if let under = Self.window(under:Array(anchors.values),in:windows.filter { ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value != getpid() }) {
+                target = under; self.target = under
+            }
+        }
+        let enabled = followScrolling()
+        guard enabled != following || anchors != followAnchors else { applyFollow(); return }
+        following = enabled; followAnchors = anchors
+        hiddenMarks.formIntersection(anchors.keys)
+        if anchors.isEmpty { lostSince = nil }
+        // A redraw keeps existing offsets; seed new patches at the positions actually on screen.
+        let positions = anchors.mapValues { CGPoint(x:$0.x+windowDelta.x,y:$0.y+windowDelta.y) }
+        let baseline = motions.isEmpty ? contentOffsets : motions.mapValues(\.offset)
+        follow.changed = { [weak self] motions, hidden in
+            guard let self, active else { return }
+            followDirty = followDirty || hiddenMarks != hidden || self.motions.mapValues(\.offset) != motions.mapValues(\.offset)
+            self.motions = motions
+            hiddenMarks = hidden
+            if !anchors.isEmpty && hidden.count == anchors.count { if lostSince == nil { lostSince = Date() } }
+            else { lostSince = nil }
+        }
+        if enabled {
+            follow.start(target,anchors:positions.map { key,point in
+                (key,CGPoint(x:point.x+(baseline[key]?.x ?? 0),y:point.y+(baseline[key]?.y ?? 0)))
+            }.reduce(into:[:]) { $0[$1.0] = $1.1 },baseline:baseline)
+        } else { follow.stop(); hiddenMarks = []; lostSince = nil }
+        applyFollow()
+    }
     var panels: [DrawingPanel] = [], request: DrawingRequest?, index = 0
     var inputPanels: [DrawingPanel] = []   // Point at your screen draws under the guide, so a guide stays up while the user marks
     var calloutPanel: DrawingPanel?
@@ -1912,7 +2318,18 @@ final class ScreenDrawing {
         guard let r = request, let data = try? JSONEncoder().encode(r.steps), var steps = try? JSONSerialization.jsonObject(with:data) as? [[String:Any]] else { return nil }
         for i in steps.indices {
             if let shapes = steps[i]["shapes"] as? [[String:Any]] {
-                steps[i]["shapes"] = shapes.map { $0.filter { $0.key != "geometry" } }
+                steps[i]["shapes"] = shapes.enumerated().compactMap { j,shape -> [String:Any]? in
+                    let key = DrawingView.key(i,j)
+                    guard !hiddenMarks.contains(key) else { return nil }
+                    var shape = shape.filter { $0.key != "geometry" }
+                    let scroll = contentOffsets[key] ?? .zero
+                    let dx = windowDelta.x+scroll.x, dy = windowDelta.y+scroll.y
+                    for field in ["rect","at"] {
+                        if var p = shape[field] as? [Double], p.count >= 2 { p[0] += dx; p[1] += dy; shape[field] = p }
+                    }
+                    if let points = shape["points"] as? [[Double]] { shape["points"] = points.map { [$0[0]+dx,$0[1]+dy] } }
+                    return shape
+                }
             }
         }
         return ["steps":steps, "shown":index+1]
@@ -2341,7 +2758,10 @@ final class ScreenDrawing {
         showStep()
         let shown = active && (!r.teaching || calloutPanel?.isVisible == true)
         if let path = r.receipt { try? (shown ? "shown" : "The target changed; read again.").write(toFile:path,atomically:true,encoding:.utf8) }
-        if active { timer = Timer.scheduledTimer(withTimeInterval:0.15,repeats:true) { [weak self] _ in self?.tick() } }
+        if active {
+            timer = Timer.scheduledTimer(withTimeInterval:0.15,repeats:true) { [weak self] _ in self?.tick() }
+            linkFollowing()
+        }
         return active
     }
     // The streamed guide on screen, grown by a step or with a longer caption: the shown step stays; anything else starts over.
@@ -2370,6 +2790,8 @@ final class ScreenDrawing {
         if wasActive && !replacing { navigated?(true) }
         if !replacing, let guide = request?.guide { dismissedGuide = guide }
         if !replacing, let path = request?.cancelFile { try? "cancelled".write(toFile:path,atomically:true,encoding:.utf8) }
+        displayLink?.invalidate(); displayLink = nil; linkedScreen = nil; followDirty = false; followNotify = false
+        follow.stop(); followAnchors = [:]; contentOffsets = [:]; motions = [:]; hiddenMarks = []; windowDelta = .zero; lostSince = nil; following = false
         DrawingMath.reset()
         timer?.invalidate(); timer = nil; monitors.forEach(NSEvent.removeMonitor); monitors.removeAll()
         stopVoice(); panels.forEach { $0.close() }; panels.removeAll(); calloutPanel?.close(); calloutPanel = nil
@@ -2512,7 +2934,7 @@ final class ScreenDrawing {
             calloutLayout = nil
             stopVoice(); calloutPanel?.close(); calloutPanel = nil; textPageCount = 1
         }
-        let step = r.steps[index]; target = r.target; hit = step.hit.map(Self.rect); element = nil; originalValue = nil
+        let step = r.steps[index]; if target == nil { target = r.target }; hit = step.hit.map { Self.rect($0).offsetBy(dx:windowDelta.x,dy:windowDelta.y) }; element = nil; originalValue = nil
         var shapes = step.shapes
         if let label = step.target {
             do {
@@ -2522,8 +2944,8 @@ final class ScreenDrawing {
                 target = window; hit = frame; element = e
                 if let e { originalValue = readValue(e) }
                 for i in shapes.indices {
-                    if ["rect","circle"].contains(shapes[i].kind), shapes[i].rect == nil { shapes[i].rect = [frame.minX,frame.minY,frame.width,frame.height] }
-                    if ["label","pointer"].contains(shapes[i].kind), shapes[i].at == nil { shapes[i].at = [frame.midX,frame.midY] }
+                    if ["rect","circle"].contains(shapes[i].kind), shapes[i].rect == nil { shapes[i].rect = [frame.minX-windowDelta.x,frame.minY-windowDelta.y,frame.width,frame.height] }
+                    if ["label","pointer"].contains(shapes[i].kind), shapes[i].at == nil { shapes[i].at = [frame.midX-windowDelta.x,frame.midY-windowDelta.y] }
                 }
             } catch { status?("The screen changed. Ask again to continue."); clear(); return }
         }
@@ -2531,6 +2953,7 @@ final class ScreenDrawing {
         if !r.teaching {
             guard Self.current(target) else { clear(); return }
         }
+        baseHit = hit?.offsetBy(dx:-windowDelta.x,dy:-windowDelta.y)
         let animate = forward && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if panels.count != NSScreen.screens.count {
             panels.forEach { $0.close() }; panels.removeAll()
@@ -2581,8 +3004,17 @@ final class ScreenDrawing {
         let now = Date()
         if !mathOnly { deadline = r.teaching ? .distantFuture : now.addingTimeInterval(step.timeout ?? 60); ready = now.addingTimeInterval(0.35); shownAt = now }
         if !mathOnly, let guide = r.guide { NSLog("Ask timing: step %d of %@ shown at %.3f", index, guide, now.timeIntervalSince1970) }   // beside log.jsonl's started and draw_step_secs
+        startFollowing()
+        let placedHits = panels.compactMap { $0.contentView as? DrawingView }.flatMap { view in
+            view.originalHits.map { h -> (CGRect,Int) in
+                let offset = contentOffsets[DrawingView.key(h.step,h.shape)] ?? .zero
+                let frame = h.area.boundingBoxOfPath.offsetBy(dx:windowDelta.x+offset.x,dy:windowDelta.y+offset.y).intersection(view.bounds)
+                return (frame.offsetBy(dx:view.origin.x,dy:view.origin.y),h.step)
+            }
+        }.filter { !$0.0.isNull }
+        marks = placedHits.filter { $0.1 == index }.reduce(CGRect.null) { $0.union($1.0) }
         let words = cardText(step.say,shapes)
-        calloutAvoid = earlier + [boardFrame,hit,card].compactMap { $0 } + panels.flatMap { ($0.contentView as? DrawingView)?.hitBounds ?? [] }
+        calloutAvoid = [boardFrame?.offsetBy(dx:windowDelta.x,dy:windowDelta.y),hit,card].compactMap { $0 } + placedHits.map { $0.0 }
         if !words.isEmpty || r.steps.count > 1 {
             showCallout(words,step:index+1,total:r.steps.count,marks:marks.isNull ? shapeBounds(shapes) ?? target.bounds : marks,avoid:calloutAvoid)
         }
@@ -2625,19 +3057,67 @@ final class ScreenDrawing {
         if let path = r.cancelFile { try? "clicked".write(toFile:Self.clickFile(path),atomically:true,encoding:.utf8) }
         if index+1 < r.steps.count { index += 1; showStep(); waited?() } else if !r.teaching { clear() }
     }
-    static func current(_ target: DrawingWindow) -> Bool {
-        let infos = CGWindowListCopyWindowInfo(.optionOnScreenOnly,kCGNullWindowID) as? [[String:Any]] ?? []
+    // The window the marks are drawn on: the topmost ordinary window under most of them. The front app can be a prompt
+    // or panel with no window there, and then the next window in line is not the one the user is looking at.
+    static func window(under points: [CGPoint], in windows: [[String:Any]]) -> DrawingWindow? {
+        func frame(_ w: [String:Any]) -> CGRect? { (w[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation:$0) } }
+        let ids = points.compactMap { p in windows.first { ($0[kCGWindowLayer as String] as? Int) == 0 && ($0[kCGWindowAlpha as String] as? Double ?? 1) > 0 && frame($0)?.contains(p) == true }?[kCGWindowNumber as String] as? NSNumber }
+        guard let id = ids.max(by: { a,b in ids.filter { $0 == a }.count < ids.filter { $0 == b }.count }),
+              let w = windows.first(where: { ($0[kCGWindowNumber as String] as? NSNumber) == id }),
+              let pid = (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value, let f = frame(w) else { return nil }
+        return DrawingWindow(pid:pid,windowID:id.stringValue,windowFrame:[f.minX,f.minY,f.width,f.height])
+    }
+    static func currentFrame(_ target: DrawingWindow) -> CGRect? {
+        let infos = CGWindowListCopyWindowInfo(.optionIncludingWindow,CGWindowID(target.windowID) ?? 0) as? [[String:Any]] ?? []
         guard let info = infos.first(where: { ($0[kCGWindowNumber as String] as? NSNumber)?.stringValue == target.windowID && ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == target.pid }),
-              let bounds = info[kCGWindowBounds as String] as? NSDictionary, let frame = CGRect(dictionaryRepresentation:bounds), frame == target.bounds else { return false }
-        return true
+              info[kCGWindowIsOnscreen as String] as? Bool == true,
+              let bounds = info[kCGWindowBounds as String] as? NSDictionary, let frame = CGRect(dictionaryRepresentation:bounds) else { return nil }
+        return frame
+    }
+    static func current(_ target: DrawingWindow) -> Bool { currentFrame(target) == target.bounds }
+    static func movement(from old: CGRect, to new: CGRect) -> CGPoint? {
+        guard old.size == new.size else { return nil }
+        return CGPoint(x:new.minX-old.minX,y:new.minY-old.minY)
+    }
+    // Keep AX/guide work on tick(); only geometry runs at display cadence.
+    func linkFollowing() {
+        guard request?.card == nil, let target, let screen = NSScreen.screens.max(by: {
+            let a = Self.visibleArea($0).intersection(target.bounds), b = Self.visibleArea($1).intersection(target.bounds)
+            return a.width*a.height < b.width*b.height
+        }), screen != linkedScreen else { return }
+        displayLink?.invalidate(); linkedScreen = screen
+        displayLink = screen.displayLink(target:self,selector:#selector(followFrame(_:)))
+        let hz = Float(screen.maximumFramesPerSecond)
+        displayLink?.preferredFrameRateRange = CAFrameRateRange(minimum:min(60,hz),maximum:hz,preferred:hz)
+        displayLink?.add(to:.main,forMode:.common)
+    }
+    @objc func followFrame(_ link: CADisplayLink) {
+        guard let target else { return }
+        let offsets = motions.mapValues { $0.offset(at:link.targetTimestamp,frame:link.targetTimestamp-link.timestamp) }
+        if offsets != contentOffsets { contentOffsets = offsets; followDirty = true }
+        guard let frame = Self.currentFrame(target), let delta = Self.movement(from:target.bounds,to:frame) else {
+            status?("The screen changed. Ask again to continue."); clear(); return
+        }
+        if delta != .zero {
+            windowDelta.x += delta.x; windowDelta.y += delta.y
+            self.target = DrawingWindow(pid:target.pid,windowID:target.windowID,windowFrame:[frame.minX,frame.minY,frame.width,frame.height])
+            hit = hit?.offsetBy(dx:delta.x,dy:delta.y)
+            if let panel = calloutPanel { panel.setFrameOrigin(CGPoint(x:panel.frame.minX+delta.x,y:panel.frame.minY-delta.y)) }
+            if let layout = calloutLayout { calloutLayout = (layout.card.offsetBy(dx:delta.x,dy:delta.y),layout.side) }
+            followDirty = true
+            linkFollowing()
+        }
+        if followDirty { followDirty = false; applyFollow() }
     }
     func tick() {
-        guard let r = request, let target else { return }
+        guard let r = request, target != nil else { return }
         hoverMarks()
-        if !r.teaching {
-            guard Self.current(target) else { status?("The screen changed. Ask again to continue."); clear(); return }
-            if Date() >= deadline { clear(); return }
+        if followNotify { followNotify = false; changed?() }
+        if following != followScrolling() { startFollowing() }
+        if let lostSince, Date().timeIntervalSince(lostSince) >= 4 {
+            status?("The screen changed. Ask again to continue."); clear(); return
         }
+        if !r.teaching && Date() >= deadline { clear(); return }
         let step = r.steps[index]
         if waiting, Date() >= ready, let element {
             if let value = readValue(element), let originalValue, !CFEqual(value,originalValue) { done() }
@@ -4309,6 +4789,7 @@ final class App: NSObject, WKScriptMessageHandler {
         drawing.status = { [weak self] words in self?.js("msg",words) }
         drawing.speechEnabled = { [weak self] in Prefs.bool("speak") && (self?.drawing.request?.guide == nil || self?.speechMuted != true && (self?.drawing.manual == true || self?.speechSentences.capped != true)) }
         drawing.sayArguments = { [weak self] words in self?.stopWake(); return readAloudArguments(readAloudText(words)) { self?.voiceQualityTip() } }
+        drawing.followScrolling = { Prefs.bool("drawingsFollowScrolling") && Prefs.str("screen") != "never" }
         drawing.autoSteps = { [weak self] in Prefs.str("guideSteps") != "next" && self?.voice == nil }   // never step past the sentence still being read aloud
         drawing.waited = { [weak self] in self?.speakNext() }
         drawing.inputCleared = { [weak self] in self?.clearPointContext() }

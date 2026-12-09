@@ -559,7 +559,7 @@ class DrawingTests(unittest.TestCase):
 
     def test_guide_steps_callouts_and_voice_policy(self):
         source = (ROOT/'Atticus.swift').read_text()
-        drawing = source.split('final class ScreenDrawing {',1)[1].split('// The box can take typing',1)[0]
+        drawing = source.split('final class ScreenDrawing: NSObject {',1)[1].split('// The box can take typing',1)[0]
         self.assertIn('earlier += r.steps[..<index].enumerated().map { view.render($0.element.shapes,animate:false,previous:nil,append:true,parts:parts,occupied:textObstacles,dim:true,step:$0.offset) }',drawing)   # every multi-step guide builds up
         self.assertIn('marks:marks,avoid:calloutAvoid,fade:false)',drawing)   # a streamed caption's card stays off the earlier steps too
         for wiring in ('callout.onClose = { [weak self] in self?.clear() }','callout.onNext = { [weak self] in self?.next() }',
@@ -582,7 +582,6 @@ class DrawingTests(unittest.TestCase):
         self.assertIn('(guided ? finish : result)',app)
         self.assertIn('deliver(guided ? finish : result, aloud: !guided)',app)   # a follow-up answer beside an old drawing still speaks
         self.assertIn('guard !marks.isNull else { clear(); return }',drawing)
-        self.assertIn('guard display.intersects(global) else { return }',source)
         self.assertNotIn('drawing.advance()',app)   # a spoken or typed "next" takes over like the Next button
         self.assertIn('"guideSteps": "auto"',source)
         self.assertIn('"guideSteps"', source[source.index('static let retiredKeys'):])   # steps advance by themselves; no Settings row
@@ -723,6 +722,7 @@ func refused(_ d: Data) -> String {   // which check turned a guide away
  return "valid \(ScreenDrawing.valid(r)) on displays \(ScreenDrawing.onDisplays(r)) window current \(ScreenDrawing.current(r.target)) (now \(String(describing: w)), sent \(r.target.windowFrame)) screens \(NSScreen.screens.map(\.frame))"
 }
 let drawing = ScreenDrawing()
+drawing.followScrolling = { false }   // this fixture checks geometry and navigation, not live capture
 var marked: [CGPoint] = []
 drawing.beginInput { marked = $0 }
 precondition(drawing.inputPanels.count == NSScreen.screens.count && drawing.inputPanels.allSatisfy { !$0.ignoresMouseEvents && !$0.canBecomeKey && !$0.canBecomeMain })
@@ -799,7 +799,9 @@ drawing.tick(); precondition(drawing.index == 0,"Silent step moved on before its
 drawing.shownAt = .distantPast; drawing.tick(); precondition(drawing.index == 1 && !drawing.manual,"Silent step did not move on after its reading time")
 let lessonViews = drawing.panels.compactMap { $0.contentView as? DrawingView }
 precondition(lessonViews.flatMap { $0.hits }.contains { $0.step == 0 } && lessonViews.flatMap { $0.hits }.contains { $0.step == 1 },"The earlier step's marks vanished")
-precondition(lessonViews.flatMap { $0.layer?.sublayers ?? [] }.contains { $0.opacity == 0.5 },"The earlier step's marks are not dimmed")
+let lessonGroups: [CALayer] = lessonViews.flatMap { $0.layer?.sublayers ?? [] }
+let lessonLayers: [CALayer] = lessonGroups.flatMap { $0.sublayers ?? [$0] }
+precondition(lessonLayers.contains { $0.opacity == 0.5 },"The earlier step's marks are not dimmed")
 precondition(cardClear(),"The auto step covered the drawing")
 drawing.shownAt = .distantPast; drawing.tick(); precondition(drawing.index == 1 && drawing.active,"The last step did not stay")
 drawing.back(); precondition(drawing.index == 0 && drawing.manual,"Back did not return to the last step")
@@ -881,14 +883,14 @@ precondition(drawing.hit == anchor,"AX frame was not used")
 drawing.ready = .distantPast; value = 1; drawing.tick(); precondition(drawing.index == 1,"Value change did not advance")
 let motion = DrawingView(frame:CGRect(x:0,y:0,width:100,height:100))
 let shape = DrawingShape(kind:"line",points:[[1,2],[30,40]])
-motion.render([shape],animate:false,previous:nil); precondition(motion.layer!.sublayers!.allSatisfy { $0.animationKeys() == nil },"Reduced motion animated")
-motion.render([shape],animate:true,previous:nil); precondition(motion.layer!.sublayers!.first!.animation(forKey:"draw") != nil)
+motion.render([shape],animate:false,previous:nil); precondition((motion.layer!.sublayers!.flatMap { $0.name == "pick" || $0.name == nil ? [$0] : ($0.sublayers ?? []) }).allSatisfy { $0.animationKeys() == nil },"Reduced motion animated")
+motion.render([shape],animate:true,previous:nil); precondition((motion.layer!.sublayers!.flatMap { $0.name == "pick" || $0.name == nil ? [$0] : ($0.sublayers ?? []) }).first!.animation(forKey:"draw") != nil)
 let speech = Process(); speech.executableURL = URL(fileURLWithPath:"/bin/sleep"); speech.arguments = ["30"];try! speech.run(); drawing.voice=speech
 drawing.clear(); speech.waitUntilExit(); precondition(!speech.isRunning && drawing.voice == nil,"Cancel left voice running")
 precondition(drawing.receive(data(steps)))
 drawing.deadline = .distantPast; drawing.tick(); precondition(!drawing.active,"Timeout did not clear")
 precondition(drawing.receive(data(steps)))
-window.setFrameOrigin(CGPoint(x:window.frame.minX+30,y:window.frame.minY)); pump(0.2); drawing.tick(); precondition(!drawing.active,"Window movement did not clear")
+window.setFrameOrigin(CGPoint(x:window.frame.minX+30,y:window.frame.minY)); pump(0.2); drawing.tick(); precondition(drawing.active && drawing.windowDelta == CGPoint(x:30,y:0),"Window translation did not follow")
 var bad = target; bad["windowFrame"] = [0,0,-1,1]
 let invalid = try! JSONSerialization.data(withJSONObject:["steps":steps,"teaching":false,"target":bad,"state":"fixture"])
 precondition(!drawing.receive(invalid),"Native accepted invalid frame")
@@ -1000,17 +1002,17 @@ let g = CGRect(x:100,y:300,width:120,height:24)
 let drawn = view.render([DrawingShape(kind:"circle",rect:[100,300,120,24]),DrawingShape(kind:"label",at:[160,312],text:"x² + 6x"),
                          DrawingShape(kind:"arrow",points:[[500,312],[160,312]],color:"blue")],animate:false,previous:nil)
 precondition(drawn.contains(g),"Drawn bounds miss the ring")
-let layers = view.layer!.sublayers!, global = { (r: CGRect) in r.offsetBy(dx:view.origin.x,dy:view.origin.y) }
+let layers = (view.layer!.sublayers!.flatMap { $0.name == "pick" || $0.name == nil ? [$0] : ($0.sublayers ?? []) }), global = { (r: CGRect) in r.offsetBy(dx:view.origin.x,dy:view.origin.y) }
 for text in layers.compactMap({ $0 as? CATextLayer }) { precondition(!global(text.frame).intersects(g),"Label text sits on its target") }
 let arrow = layers.compactMap { $0 as? CAShapeLayer }.first { $0.strokeColor == NSColor.systemBlue.cgColor }!
 precondition(global(arrow.path!.boundingBoxOfPath).minX > g.maxX,"Arrow head sits on its target")
 let diagram = DrawingView(frame:CGRect(x:0,y:0,width:1000,height:800))
 diagram.render([DrawingShape(kind:"circle",rect:[100,100,300,220],color:"green",fill:true),
                 DrawingShape(kind:"label",at:[250,210],text:"Cell membrane",color:"blue",size:"l")],animate:false,previous:nil)
-let part = diagram.layer!.sublayers!.compactMap { $0 as? CAShapeLayer }.first { $0.strokeColor == NSColor.systemGreen.cgColor }!
+let part = (diagram.layer!.sublayers!.flatMap { $0.name == "pick" || $0.name == nil ? [$0] : ($0.sublayers ?? []) }).compactMap { $0 as? CAShapeLayer }.first { $0.strokeColor == NSColor.systemGreen.cgColor }!
 precondition(part.path!.boundingBoxOfPath == CGRect(x:100,y:100,width:300,height:220) && (part.fillColor?.alpha ?? 0) > 0,
              "A filled ellipse is not an exact, visible diagram part")
-func outlines(_ v: DrawingView) -> [CGRect] { v.layer!.sublayers!.compactMap { $0 as? CAShapeLayer }.filter { $0.strokeColor == NSColor.systemBlue.cgColor }.map { $0.path!.boundingBoxOfPath } }
+func outlines(_ v: DrawingView) -> [CGRect] { (v.layer!.sublayers!.flatMap { $0.name == "pick" || $0.name == nil ? [$0] : ($0.sublayers ?? []) }).compactMap { $0 as? CAShapeLayer }.filter { $0.strokeColor == NSColor.systemBlue.cgColor }.map { $0.path!.boundingBoxOfPath } }
 let legs = DrawingShape(kind:"path",points:[[190,100],[190,190],[310,190]]), onLeg = DrawingShape(kind:"rect",rect:[100,100,90,90],color:"blue")
 let figure = DrawingView(frame:CGRect(x:0,y:0,width:1000,height:800))
 figure.render([onLeg],animate:false,previous:nil,parts:[legs,onLeg])
@@ -1029,41 +1031,41 @@ precondition(drawnBox.count == 1 && [drawnBox[0].minX-around.minX,drawnBox[0].mi
              && drawnBox[0].insetBy(dx:4,dy:4).contains(button),"A ring around a control lost its clear gap: \(drawnBox)")
 let twice = [DrawingView(frame:figure.frame), DrawingView(frame:figure.frame)]
 twice.forEach { $0.render([DrawingShape(kind:"circle",rect:[400,400,120,30],color:"blue")],animate:false,previous:nil) }
-let ringPaths = twice.map { $0.layer!.sublayers!.compactMap { $0 as? CAShapeLayer }.first { $0.strokeColor == NSColor.systemBlue.cgColor }!.path! }
+let ringPaths = twice.map { $0.layer!.sublayers!.flatMap { $0.sublayers ?? [$0] }.compactMap { $0 as? CAShapeLayer }.first { $0.strokeColor == NSColor.systemBlue.cgColor }!.path! }
 precondition(ringPaths[0] == ringPaths[1],"The same mark came out a different shape")
 let marker = DrawingView(frame:figure.frame)
 marker.render([DrawingShape(kind:"rect",rect:[100,100,200,20],color:"yellow",fill:true)],animate:true,previous:nil)
-let band = marker.layer!.sublayers!.compactMap { $0 as? CAShapeLayer }.first!
+let band = (marker.layer!.sublayers!.flatMap { $0.name == "pick" || $0.name == nil ? [$0] : ($0.sublayers ?? []) }).compactMap { $0 as? CAShapeLayer }.first!
 precondition(band.strokeColor == nil && band.mask?.animation(forKey:"wipe") != nil && band.path!.boundingBoxOfPath == CGRect(x:100,y:98,width:200,height:24),
              "A highlight is not a highlighter band wiped on: \(band.path!.boundingBoxOfPath)")
 let helper = DrawingView(frame:figure.frame)
 helper.render([DrawingShape(kind:"line",points:[[10,200],[300,200]],color:"blue",dashed:true),DrawingShape(kind:"label",at:[300,200],text:"h",color:"blue")],animate:false,previous:nil)
-let helperLine = helper.layer!.sublayers!.compactMap { $0 as? CAShapeLayer }.first { $0.strokeColor == NSColor.systemBlue.cgColor }!
+let helperLine = (helper.layer!.sublayers!.flatMap { $0.name == "pick" || $0.name == nil ? [$0] : ($0.sublayers ?? []) }).compactMap { $0 as? CAShapeLayer }.first { $0.strokeColor == NSColor.systemBlue.cgColor }!
 precondition(helperLine.lineDashPattern == [7,5] && helperLine.path!.boundingBoxOfPath.height == 0,"A dashed helper line is not dashed and straight")
-precondition(helper.layer!.sublayers!.filter { $0 is CATextLayer }.allSatisfy { $0.zPosition > helperLine.zPosition },"A name is not above the ink")
-precondition(diagram.layer!.sublayers!.compactMap { $0 as? CATextLayer }.first!.frame.height > 20,"A large diagram label stayed tiny")
+precondition((helper.layer!.sublayers!.flatMap { $0.name == "pick" || $0.name == nil ? [$0] : ($0.sublayers ?? []) }).filter { $0 is CATextLayer }.allSatisfy { $0.zPosition > helperLine.zPosition },"A name is not above the ink")
+precondition((diagram.layer!.sublayers!.flatMap { $0.name == "pick" || $0.name == nil ? [$0] : ($0.sublayers ?? []) }).compactMap { $0 as? CATextLayer }.first!.frame.height > 20,"A large diagram label stayed tiny")
 let dim = DrawingView(frame:view.frame); dim.render([DrawingShape(kind:"line",points:[[1,2],[30,40]])],animate:false,previous:nil,dim:true)
-precondition(dim.layer!.sublayers!.allSatisfy { $0.opacity == 0.5 },"Earlier whiteboard steps are not quieter")
+precondition((dim.layer!.sublayers!.flatMap { $0.name == "pick" || $0.name == nil ? [$0] : ($0.sublayers ?? []) }).allSatisfy { $0.opacity == 0.5 },"Earlier whiteboard steps are not quieter")
 func start(_ l: CAShapeLayer) -> CGPoint { var p: CGPoint?; l.path!.applyWithBlock { e in if p == nil, e.pointee.type == .moveToPoint { p = e.pointee.points[0] } }; return p! }
 let coil = DrawingShape(kind:"rect",rect:[100,100,200,150],color:"green"), flow = DrawingView(frame:view.frame)
 flow.render([DrawingShape(kind:"arrow",points:[[200,250],[200,450]],color:"blue"),DrawingShape(kind:"label",at:[200,250],text:"gas",color:"blue")],
             animate:false,previous:nil,parts:[coil],dim:true)
-let flowArrow = flow.layer!.sublayers!.compactMap { $0 as? CAShapeLayer }.first { $0.strokeColor == NSColor.systemBlue.cgColor }!
-let flowName = flow.layer!.sublayers!.compactMap { $0 as? CATextLayer }.first!
+let flowArrow = (flow.layer!.sublayers!.flatMap { $0.name == "pick" || $0.name == nil ? [$0] : ($0.sublayers ?? []) }).compactMap { $0 as? CAShapeLayer }.first { $0.strokeColor == NSColor.systemBlue.cgColor }!
+let flowName = (flow.layer!.sublayers!.flatMap { $0.name == "pick" || $0.name == nil ? [$0] : ($0.sublayers ?? []) }).compactMap { $0 as? CATextLayer }.first!
 precondition(abs(start(flowArrow).x-200) < 0.5 && abs(start(flowArrow).y-(250+gap+1.5)) < 1,"An arrow from an earlier part left its edge: \(start(flowArrow))")
 precondition(flowName.frame.minX > 200 && flowName.frame.midY > 300 && flowName.frame.midY < 400 && flowName.opacity == 1 && flowArrow.opacity == 0.5,
              "A joining arrow's name is not readable beside its middle: \(flowName.frame)")
 let bent = DrawingView(frame:view.frame)
 bent.render([DrawingShape(kind:"path",points:[[200,250],[200,400],[500,400]],color:"blue"),DrawingShape(kind:"arrow",points:[[500,400],[500,300]],color:"blue"),
              DrawingShape(kind:"label",at:[200,250],text:"returns",color:"blue")],animate:false,previous:nil,parts:[coil])
-let bentPath = bent.layer!.sublayers!.compactMap { $0 as? CAShapeLayer }.first { $0.strokeColor == NSColor.systemBlue.cgColor }!
-let bentName = bent.layer!.sublayers!.compactMap { $0 as? CATextLayer }.first!
+let bentPath = (bent.layer!.sublayers!.flatMap { $0.name == "pick" || $0.name == nil ? [$0] : ($0.sublayers ?? []) }).compactMap { $0 as? CAShapeLayer }.first { $0.strokeColor == NSColor.systemBlue.cgColor }!
+let bentName = (bent.layer!.sublayers!.flatMap { $0.name == "pick" || $0.name == nil ? [$0] : ($0.sublayers ?? []) }).compactMap { $0 as? CATextLayer }.first!
 precondition(abs(start(bentPath).y-(250+gap+1.5)) < 1 && bentName.frame.minX > 350 && bentName.frame.maxY < 400 && bentName.frame.midY > 340,
              "A bent arrow from a part left its edge, or its name is not on its longest run: \(start(bentPath)) \(bentName.frame)")
 let pill = DrawingView(frame:view.frame)
 pill.render([DrawingShape(kind:"arrow",points:[[600,500],[800,500]],color:"blue"),DrawingShape(kind:"label",at:[600,500],text:"here",color:"blue")],animate:false,previous:nil,parts:[coil])
-let pillArrow = pill.layer!.sublayers!.compactMap { $0 as? CAShapeLayer }.first { $0.strokeColor == NSColor.systemBlue.cgColor }!
-precondition(abs(start(pillArrow).x-(pill.layer!.sublayers!.compactMap { $0 as? CATextLayer }.first!.frame.maxX+8)) < 1,"A callout arrow no longer starts at its name")
+let pillArrow = (pill.layer!.sublayers!.flatMap { $0.name == "pick" || $0.name == nil ? [$0] : ($0.sublayers ?? []) }).compactMap { $0 as? CAShapeLayer }.first { $0.strokeColor == NSColor.systemBlue.cgColor }!
+precondition(abs(start(pillArrow).x-((pill.layer!.sublayers!.flatMap { $0.name == "pick" || $0.name == nil ? [$0] : ($0.sublayers ?? []) }).compactMap { $0 as? CATextLayer }.first!.frame.maxX+8)) < 1,"A callout arrow no longer starts at its name")
 let boardFrame = CGRect(x:0,y:0,width:300,height:100), boardPad: CGFloat = 8
 let boardLines = [
     ScreenDrawing.BoardLine(text:NSAttributedString(string:"First"),rect:CGRect(x:8,y:10,width:100,height:20),step:0,shape:0),
@@ -1128,11 +1130,14 @@ let ringFrame = ScreenDrawing.ring(CGRect(x:100,y:100,width:80,height:20),circle
 precondition(pickView.mark(at:CGPoint(x:ringFrame.midX,y:ringFrame.minY))?.shape == 0,"A ring's stroke takes no click")
 precondition(pickView.mark(at:CGPoint(x:140,y:110)) == nil,"A ring took the click meant for its target")
 precondition(pickView.mark(at:CGPoint(x:300,y:110)).map { $0.shape == 1 && $0.step == 2 } == true,"An arrow takes no click")
-let arrowLayer = pickView.layer!.sublayers!.compactMap { $0 as? CAShapeLayer }.first { $0.strokeColor == NSColor.systemBlue.cgColor }!
+pickView.render([DrawingShape(kind:"circle",rect:[1100,100,80,20])],animate:false,previous:nil,append:true,step:3)
+let outsideRing = ScreenDrawing.ring(CGRect(x:1100,y:100,width:80,height:20),circle:true)
+precondition(pickView.mark(at:CGPoint(x:outsideRing.midX,y:outsideRing.minY)) == nil,"Off-panel ink took a click")
+let arrowLayer = (pickView.layer!.sublayers!.flatMap { $0.name == "pick" || $0.name == nil ? [$0] : ($0.sublayers ?? []) }).compactMap { $0 as? CAShapeLayer }.first { $0.strokeColor == NSColor.systemBlue.cgColor }!
 precondition(arrowLayer.path!.boundingBoxOfPath.height >= 10,"The arrow has no head")
 precondition(!pickView.hits.contains { $0.shape == 3 },"Text drew outside its board")
-pickView.highlight((2,1)); precondition(pickView.layer!.sublayers!.filter { $0.name == "pick" }.count == 1,"The selected mark has no highlight")
-pickView.highlight(nil); precondition(!pickView.layer!.sublayers!.contains { $0.name == "pick" })
+pickView.highlight((2,1)); precondition((pickView.layer!.sublayers!.flatMap { $0.name == "pick" || $0.name == nil ? [$0] : ($0.sublayers ?? []) }).filter { $0.name == "pick" }.count == 1,"The selected mark has no highlight")
+pickView.highlight(nil); precondition(!(pickView.layer!.sublayers!.flatMap { $0.name == "pick" || $0.name == nil ? [$0] : ($0.sublayers ?? []) }).contains { $0.name == "pick" })
 
 for size in ["s","m","l"] { precondition(ScreenDrawing.textSize(size,display:CGRect(x:0,y:0,width:6000,height:4000)) <= 32,"Drawn text is oversized") }
 let laptop = ScreenDrawing.textSize(nil,display:CGRect(x:0,y:0,width:1512,height:982)), monitor = ScreenDrawing.textSize(nil,display:CGRect(x:0,y:0,width:1920,height:1080))
@@ -1188,7 +1193,7 @@ func render(_ shape: DrawingShape) -> (DrawingView, CGPath) {
     let view = DrawingView(frame:CGRect(x:0,y:0,width:480,height:330))
     view.render([DrawingShape(kind:"line",points:[[30,290],[450,290]],color:"white"),
                  DrawingShape(kind:"line",points:[[240,25],[240,310]],color:"white"),shape],animate:false,previous:nil)
-    let path = (view.layer!.sublayers!.last as! CAShapeLayer).path!
+    let path = ((view.layer!.sublayers!.flatMap { $0.name == "pick" || $0.name == nil ? [$0] : ($0.sublayers ?? []) }).last as! CAShapeLayer).path!
     return (view,path)
 }
 let plain = shape(samples), smooth = shape(samples,["smooth":true])

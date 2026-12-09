@@ -291,10 +291,10 @@ print("hidden rewrite target kept")
         self.assertIn('ping = id', show)
         self.assertIn('app.js("agentDone",row)', show)
 
-    def test_moved_guide_explains_why_it_closed(self):
+    def test_invalidated_guide_explains_why_it_closed(self):
         drawing = self.swift[self.swift.index("final class ScreenDrawing"):self.swift.index("// The box can take typing")]
-        tick = drawing[drawing.index("    func tick()"):]
-        stale = tick[tick.index("guard Self.current(target)"):]
+        tick = drawing[drawing.index("    @objc func followFrame("):]
+        stale = tick[tick.index("guard let frame = Self.currentFrame(target)"):]
         self.assertLess(stale.index('status?("The screen changed. Ask again to continue.")'), stale.index("clear()"))
 
     def test_in_app_accessibility_calls_are_bounded(self):

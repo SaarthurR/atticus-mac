@@ -63,7 +63,7 @@ let source = CGRect(x:0,y:0,width:400,height:250)
 view.render([DrawingShape(kind:"label",at:[70,50],text:"Earlier caption")],animate:false,previous:nil,occupied:future+[source])
 let label = view.hits.first!.area.boundingBoxOfPath
 precondition(!(future+[source]).contains { $0.intersects(label) }, "Earlier label covered new geometry or source")
-let leader = view.layer!.sublayers!.compactMap { $0 as? CAShapeLayer }.first { $0.lineWidth == 1 }!
+let leader = view.layer!.sublayers!.flatMap { $0.sublayers ?? [$0] }.compactMap { $0 as? CAShapeLayer }.first { $0.lineWidth == 1 }!
 precondition(leader.path!.boundingBoxOfPath.contains(CGPoint(x:70.5,y:50.5)) || leader.path!.boundingBoxOfPath.insetBy(dx:-10,dy:-10).contains(CGPoint(x:70,y:50)), "Displaced label lost its anchor")
 print("render placement passed")
 '''

@@ -220,7 +220,7 @@ class WorkflowTests(unittest.TestCase):
                             front=lambda: ('Notes', ''), osa=lambda *a: '', screens=lambda: [],
                             describe=lambda *a: '', me_line=lambda: '', selection_context=lambda: '',
                             relevant_rules=lambda _: '', recent=lambda: [], screen_for=lambda *a: None,
-                            wait_commit=lambda: True, run=brain, remember_turn=lambda *a: None,
+                            wait_commit=lambda: True, run=brain, start_ai=lambda *a, **k: None, remember_turn=lambda *a: None,
                             log_turn=lambda *a, **k: None, restore_focus=lambda *a: None), \
              patch.object(atticus.threading, 'Thread'), patch('sys.stdout', io.StringIO()):
             with patch('sys.argv', ['atticus.py', 'make a calendar event']):
