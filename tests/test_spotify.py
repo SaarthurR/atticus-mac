@@ -397,6 +397,24 @@ class SpotifyTests(unittest.TestCase):
                 lookup.assert_called_once_with('fixture song', True, credited=False)
                 run.assert_not_called()
 
+    def test_fast_play_names_the_music_not_the_filler(self):
+        # issue #39: "play Desi in Spotify" searched for "desi in spotify"
+        cases = {'Can you play Desi in Spotify?': ('desi', False), 'Play Karan Aujla songs in Spotify?': ('karan aujla', False),
+                 'play some desi songs on spotify': ('desi', False), 'play songs by drake': ('drake', True),
+                 'play fixture song on spotify': ('fixture song', False), 'Play Lana Del Rey': ('lana del rey', True)}
+        for said, (name, credited) in cases.items():
+            with self.subTest(said=said), patch.object(atticus, 'pref', side_effect=lambda _, default: default), \
+                 patch.object(atticus, 'skills', return_value={}), patch.object(atticus, 'fast_hands', return_value=None), \
+                 patch.object(atticus, 'play', return_value=None) as play:
+                atticus.fast(said)
+                play.assert_called_once_with(name, credited=credited)
+        for said in ('play songs in spotify', 'play music on spotify', 'play the song on spotify', 'play spotify'):
+            with self.subTest(said=said), patch.object(atticus, 'pref', side_effect=lambda _, default: default), \
+                 patch.object(atticus, 'skills', return_value={}), patch.object(atticus, 'fast_hands', return_value=None), \
+                 patch.object(atticus, 'bare_play', return_value='Nothing is paused in Spotify.'), patch.object(atticus, 'play') as play:
+                atticus.fast(said)
+                play.assert_not_called()   # nothing named: resume or pick, never a lookup of "songs"
+
     def test_play_cli_preserves_lookup_error(self):
         with patch.object(atticus, 'spotify_item', side_effect=RuntimeError('Could not search Spotify: HTTP 429.')), \
              patch('sys.argv', ['atticus.py', '--play', 'Fixture', 'song']), \

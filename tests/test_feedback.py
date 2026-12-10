@@ -39,6 +39,13 @@ class FeedbackTests(unittest.TestCase):
         self.assertIn('AI client: pi\nModel: set in the Pi CLI\n', body)
         self.assertNotIn('haiku', body); self.assertNotIn('Routing: ', body)
 
+    def test_custom_server_reports_say_so(self):
+        # issue #39: a "Model: haiku" report hid that a custom server model answered
+        prefs = {'model': 'haiku', 'apiBase': 'http://localhost:11434', 'apiModel': 'qwen3'}
+        with patch.object(atticus, 'pref', side_effect=lambda k, d: prefs.get(k, d)):
+            body = atticus.feedback({})['body']
+        self.assertIn('Model: custom server\n', body); self.assertNotIn('qwen3', body); self.assertNotIn('localhost', body)
+
     def test_opt_in_shows_exact_previous_ask_only(self):
         report = atticus.feedback({'include': True})
         self.assertIn('Private ask /Users/person/name', report['body'])

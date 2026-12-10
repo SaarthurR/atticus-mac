@@ -2309,7 +2309,7 @@ def pick_music(hour=None):
 
 RESUME_MUSIC = re.compile(r'the (?:music|songs?|tunes?|tracks?)|(spotify|apple music)(?: music)?')
 ANY_MUSIC = re.compile(r'(?:me |us )?(?:(?:some|any|more|good|nice|random) )*(?:music|songs|tunes|something|anything|whatever)'
-                       r'(?: (?:random|good|(?:you|i) (?:like|love|pick|choose)|for me))*(?: on spotify)?')
+                       r'(?: (?:random|good|(?:you|i) (?:like|love|pick|choose)|for me))*(?: (?:on|in|from) spotify)?')
 
 
 def bare_play(words):
@@ -3118,8 +3118,9 @@ def fast(text):
         reply = bare_play(m[1])
         if reply.startswith('Playing '): fast.cmds = [f'{PLAY} {shlex.quote(m[1])}']
         return reply
-    m = re.fullmatch(r'play (?:my |the )?(?:spotify )?(?:playlist )?(?:called |named )?(.+?)( playlist)?( on spotify)?', t)
-    if m and not DEICTIC.search(m[1]) and not MORE.search(m[1]):   # "play X" alone may mean a video: here only what Spotify names in more than a title, else the AI (which uses --play)
+    # "play some X songs in Spotify" names X: the filler and the app go, a bare "songs"/"music" is left to the AI
+    m = re.fullmatch(r'play (?:my |the |some )?(?:spotify )?(?:playlist )?(?:songs (?:by |from )?)?(?:called |named )?(.+?)( playlist| songs)?( (?:on|in|from) spotify)?', t)
+    if m and not re.fullmatch(r'(?:(?:in|on) )?(?:spotify|songs?|music|something|anything)', m[1]) and not DEICTIC.search(m[1]) and not MORE.search(m[1]):   # "play X" alone may mean a video: here only what Spotify names in more than a title, else the AI (which uses --play)
         try:
             reply = play(m[1], credited=not m[3])
         except (OSError, RuntimeError):
@@ -3634,14 +3635,21 @@ def look(cleanup=True, window=None, pointer=None):
 
 
 def get(url, timeout=10, agent='Mozilla/5.0 (Macintosh) AppleWebKit/605 Safari/605'):
-    req = urllib.request.Request(url, headers={'User-Agent': agent})
+    # macOS curl, not urllib: Brave answers Python's TLS handshake with 429 on the first request, curl's with results.
+    # -q skips the user's ~/.curlrc; errors keep urllib's types (HTTPError with .code, else OSError).
     try:
-        response = urllib.request.urlopen(req, timeout=timeout)
-    except urllib.error.HTTPError as error:
-        error.close()
-        raise
-    with response:
-        body, final = response.read().decode('utf-8', 'replace'), response.geturl()
+        r = subprocess.run(['/usr/bin/curl', '-q', '--silent', '--show-error', '--location', '--max-redirs', '10', '--proto', '=http,https', '--proto-redir', '=http,https', '--max-time', str(timeout),
+                            '--max-filesize', '20000000', '-A', agent, '--write-out', '\n%{http_code} %{url_effective}', '--', url],
+                           capture_output=True, timeout=timeout + 5)
+    except subprocess.TimeoutExpired:
+        raise TimeoutError(f'timed out: {url}')
+    out, _, tail = r.stdout.rpartition(b'\n')
+    code, _, final = tail.decode('utf-8', 'replace').partition(' ')
+    if r.returncode or not code.isdigit() or code == '000':
+        raise urllib.error.URLError(r.stderr.decode('utf-8', 'replace').strip() or f'curl exit {r.returncode}')
+    if int(code) >= 400:
+        raise urllib.error.HTTPError(final or url, int(code), 'HTTP ' + code, {}, None)
+    body = out.decode('utf-8', 'replace')
     if managed_agent():
         links = [urllib.parse.urljoin(final, html.unescape(link)) for link in re.findall(r'''(?i)\bhref\s*=\s*["']([^"'#]+)''', body[:1000000])]
         agent_url_observe(os.environ['ATTICUS_ASK'], [final, *links])
@@ -9831,7 +9839,7 @@ def meeting_demo():
 
 def feedback(data):
     model = pref('model', 'haiku')
-    model = model if model in ('haiku', 'sonnet', 'opus') else 'custom'
+    model = 'custom server' if server() else model if model in ('haiku', 'sonnet', 'opus') else 'custom'
     if client() == 'codex':   # a work ask's model and effort; Routing says when quick asks drop to low
         slug, effort = codex_choice(codex_tier())
         ai = f'Model: {slug or "Codex default"}\nEffort: {effort}\nRouting: {routing_mode()}\n'
