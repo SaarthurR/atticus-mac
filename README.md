@@ -1,5 +1,3 @@
-<p align="center"><img src="docs/icon.png" alt="Atticus app icon" width="112"></p>
-
 <p align="center"><img src="docs/banner.png" alt="Atticus. Your whole Mac, one sentence away." width="100%"></p>
 
 <p align="center">
