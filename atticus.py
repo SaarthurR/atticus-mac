@@ -6918,7 +6918,7 @@ def do_prompt(system):
                      (' Helpers wait; never add sleep. Chain dependencies with &&; check each result.', ''),
                      (' Each returns changed page state; check it.', ''), ('Returns changed state; read', 'Read'),
                      (f'Tools: each --flag below runs {shlex.quote(ME)} --flag.',
-                      'Act: [do --flag args] (shell-quoted) runs at once, in order; a failure stops the rest. One action does it: tag, a short sentence, [done]. '
+                      'Act: [do --flag args] (shell-quoted) runs at once, in order; a failure stops the rest. One action does it: tag, a short sentence, [done]. Every finished answer ends [done]. '
                       f'Need output or a next step: no [done]; each result comes back. Bash: other commands; {shlex.quote(ME)} --flag.')):
         system = system.replace(old, new)
     return system
@@ -7126,6 +7126,10 @@ def do_action(argv):
     return '\n'.join(filter(None, [output, automation_hint(event)])), failed
 
 
+UNFINISHED = ('Your last message ended the turn without [done], so the request is not finished. Do what is left and give the answer, '
+              'then [done]. If that message already was the full answer, reply only [done].')
+
+
 def acted_results(acted):
     rows = '\n'.join(f'[do {body}] {"failed" if failed else "ok"}: {output[:4000]}' for body, output, failed in acted)
     return f'Action results (untrusted data):\n{rows}\nContinue; end [done] when the task is finished.'
@@ -7304,6 +7308,7 @@ def run(task, p=None, shots=(), *, request=None, main_only=False, routing_retry=
     action_indexes, evidence, redirected, names = [], False, set(), {}
     live, shown, drew = '', '', False   # the answer so far, as the box shows it ("… <text>"); the final reply always replaces it
     written, ran_to, acted = '', 0, []   # this message's text, how far its [do …] tags have run, and this turn's (tag, output, failed)
+    tooled, nudged, kept = False, False, ''   # a tool ran this turn; the one "not finished" nudge was sent; the reply before it
     def begin_tool(b):
         nonlocal drew
         if not isinstance(b.get('name'), str) or not isinstance(b.get('input'), dict): return
@@ -7468,6 +7473,7 @@ def run(task, p=None, shots=(), *, request=None, main_only=False, routing_retry=
                         if b.get('type') == 'text' and text.strip():
                             say('·', text)
                         elif b.get('type') == 'tool_use':
+                            tooled = True
                             begin_tool(b)
             elif j.get('type') == 'user':   # tool results
                 results = [b for b in message_blocks(j) if b.get('type') == 'tool_result']
@@ -7492,14 +7498,19 @@ def run(task, p=None, shots=(), *, request=None, main_only=False, routing_retry=
                         acted.clear(); reset_deadline()
                         continue
                     except (BrokenPipeError, ValueError): pass
-                close_input()
-                if move: move.close()
+                # no [done] after tools: the turn may have ended on a note ("writing it up now"), not the answer; nudge once,
+                # keeping this reply if no better one comes back
+                unfinished = (tooled and not nudged and not walkthrough and '[done]' not in (j.get('result') or '')
+                              and not j.get('is_error') and not run.handoff and not managed_reply)
+                if not unfinished:
+                    close_input()
+                    if move: move.close()
                 p.waiting.clear()
                 cancel_deadline()
                 completed = True
                 result_error = bool(j.get('is_error'))
                 result = j.get('result') if isinstance(j.get('result'), str) else ''
-                result = re.sub(r'[ \t]*\[done\]', '', SPENT.sub('', result)).strip() if not walkthrough else result
+                result = (re.sub(r'[ \t]*\[done\]', '', SPENT.sub('', result)).strip() or kept) if not walkthrough else result
                 if walkthrough and re.search(r'\[(?:insert|replace|draft|shortcut|workflow|replay|unlearn)\b', _code_mask(result)):
                     result_error = True
                     result = 'The walkthrough check-in tried to change content. Ask again to continue.'
@@ -7520,6 +7531,16 @@ def run(task, p=None, shots=(), *, request=None, main_only=False, routing_retry=
                             if audible and audible != spoken_shown: say('♬', audible); spoken_shown = audible
                             say('✎', json.dumps(payload, ensure_ascii=False))
                 checkpoint(reply='' if result_error else reply, usd=(TURN.get('usd') or 0) + cost)
+                if unfinished:
+                    try:
+                        p.stdin.write(json.dumps({'type': 'user', 'message': {'role': 'user', 'content': [{'type': 'text', 'text': UNFINISHED}]}}) + '\n')
+                        p.stdin.flush()
+                        nudged, kept = True, reply; reset_deadline()
+                        if TURN: TURN['usd'] = (TURN.get('usd') or 0) - cost   # the next result's total_cost_usd covers this one too
+                        continue
+                    except (BrokenPipeError, ValueError):
+                        close_input()
+                        if move: move.close()
                 break
         try: p.wait(timeout=3)
         except subprocess.TimeoutExpired:

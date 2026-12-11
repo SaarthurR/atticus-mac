@@ -171,6 +171,18 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(shown[-1], ANSWER)
         self.assertLess(lines.index('· Checking the weather'), next(i for i, line in enumerate(lines) if line.startswith('… ')))
 
+    def test_a_turn_that_ends_on_a_note_after_tools_is_nudged_once_to_answer(self):
+        note = 'Reading your plan file; writing it up now.'
+        rows = (message('Checking files', ('t1', 'cat plan.html')) + [result('t1')] + message(note) +
+                [{'type': 'result', 'result': note, 'total_cost_usd': .001}] + message(ANSWER + ' [done]'))
+        p = Mock(); p.stdin = Mock(); p.ask = ''; p.returncode = 0
+        p.stdout = map(json.dumps, rows + [{'type': 'result', 'result': ANSWER + ' [done]', 'total_cost_usd': .001}])
+        with patch.dict(os.environ, {'ATTICUS_UI': '1', 'ATTICUS_COMMIT': ''}), patch.object(atticus.threading, 'Thread'), \
+             patch.object(atticus.threading, 'Timer'), patch.object(atticus, 'preview_commands'), contextlib.redirect_stdout(io.StringIO()):
+            reply, _, _ = atticus.run('Request: fixture', p)
+        self.assertEqual(reply, ANSWER)
+        self.assertEqual(sum(atticus.UNFINISHED in str(c) for c in p.stdin.write.call_args_list), 1)
+
     def test_a_long_note_is_cleared_when_its_tool_call_starts(self):
         note = 'I will look this up first. ' * 6
         rows = message(note, ('t1', 'curl -s wttr.in')) + [result('t1')] + message(ANSWER)
