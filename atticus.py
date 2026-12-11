@@ -3119,10 +3119,12 @@ def fast(text):
         if reply.startswith('Playing '): fast.cmds = [f'{PLAY} {shlex.quote(m[1])}']
         return reply
     # "play some X songs in Spotify" names X: the filler and the app go, a bare "songs"/"music" is left to the AI
-    m = re.fullmatch(r'play (?:my |the |some )?(?:spotify )?(?:playlist )?(?:songs (?:by |from )?)?(?:called |named )?(.+?)( playlist| songs)?( (?:on|in|from) spotify)?', t)
+    # the app can sit mid-ask ("play the song on spotify perfect"): it goes wherever it is said
+    said = re.sub(r' (?:on|in|from) spotify\b', '', t, count=1)
+    m = re.fullmatch(r'play (?:my |the song |the track |the |some )?(?:spotify )?(?:playlist )?(?:songs (?:by |from )?)?(?:called |named )?(.+?)( playlist| songs)?', said)
     if m and not re.fullmatch(r'(?:(?:in|on) )?(?:spotify|songs?|music|something|anything)', m[1]) and not DEICTIC.search(m[1]) and not MORE.search(m[1]):   # "play X" alone may mean a video: here only what Spotify names in more than a title, else the AI (which uses --play)
         try:
-            reply = play(m[1], credited=not m[3])
+            reply = play(m[1], credited=said == t)
         except (OSError, RuntimeError):
             return None
         if reply and reply.startswith('Playing '): fast.cmds = [f'{PLAY} {shlex.quote(m[1])}']

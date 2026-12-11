@@ -401,7 +401,8 @@ class SpotifyTests(unittest.TestCase):
         # issue #39: "play Desi in Spotify" searched for "desi in spotify"
         cases = {'Can you play Desi in Spotify?': ('desi', False), 'Play Karan Aujla songs in Spotify?': ('karan aujla', False),
                  'play some desi songs on spotify': ('desi', False), 'play songs by drake': ('drake', True),
-                 'play fixture song on spotify': ('fixture song', False), 'Play Lana Del Rey': ('lana del rey', True)}
+                 'play fixture song on spotify': ('fixture song', False), 'Play Lana Del Rey': ('lana del rey', True),
+                 'Play the song on Spotify, Perfect.': ('perfect', False), 'play the track fixture on spotify': ('fixture', False)}
         for said, (name, credited) in cases.items():
             with self.subTest(said=said), patch.object(atticus, 'pref', side_effect=lambda _, default: default), \
                  patch.object(atticus, 'skills', return_value={}), patch.object(atticus, 'fast_hands', return_value=None), \
