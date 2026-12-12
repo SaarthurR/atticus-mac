@@ -240,7 +240,7 @@ final class NSWorkspace { static let shared = NSWorkspace(); var frontmostApplic
 struct TextSelection {
  let text: String
  var caret: Bool { text.isEmpty }
- static func capture(_ app: String?, enabled: Bool) -> TextSelection? { Thread.sleep(forTimeInterval: 0.15); return TextSelection(text: app ?? "") }
+ static func capture(_ app: String?, enabled: Bool, onLong: (() -> Void)? = nil) -> TextSelection? { Thread.sleep(forTimeInterval: 0.15); return TextSelection(text: app ?? "") }
 }
 final class DrawingStub { var active = false; func next() {} }
 func transcriptKey(_ s: String) -> String { s.lowercased() }
@@ -256,7 +256,10 @@ final class Harness {
  var offerText: String?, text = "Original request"
  func unwarm() { warm = nil }
  func spawn() -> Int? { respawns += 1; warmSel = selection?.text ?? ""; return 1 }
- func js(_ call: String, _ text: String) { messages.append(text) }
+ func js(_ call: String, _ arg: Any? = nil) { if let text = arg as? String ?? (arg as? [Any])?.first as? String { messages.append(text) } }
+ func selectedArgs(_ s: TextSelection) -> [Any] { [s.text, true, false] }
+ var rewarmed = 0
+ func warmRewrite() { rewarmed += 1 }
 ''' + capture + finish + '''}
 func pump(_ seconds: Double, until done: () -> Bool = { false }) {   // a loaded machine runs the async steps late: stop at done, else the deadline
  let end = Date().addingTimeInterval(seconds)
@@ -269,6 +272,7 @@ NSWorkspace.shared.frontmostApplication = "Moved"; pump(2, until: { !h.selection
 precondition(h.selection?.text == "Original" && !h.selectionPending, "captured wrong app")
 pump(2, until: { h.finished == 1 }); precondition(h.finished == 1, "pending key-up did not resume")
 precondition(h.respawns == 1 && h.warmSel == "Original", "warm worker did not refresh before request")
+precondition(h.rewarmed == 1, "a new selection did not warm the quick rewrite")
 h.captureSelection(); h.selectionID += 1; h.selectionPending = false; h.selection = nil; pump(0.2)
 precondition(h.selection == nil && h.messages == ["Original"], "cancelled capture returned")
 h.captureSelection(); NSWorkspace.shared.frontmostApplication = "New"; h.captureSelection(); pump(2, until: { !h.selectionPending })

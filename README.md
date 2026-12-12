@@ -59,6 +59,7 @@ Needs **macOS 26** and an AI client: Claude Code on a Claude plan, Codex on a Ch
 | *"Play Blinding Lights by The Weeknd."* | Starts it in Spotify in about a second. |
 | *"Find my notes about the Tokyo trip."* | Searches your files by what's inside them. |
 | *"What's wrong with this code?"* | Looks at your screen and answers in a line. |
+| *"Make this friendlier."* (with text highlighted) | Rewrites it in place. Return swaps it in. |
 | *"Move my dentist appointment to 4."* | Shows the change on a card. Adding is immediate; moving or deleting asks first. |
 | *"Find me a desk lamp under $30 on Amazon."* | Works in Chrome behind your apps. |
 | *"Where do I turn on Night Shift?"* | Points at the exact spot on your screen. |

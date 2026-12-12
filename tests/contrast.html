@@ -25,7 +25,8 @@ try {
  <div class="rewrite"><button class="go">Replace</button><button class="del">Delete</button></div><div class="rewrite-note">Selection changed</div><div class="sel">Selected text</div>
  <div class="tip" data-k="Tip">Tip text<button class="off">Turn off tips</button></div><div class="tip learned" data-k="Learned">Learned text</div>
  <div class="mem open"><button class="mem-h"><b>Memory</b><span class="cat">Category</span></button><div class="mem-card"><div class="mem-c">Category</div><button class="mem-i">Memory text<em>Forget</em></button></div></div>
- <div class="ok agent-card"><div class="eyebrow">Agent</div><div class="usage">Usage</div><div class="made"><button><span><b>File</b><small>Details</small></span></button></div><div class="keys"><button class="go">Open<kbd>Return</kbd></button><button>Cancel<kbd>Esc</kbd></button></div></div></div>`;
+ <div class="ok agent-card"><div class="eyebrow">Agent</div><div class="usage">Usage</div><div class="made"><button><span><b>File</b><small>Details</small></span></button></div><div class="keys"><button class="go">Open<kbd>Return</kbd></button><button>Cancel<kbd>Esc</kbd></button></div></div></div>
+  <div class="turn"><div class="sel">Selected text</div><div class="picks"><button>Fix</button><button>Shorter</button></div><div class="picks-hint">Say how to change it, or pick one.</div><div class="a draft diff">Kept <del>removed</del> <ins>added</ins></div><div class="rewrite-note">Replaced<button class="undo">Undo</button></div></div>`;
  d.getElementById('status').innerHTML='<span>Thinking…</span>';
  w.ui.mode(false);w.ui.agentCount(2);
  w.ui.hover(true);w.ui.models({list:['haiku','sonnet'],pick:'haiku'});

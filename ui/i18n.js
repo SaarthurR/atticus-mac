@@ -527,7 +527,21 @@
     "Answering…": "Risposta in corso…",
     "Hold the shortcut anywhere.": "Tieni premuta la scorciatoia ovunque.",
     "Press the shortcut anywhere.": "Premi la scorciatoia ovunque.",
-    "AI is ready": "L’IA è pronta"
+    "AI is ready": "L’IA è pronta",
+    "Fix": "Correggi",
+    "Shorter": "Più breve",
+    "Friendlier": "Più cordiale",
+    "Professional": "Professionale",
+    "Translate": "Traduci",
+    "Translate to ": "Traduci in ",
+    "Say how to change it, or pick one.": "Di’ come cambiarlo, o scegline uno.",
+    "That’s more than Atticus can rewrite at once. Select less.": "È più di quanto Atticus possa riscrivere in una volta. Seleziona meno testo.",
+    "Press ⌘Z in the app to undo.": "Premi ⌘Z nell’app per annullare.",
+    "Undo": "Annulla",
+    "Undone": "Annullato",
+    "Couldn’t undo: the text changed. Press ⌘Z in the app to undo.": "Impossibile annullare: il testo è cambiato. Premi ⌘Z nell’app per annullare.",
+    "Replace right away": "Sostituisci subito",
+    "Swap in a quick rewrite of highlighted text without pressing Return.": "Inserisce subito una riscrittura rapida del testo evidenziato, senza premere Invio."
   },
   "de": {
     "General": "Allgemein",
@@ -1054,7 +1068,21 @@
     "Answering…": "Antwort wird erstellt…",
     "Hold the shortcut anywhere.": "Halte das Tastenkürzel überall gedrückt.",
     "Press the shortcut anywhere.": "Drücke das Tastenkürzel überall.",
-    "AI is ready": "Die KI ist bereit"
+    "AI is ready": "Die KI ist bereit",
+    "Fix": "Korrigieren",
+    "Shorter": "Kürzer",
+    "Friendlier": "Freundlicher",
+    "Professional": "Professionell",
+    "Translate": "Übersetzen",
+    "Translate to ": "Übersetze ins ",
+    "Say how to change it, or pick one.": "Sag, wie es sich ändern soll, oder wähl eins aus.",
+    "That’s more than Atticus can rewrite at once. Select less.": "Das ist mehr, als Atticus auf einmal umschreiben kann. Wähle weniger aus.",
+    "Press ⌘Z in the app to undo.": "Drücke ⌘Z in der App, um es rückgängig zu machen.",
+    "Undo": "Widerrufen",
+    "Undone": "Rückgängig gemacht",
+    "Couldn’t undo: the text changed. Press ⌘Z in the app to undo.": "Rückgängig nicht möglich: Der Text hat sich geändert. Drücke ⌘Z in der App, um es rückgängig zu machen.",
+    "Replace right away": "Sofort ersetzen",
+    "Swap in a quick rewrite of highlighted text without pressing Return.": "Setzt eine schnelle Umformulierung des markierten Texts ein, ohne Return zu drücken."
   },
   "es": {
     "General": "General",
@@ -1581,7 +1609,21 @@
     "Answering…": "Respondiendo…",
     "Hold the shortcut anywhere.": "Mantén pulsado el atajo en cualquier lugar.",
     "Press the shortcut anywhere.": "Pulsa el atajo en cualquier lugar.",
-    "AI is ready": "La IA está lista"
+    "AI is ready": "La IA está lista",
+    "Fix": "Corregir",
+    "Shorter": "Más corto",
+    "Friendlier": "Más cercano",
+    "Professional": "Profesional",
+    "Translate": "Traducir",
+    "Translate to ": "Traducir al ",
+    "Say how to change it, or pick one.": "Di cómo cambiarlo o elige una opción.",
+    "That’s more than Atticus can rewrite at once. Select less.": "Es más de lo que Atticus puede reescribir de una vez. Selecciona menos.",
+    "Press ⌘Z in the app to undo.": "Pulsa ⌘Z en la app para deshacer.",
+    "Undo": "Deshacer",
+    "Undone": "Deshecho",
+    "Couldn’t undo: the text changed. Press ⌘Z in the app to undo.": "No se pudo deshacer: el texto cambió. Pulsa ⌘Z en la app para deshacer.",
+    "Replace right away": "Reemplazar al instante",
+    "Swap in a quick rewrite of highlighted text without pressing Return.": "Cambia el texto resaltado por una reescritura rápida sin pulsar Retorno."
   },
   "fr": {
     "General": "Général",
@@ -2108,7 +2150,21 @@
     "Answering…": "Réponse en cours…",
     "Hold the shortcut anywhere.": "Maintenez le raccourci n’importe où.",
     "Press the shortcut anywhere.": "Appuyez sur le raccourci n’importe où.",
-    "AI is ready": "L’IA est prête"
+    "AI is ready": "L’IA est prête",
+    "Fix": "Corriger",
+    "Shorter": "Plus court",
+    "Friendlier": "Plus chaleureux",
+    "Professional": "Professionnel",
+    "Translate": "Traduire",
+    "Translate to ": "Traduire en ",
+    "Say how to change it, or pick one.": "Dites comment le modifier, ou choisissez une option.",
+    "That’s more than Atticus can rewrite at once. Select less.": "C’est plus qu’Atticus ne peut réécrire d’un coup. Sélectionnez moins de texte.",
+    "Press ⌘Z in the app to undo.": "Appuyez sur ⌘Z dans l’app pour annuler.",
+    "Undo": "Annuler",
+    "Undone": "Annulé",
+    "Couldn’t undo: the text changed. Press ⌘Z in the app to undo.": "Impossible d’annuler : le texte a changé. Appuyez sur ⌘Z dans l’app pour annuler.",
+    "Replace right away": "Remplacer tout de suite",
+    "Swap in a quick rewrite of highlighted text without pressing Return.": "Remplace le texte surligné par une réécriture rapide sans appuyer sur Retour."
   }
 };
   let language = window.atticusLanguage || 'en', mode, observer;

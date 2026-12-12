@@ -196,7 +196,7 @@ enum Prefs {
             ["name": "Friendly", "text": "Warm and conversational, like talking to a colleague. Simple words."]],
         "selection": true, "ahead": true, "aheadDelay": 0.7, "live": true, "screen": "auto", "openOn": "here", "workIn": "back", "miniScreen": true, "draw": true, "drawingsFollowScrolling": true, "guideSteps": "auto", "pageJS": false,
         "speak": true, "showAnswers": "stream", "autoCopy": false, "hideWhenSharing": true, "menuIcon": true, "circlePreview": true, "autoUpdate": true,
-        "learn": true, "safe": true, "pointer": false, "meeting": true, "meetingOnByDefault": true, "meetingSave": true, "meetingAuto": "sure", "meetingNudge": false, "meetingDetect": true, "learnMe": true, "saveChats": true, "stats": true, "tips": true, "support": true, "comeBack": true, "askMe": true, "meetingSummary": true, "typeRight": true, "talkMode": "hold", "uiLanguage": "auto", "speechModel": "speech", "whisperModel": "turbo", "whisperLanguage": "auto", "improve": false, "improveAsked": false, "draftInsert": "ask",
+        "learn": true, "safe": true, "pointer": false, "meeting": true, "meetingOnByDefault": true, "meetingSave": true, "meetingAuto": "sure", "meetingNudge": false, "meetingDetect": true, "learnMe": true, "saveChats": true, "stats": true, "tips": true, "support": true, "comeBack": true, "askMe": true, "meetingSummary": true, "typeRight": true, "talkMode": "hold", "uiLanguage": "auto", "speechModel": "speech", "whisperModel": "turbo", "whisperLanguage": "auto", "improve": false, "improveAsked": false, "draftInsert": "ask", "rewriteAuto": false, "rewriteCoached": false,
         "dictate": true, "keepReady": false, "dictateHotkeyCode": -1, "dictateHotkeyMods": 0, "dictateHotkeyLabel": "", "dictateMode": "cleanup", "dictateHistory": true, "dictateLearn": true, "dictateWords": [], "dictateFixes": [String: String](), "boxW": 500, "boxH": 420, "autoMinimize": true, "fullFold": false, "followPointer": true,
         "voiceRate": 196]   // say's words a minute; its own 175 dragged through spoken steps
     static let retiredKeys = ["quietAudio", "quietLevel", "autoCopy", "askMe", "corner", "linger", "soundStart", "soundRelease", "soundDone", "soundStop",
@@ -1192,7 +1192,7 @@ struct TextSelection {
         guard let value = axAttribute(element, kAXParentAttribute), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
         return (value as! AXUIElement)
     }
-    static func capture(_ app: NSRunningApplication? = NSWorkspace.shared.frontmostApplication, enabled: Bool = Prefs.bool("selection"), allowEmpty: Bool = false, keyboardFallback: Bool = false, onSecure: (() -> Void)? = nil) -> TextSelection? {
+    static func capture(_ app: NSRunningApplication? = NSWorkspace.shared.frontmostApplication, enabled: Bool = Prefs.bool("selection"), allowEmpty: Bool = false, keyboardFallback: Bool = false, onSecure: (() -> Void)? = nil, onLong: (() -> Void)? = nil) -> TextSelection? {
         guard enabled, AXIsProcessTrusted(), let app,
               app != .current else { return nil }
         let target = AXUIElementCreateApplication(app.processIdentifier)
@@ -1211,8 +1211,9 @@ struct TextSelection {
                     guard let value, r.location >= 0, r.length >= 0, r.location + r.length <= (value as NSString).length else { return nil }
                     return (value as NSString).substring(with: NSRange(location: r.location, length: r.length))
                 }
-                if let text = string(axAttribute(candidate, kAXSelectedTextAttribute)) ?? derived ?? (allowEmpty && range != nil ? "" : nil),
-                   allowEmpty || text.count <= 6000 {
+                let found = string(axAttribute(candidate, kAXSelectedTextAttribute)) ?? derived ?? (allowEmpty && range != nil ? "" : nil)
+                if let found, !allowEmpty && found.count > 6000 { onLong?() }   // more than an ask carries: the box says so instead of dropping it silently
+                else if let text = found {
                     let selection = TextSelection(element: candidate, focus: focus, app: app, text: text, range: range)
                     // nothing highlighted: keep it only as a cursor in a text box, where a draft can go
                     if !text.isEmpty && !allowEmpty || range != nil && (selection.editable || selection.pastable) { return selection }
@@ -4432,6 +4433,11 @@ final class App: NSObject, WKScriptMessageHandler {
     var screenFrames = NSScreen.screens.map(\.frame)   // last display layout; a change in it makes an on-screen drawing stale
     var selection: TextSelection?, replacement: String?, mode = "replace", warmSel = ""   // mode: replace · delete · draft
     var selectionID = 0, selectionPending = false, replacing = false
+    // Rewrite anywhere: atticus.py --rewrite-wait, warmed when text is highlighted at key-down; it answers the rewrite or hands back ("↪") for the normal ask.
+    var rewriteWarm: (p: Process, input: FileHandle, commit: String)?, rewriteSel = "", rewriteTask = "", rewriteFull = false, rewritePath = "full"
+    var rewritePreset: Int?, lastPreset: Int?, rewriteRetry = false, rewriteTries = 0, rewriteAvoid = "", askStarted = Date()
+    var rewriteMeta: (preset: Int?, path: String, secs: Double, chars: Int, acted: Bool)?   // counts only, for telemetry
+    var undo: (selection: TextSelection, range: CFRange, original: String, new: String, until: Date)?, undoID = 0
     var mine = Hands.userApp()?.localizedName ?? ""   // the app the user's in, never Atticus itself
     var userApp = Hands.userApp(), guardUntil = Date.distantPast, allowUntil = Date.distantPast, userSwitch = Date.distantPast
     var allowUserApp = false
@@ -4998,6 +5004,7 @@ final class App: NSObject, WKScriptMessageHandler {
             }
             if let a = b["copy"] as? String, !a.isEmpty {
                 NSPasteboard.general.clearContents(); NSPasteboard.general.setString(a, forType: .string); js("copied")
+                if a == replacement { rewriteOutcome("copied") }
             }
             if ["agentOpen","agentLater","agentConnect"].contains(where:{ b[$0] != nil }) { agentCard = ""; defaultKey(false) }
             if b["agentGone"] != nil { agentCard = ""; escape() }
@@ -5021,7 +5028,16 @@ final class App: NSObject, WKScriptMessageHandler {
             if b["updateBox"] != nil { hide(after: 0); Atticus.settings.open(tab: "box") }
             if b["updateReady"] != nil { hide(after: 0); Atticus.settings.open(tab: "general") }
             if b["replace"] != nil, !busy { applyReplacement() }
-            if b["retry"] != nil, !busy, !engine.isRunning { typed(text, keep: true) }
+            if b["undo"] != nil, !busy { undoReplacement() }
+            if b["retry"] != nil, !busy, !engine.isRunning {
+                rewriteOutcome("retried")
+                if rewritePath == "fast" { rewriteTries += 1; rewriteRetry = true; rewritePreset = lastPreset; rewriteAvoid = replacement ?? "" }   // once more on the quick path, unlike the last, then the work model
+                typed(text, keep: true)
+            }
+            if let n = b["rewritePreset"] as? Int, (0..<4).contains(n), !busy {   // a quick pick (Translate only fills the typing box)
+                if engine.isRunning { hush(keepReply: false, keepWarm: true) }
+                rewritePreset = n; typed(["Fix", "Shorter", "Friendlier", "Professional"][n], keep: true)
+            }
             if let choice = b["upgrade"] as? [String:String], let id = choice["id"], let action = choice["action"] {
                 if action == "keep", id == upgradeKeep, !meeting.running {
                     upgradeKeep = ""; if Prefs.str("client") == "claude" { Atticus.settings.apply("model", "opus") }   // Codex: Most capable is its high effort
@@ -5198,6 +5214,7 @@ final class App: NSObject, WKScriptMessageHandler {
     }
     func gone() {
         defaultKey(false)
+        unwarmRewrite()
         mini.reset()
         followTimer?.invalidate(); followTimer = nil
         if panel.isVisible, !pillOn { lastSpot = boxHome ?? NSPoint(x: panel.frame.minX, y: panel.frame.maxY) }
@@ -5431,12 +5448,15 @@ final class App: NSObject, WKScriptMessageHandler {
         guard selectionPending else { return }
         let front = voicePermissionTarget ?? NSWorkspace.shared.frontmostApplication
         DispatchQueue.global().async { [weak self] in
-            let selected = TextSelection.capture(front, enabled: true)
+            var long = false
+            let selected = TextSelection.capture(front, enabled: true, onLong: { long = true })
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.selectionID == id else { return }
                 self.selectionPending = false; self.selection = Prefs.bool("selection") ? selected : nil
-                if !self.quietFollowUp, let selection = self.selection { self.js("selected", selection.text) }
+                if !self.quietFollowUp, let selection = self.selection { self.js("selected", self.selectedArgs(selection)) }
+                else if !self.quietFollowUp && long && selected == nil { self.js("tooLong") }
                 if self.warm != nil && self.warmSel != self.selKey { self.unwarm(); self.warm = self.spawn() }
+                self.warmRewrite()
             }
         }
     }
@@ -5490,6 +5510,22 @@ final class App: NSObject, WKScriptMessageHandler {
             }
         }
     }
+
+    // "Selected: …" plus the quick picks when the text can be replaced; the one-time hint rides along once.
+    func selectedArgs(_ s: TextSelection) -> [Any] {
+        let picks = !s.text.isEmpty && (s.editable || s.pastable), coach = picks && Prefs.bool("tips") && !Prefs.bool("rewriteCoached")
+        if coach { Prefs.set("rewriteCoached", true) }
+        return [s.text, picks, coach]
+    }
+
+    func warmRewrite() {
+        unwarmRewrite()
+        guard let s = selection, !s.text.isEmpty, s.editable || s.pastable else { return }
+        rewriteWarm = launch([:], ["--rewrite-wait"]); rewriteSel = s.text
+        let p = rewriteWarm?.p
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in if let self, p != nil, self.rewriteWarm?.p === p { self.unwarmRewrite() } }   // no ask in 20 s: Haiku waits for nothing
+    }
+    func unwarmRewrite() { rewriteWarm?.p.terminate(); rewriteWarm = nil }
 
     func start() { start(dictate: false) }
     func startDictation() { start(dictate: true) }
@@ -5844,6 +5880,7 @@ final class App: NSObject, WKScriptMessageHandler {
 
     func startAhead() {
         if drawing.hasInput || pointContext != nil || talkMoved { return }   // the marked crop belongs to the confirmed request, not a discarded speculative start
+        if rewriteWarm != nil { return }   // highlighted text: the confirmed words pick the quick rewrite or the full ask (shortcut: no early start for other asks about a selection; route speculative words through --rewrite-wait if they feel slow)
         if engine.isRunning && selectionPending {
             let item = DispatchWorkItem { [weak self] in self?.startAhead() }; aheadItem = item
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: item); return
@@ -5969,16 +6006,50 @@ final class App: NSObject, WKScriptMessageHandler {
     // Replace / Delete / Insert: the text goes to the saved selection, or for a draft to the saved cursor.
     func applyReplacement() {
         guard let draft = replacement, !replacing else { return }
-        guard Prefs.bool("selection"), let selection, mode != "draft" || selection.caret else { js("replaced", false); return }
-        replacing = true; let id = selectionID
-        selection.apply(mode == "delete" ? "" : draft, valid: { [weak self] in
+        guard Prefs.bool("selection"), let selection, mode != "draft" || selection.caret else { js("replaced", false); rewriteOutcome("failed"); return }
+        replacing = true; let id = selectionID, mode = mode
+        var receipt = ""
+        selection.apply(mode == "delete" ? "" : draft, receipt: { receipt = $0 }, valid: { [weak self] in
             self?.selectionID == id && self?.replacing == true && Prefs.bool("selection") && !Prefs.bool("paused")
         }) { [weak self] ok in
             guard let self, selectionID == id else { return }
             replacing = false
             if ok { replacement = nil; self.selection = nil }
-            js("replaced", ok)
+            // Undo needs the spot the new text took: an Accessibility range whose landing was read back. A paste-only field gets ⌘Z instead.
+            let undoable = ok && mode == "replace" && receipt == "verified" && selection.range != nil
+            if undoable, let r = selection.range {
+                undoID += 1; undo = (selection, CFRange(location: r.location, length: (draft as NSString).length), selection.text, draft, Date().addingTimeInterval(60))
+            }
+            let note: Any = mode == "replace" ? [ok, undoable] : ok
+            js("replaced", note)
+            rewriteOutcome(ok ? "replaced" : "failed")
         }
+    }
+
+    // Undo a verified Replace: select where the new text landed, check it is still exactly that text, then write the original back.
+    func undoReplacement() {
+        guard let u = undo, Date() < u.until, !replacing else { undo = nil; js("undone", false); return }
+        undo = nil; undoID += 1
+        let id = undoID, s = u.selection
+        var range = u.range
+        let landed = TextSelection(element: s.element, focus: s.focus, app: s.app, text: u.new, range: u.range)
+        guard let value = AXValueCreate(.cfRange, &range), !s.app.isTerminated,
+              AXUIElementSetAttributeValue(s.element, kAXSelectedTextRangeAttribute as CFString, value) == .success,
+              landed.selectionMatches() else { js("undone", false); return }   // edited since: never overwrite the user's text
+        replacing = true
+        landed.apply(u.original, valid: { [weak self] in self?.undoID == id && self?.replacing == true && Prefs.bool("selection") && !Prefs.bool("paused") }) { [weak self] ok in
+            guard let self, undoID == id else { return }
+            replacing = false
+            js("undone", ok)
+            if ok { rewriteOutcome("undone") }
+        }
+    }
+
+    // Rewrite anywhere counts: which pick, which path, what happened, how long and how much text. Never the text itself.
+    func rewriteOutcome(_ outcome: String) {
+        guard let m = rewriteMeta, outcome != "dismissed" || !m.acted else { return }
+        telemetry(["rewrite", m.preset.map(String.init) ?? "custom", m.path, outcome, String(format: "%.1f", m.secs), String(m.chars)])
+        rewriteMeta = ["replaced", "copied"].contains(outcome) ? (m.preset, m.path, m.secs, m.chars, true) : nil   // kept for a later Replace or Undo
     }
 
     var correctionTimer: Timer?, learnedWord: String?, dictationAppName = "App", dictateSeconds = 0.0, lastDictation: String?
@@ -6035,7 +6106,8 @@ final class App: NSObject, WKScriptMessageHandler {
     // "Ideas when I'm away": after a day with no ask, one line grows out of the orb, at most once a day; a click puts it in the box.
     static let ideas = ["Need to research something? Just ask.", "Want me to tidy these windows?", "Got an email to write?", "Turn a photo into a PNG?",
                         "Want a quick summary of this page?", "Need a reminder for later?", "Stuck on a formula? I can explain it.", "Looking for a file? I can find it.",
-                        "Planning a trip? I can compare options.", "Want some music on?", "Got a long text to shorten?", "Need a word that fits better?"]
+                        "Planning a trip? I can compare options.", "Want some music on?", "Got a long text to shorten?", "Need a word that fits better?",
+                        "Highlight text, then ask me to rewrite it."]   // the brief's wording runs past the 45-character line
     static func ideaDue(now: Date, lastAsk: Date, lastShown: Date, on: Bool) -> Bool {
         on && now.timeIntervalSince(lastAsk) >= 86400 && now.timeIntervalSince(lastShown) >= 86400
     }
@@ -6370,9 +6442,9 @@ final class App: NSObject, WKScriptMessageHandler {
     }
     func dropSpare() { spare?.p.terminate(); spare = nil }
 
-    func launch(_ env: [String: String]) -> (p: Process, input: FileHandle, commit: String)? {
+    func launch(_ env: [String: String], _ args: [String] = ["--wait"]) -> (p: Process, input: FileHandle, commit: String)? {   // --rewrite-wait speaks the same lines
         let commit = NSTemporaryDirectory() + "atticus-commit-" + UUID().uuidString
-        let p = py(["--wait"], env.merging(["ATTICUS_UI": "1", "ATTICUS_COMMIT": commit, "ATTICUS_FOCUS_GUARD": "1"]) { $1 })
+        let p = py(args, env.merging(["ATTICUS_UI": "1", "ATTICUS_COMMIT": commit, "ATTICUS_FOCUS_GUARD": "1"]) { $1 })
         let pipe = Pipe(), inp = Pipe(); p.standardOutput = pipe; p.standardInput = inp
         fcntl(inp.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)   // a worker can exit before we write; let the catch handle EPIPE
         var buffer = Data(), guided = false   // guided: this ask put a guide on screen, whose callouts carry the explanation
@@ -6449,13 +6521,21 @@ final class App: NSObject, WKScriptMessageHandler {
                         }
                         continue
                     }
+                    if line.hasPrefix("↪ ") {   // --rewrite-wait: not a rewrite, or nothing usable in time; the normal ask runs as if it had gone there first
+                        let started = self.askStarted
+                        self.rewritePath = line == "↪ fallback" ? "fallback" : "full"; self.rewriteFull = true; self.proc = nil
+                        self.run(self.rewriteTask); self.askStarted = started; continue
+                    }
                     if line.hasPrefix("↺ ") {
                         guard let j = try? JSONSerialization.jsonObject(with: Data(line.dropFirst(2).utf8)) as? [String: Any], let draft = j["t"] as? String else { continue }
                         let now = j["mode"] as? String == "insert"   // the user asked to put it in: no Insert click needed
                         self.replacement = draft; self.mode = now ? "draft" : j["mode"] as? String ?? "replace"; self.pinned = true
                         let target = self.selection.map { ($0.editable || $0.pastable) && (self.mode != "draft" || $0.caret) } ?? false
-                        self.js("rewrite", [draft, self.mode, target])
+                        let preset = j["preset"] as? Int, swap = self.mode == "replace"
+                        if swap { self.rewriteMeta = (preset, self.rewritePath, Date().timeIntervalSince(self.askStarted), self.selection?.text.count ?? 0, false) }
+                        self.js("rewrite", [draft, self.mode, target, swap ? self.selection?.text ?? "" : "", preset ?? -1])   // the source and pick: the card's diff
                         if self.mode == "draft" && target && (now || Prefs.str("draftInsert") == "auto") { self.applyReplacement() }
+                        if swap && target && self.rewritePath == "fast" && Prefs.bool("rewriteAuto") { self.applyReplacement() }   // Replace right away
                         continue
                     }
                     if line == "♬!" { if !self.speechMuted { self.shush(); self.speechMuted = false }; continue }
@@ -6522,6 +6602,25 @@ final class App: NSObject, WKScriptMessageHandler {
         if point != nil { js("point", false) }   // the mark went with this ask (its picture is in the bubble): the chip must not wait for the next one
         drawing.clearInput(); drawing.deselect(); mini.reset(); if !busy && !engine.isRunning { noteHidden() }; busy = true; agentMoveFile = ""; answer = ""; showAgent = ""; try? FileManager.default.removeItem(atPath: focusFile)
         if !speculative { js("think"); js("line", "· Waiting for the answer…") }
+        let preset = rewritePreset, retry = rewriteRetry, full = rewriteFull
+        rewritePreset = nil; rewriteRetry = false; rewriteFull = false
+        if !speculative && !full {
+            askStarted = Date(); undo = nil; rewriteOutcome("dismissed"); rewriteMeta = nil; lastPreset = preset; rewritePath = "full"
+            if !retry { rewriteTries = 0 }
+        }
+        // Highlighted text: the warm --rewrite-wait worker decides. A rewrite comes back in about a second; anything else hands back ("↪").
+        if !speculative, !full, rewriteTries < 2, remaining == nil, point == nil, drawn == nil, talkPath.isEmpty, let s = selection, !s.text.isEmpty, s.editable || s.pastable {   // a second Try again: the work model
+            if (preset != nil || retry) && (rewriteWarm?.p.isRunning != true || rewriteSel != s.text) { warmRewrite() }   // a pick or Try again: worth a cold start
+            if let w = rewriteWarm, w.p.isRunning, rewriteSel == s.text {
+                rewriteWarm = nil; proc = w.p; rewriteTask = t; rewritePath = "fast"
+                speechSentences = SpeechSentences(); speechMuted = false; spokenSoFar = ""; drawQueued = ("", 0); pendingDrawings.removeAll(); voiceTimed = false   // what spawn() resets for an ask: a pick or Try again starts this worker cold
+                do {
+                    var data = try JSONSerialization.data(withJSONObject: ["task": t, "selection": s.text, "preset": preset ?? -1, "avoid": retry ? rewriteAvoid : ""] as [String: Any]); data.append(10)
+                    try w.input.write(contentsOf: data); try w.input.close()
+                    return
+                } catch { proc = nil; w.p.terminate(); rewritePath = "fallback" }
+            }
+        }
         if let w = warm, !w.p.isRunning { try? w.input.close(); warm = nil }
         if warm != nil && warmSel != selKey { unwarm() }   // spawned before the selection changed
         guard let w = warm ?? spawn() else {
