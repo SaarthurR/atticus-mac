@@ -362,6 +362,45 @@ try {
     assert(messages.filter(m => m.point).length === points && status() === 'Finish or stop the current answer first', 'Pointing during an answer says why it waits');
     ui.stopped('Stopped');
   }
+  { // Rewrite anywhere: picks only for a replaceable selection, ⌘1–⌘5, Translate fills the box, the diff, Return to Replace, Undo
+    const tick = () => new Promise(r => setTimeout(r, 20)), sent = k => messages.filter(m => m[k] !== undefined), key = n => d.dispatchEvent(new w.KeyboardEvent('keydown', {key: String(n), metaKey: true, bubbles: true, cancelable: true}));
+    const source = 'i dont think its ready, we shoudl wait', fixed = "I don't think it's ready, we should wait.";
+    ui.reset(); d.getElementById('ask').value = ''; ui.listen(); ui.selected(['hi there', false, false]);
+    assert(d.querySelector('.sel') && !d.querySelector('.picks'), 'A selection Atticus cannot replace gets no picks');
+    ui.reset(); ui.listen(); ui.selected([source, true, true]);
+    assert([...d.querySelectorAll('.picks button')].map(b => b.textContent).join('·') === 'Fix·Shorter·Friendlier·Professional·Translate' && d.querySelector('.picks-hint').textContent === 'Say how to change it, or pick one.', 'A replaceable selection shows five picks and the first-time hint');
+    ui.selected('typed ask'); assert(d.querySelectorAll('.picks').length === 1, 'A plain selection line adds no picks');
+    for (const n of [1, 2, 3, 4]) {
+      ui.reset(); ui.listen(); ui.selected([source, true, false]); const before = sent('rewritePreset').length;
+      key(n); await tick();
+      assert(sent('rewritePreset').length === before + 1 && sent('rewritePreset').at(-1).rewritePreset === n - 1 && !d.querySelector('.picks'), `⌘${n} posts pick ${n - 1} and the picks step aside`);
+    }
+    ui.reset(); ui.listen(); ui.selected([source, true, false]); const presets = sent('rewritePreset').length; key(5); await tick();
+    assert(d.getElementById('ask').value === 'Translate to ' && sent('rewritePreset').length === presets, '⌘5 puts "Translate to " in the box to finish');
+    d.getElementById('ask').value = ''; ui.reset(); ui.listen(); ui.selected([source, true, false]); tap(d.querySelectorAll('.picks button')[2]); await tick();
+    assert(sent('rewritePreset').at(-1).rewritePreset === 2, 'Clicking a pick posts it');
+    ui.reset(); ui.listen(); ui.selected([source, true, false]); ui.words('make it'); assert(w.getComputedStyle(d.querySelector('.picks')).display === 'none', 'Talking hides the picks');
+    ui.reset(); ui.listen(); ui.selected([source, true, false]); ui.msg(''); assert(d.querySelector('.picks') && d.querySelector('.sel'), 'Nothing said: the picks stay to click');
+    ui.reset(); ui.listen(true); ui.words('Fix'); ui.think(); ui.rewrite([fixed, 'replace', true, source, 0]); ui.line('✓ ' + fixed);
+    const a = d.querySelector('.a.diff');
+    assert(a && w.getComputedStyle(d.querySelector('.a:not(.diff)')).display === 'none' && [...a.querySelectorAll('del')].some(e => e.textContent.includes('shoudl')) && [...a.querySelectorAll('ins')].some(e => e.textContent.includes('should')), 'The rewrite card marks deleted and added words');
+    tap(a); await tick(); assert(messages.some(m => m.copy === fixed), 'Copying the diff copies the plain new text');
+    assert(messages.some(m => m.agentDefault === true), 'A rewrite card registers Return');
+    const replaces = sent('replace').length; d.getElementById('ask').value = ''; ui.agentDefaultAction(); await tick();
+    assert(sent('replace').length === replaces + 1, 'Return with an empty typing box replaces');
+    ui.replaced([true, true]); const undo = d.querySelector('.rewrite-note .undo');
+    assert(undo && undo.textContent === 'Undo', 'A verified Replace offers Undo'); tap(undo); await tick();
+    assert(messages.some(m => m.undo === true), 'Undo posts to the app'); ui.undone(true);
+    assert(d.querySelector('.rewrite-note').textContent === 'Undone', 'Undo confirms');
+    ui.rewrite([fixed, 'replace', true, source, 0]); ui.replaced([true, true]); w.expireApproval();
+    assert(!d.querySelector('.rewrite-note .undo'), 'Undo goes after 60 seconds');
+    ui.rewrite([fixed, 'replace', true, source, 0]); ui.replaced([true, false]);
+    assert(!d.querySelector('.rewrite-note .undo') && d.querySelector('.rewrite-note').textContent.includes('Press ⌘Z in the app to undo.'), 'A paste-only field gets no Undo button, just ⌘Z');
+    ui.reset(); ui.listen(true); ui.words('in Spanish'); ui.think(); ui.rewrite(['No creo que esté listo.', 'replace', true, source, 4]); ui.line('✓ No creo que esté listo.');
+    assert(!d.querySelector('.a.diff'), 'A translation shows the plain new text');
+    ui.reset(); ui.listen(); ui.tooLong(); assert(d.querySelector('.sel').textContent === 'That’s more than Atticus can rewrite at once. Select less.', 'Too much highlighted says to select less');
+    ui.reset();
+  }
   ui.updated('1.6.1');
   const updated=d.getElementById('updated'), news=updated.querySelector('button');
   assert(!updated.hidden&&updated.textContent.includes('Updated to 1.6.1'),'The update receipt is one calm line inside the box');
