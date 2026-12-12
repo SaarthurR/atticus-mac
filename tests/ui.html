@@ -368,7 +368,7 @@ try {
     ui.reset(); d.getElementById('ask').value = ''; ui.listen(); ui.selected(['hi there', false, false]);
     assert(d.querySelector('.sel') && !d.querySelector('.picks'), 'A selection Atticus cannot replace gets no picks');
     ui.reset(); ui.listen(); ui.selected([source, true, true]);
-    assert([...d.querySelectorAll('.picks button')].map(b => b.textContent).join('·') === 'Fix·Shorter·Friendlier·Professional·Translate' && d.querySelector('.picks-hint').textContent === 'Say how to change it, or pick one.', 'A replaceable selection shows five picks and the first-time hint');
+    assert([...d.querySelectorAll('.picks button')].map(b => b.firstChild.textContent).join('·') === 'Fix·Shorter·Friendlier·Professional·Translate' && [...d.querySelectorAll('.picks kbd')].map(k => k.textContent).join('') === '⌘1⌘2⌘3⌘4⌘5' && d.querySelector('.picks-hint').textContent === 'Say how to change it, or pick one.', 'A replaceable selection shows five picks and the first-time hint');
     ui.selected('typed ask'); assert(d.querySelectorAll('.picks').length === 1, 'A plain selection line adds no picks');
     for (const n of [1, 2, 3, 4]) {
       ui.reset(); ui.listen(); ui.selected([source, true, false]); const before = sent('rewritePreset').length;
@@ -376,10 +376,16 @@ try {
       assert(sent('rewritePreset').length === before + 1 && sent('rewritePreset').at(-1).rewritePreset === n - 1 && !d.querySelector('.picks'), `⌘${n} posts pick ${n - 1} and the picks step aside`);
     }
     ui.reset(); ui.listen(); ui.selected([source, true, false]); const presets = sent('rewritePreset').length; key(5); await tick();
-    assert(d.getElementById('ask').value === 'Translate to ' && sent('rewritePreset').length === presets, '⌘5 puts "Translate to " in the box to finish');
+    const langs = [...d.querySelectorAll('.picks button')];
+    assert(sent('rewritePreset').length === presets && langs.length >= 2 && langs.at(-1).firstChild.textContent === 'Other…' && langs[0].querySelector('kbd').textContent === '⌘1', '⌘5 turns the picks into languages');
+    key(1); await tick(); assert(/^Translate to \w/.test(sent('send').at(-1)?.send || '') && !d.querySelector('.picks'), '⌘1 on the languages sends the translation');
+    ui.reset(); ui.listen(); ui.selected([source, true, false]); key(5); await tick(); tap([...d.querySelectorAll('.picks button')].at(-1)); await tick();
+    assert(d.getElementById('ask').value === 'Translate to ', 'Other… puts "Translate to " in the box to finish');
+    d.getElementById('ask').value = ''; ui.reset(); ui.listen(); ui.selected([source, true, false]); ui.msg(''); ui.listen(); ui.selected([source, true, false]);
+    assert(d.querySelectorAll('.sel').length === 1, 'Taps that only showed the selection do not pile up');
     d.getElementById('ask').value = ''; ui.reset(); ui.listen(); ui.selected([source, true, false]); tap(d.querySelectorAll('.picks button')[2]); await tick();
     assert(sent('rewritePreset').at(-1).rewritePreset === 2, 'Clicking a pick posts it');
-    ui.reset(); ui.listen(); ui.selected([source, true, false]); ui.words('make it'); assert(w.getComputedStyle(d.querySelector('.picks')).display === 'none', 'Talking hides the picks');
+    ui.reset(); ui.listen(); ui.selected([source, true, false]); ui.words('make it'); const folded = w.getComputedStyle(d.querySelector('.picks')); assert(folded.pointerEvents === 'none', 'Talking folds the picks away');
     ui.reset(); ui.listen(); ui.selected([source, true, false]); ui.msg(''); assert(d.querySelector('.picks') && d.querySelector('.sel'), 'Nothing said: the picks stay to click');
     ui.reset(); ui.listen(true); ui.words('Fix'); ui.think(); ui.rewrite([fixed, 'replace', true, source, 0]); ui.line('✓ ' + fixed);
     const a = d.querySelector('.a.diff');

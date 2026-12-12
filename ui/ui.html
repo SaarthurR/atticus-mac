@@ -284,9 +284,16 @@
   .picks button { height: 24px; padding: 0 10px; border: 0; border-radius: 12px; font: 500 12px -apple-system, system-ui, sans-serif; color: rgb(var(--white-rgb)); cursor: pointer;
     background: rgba(var(--white-rgb),.1); box-shadow: inset 0 0 0 .5px rgba(var(--white-rgb),.16); transition: transform var(--t-slow) var(--spring), background var(--t-base); }
   .picks button:is(:hover,.hot) { background: rgba(var(--white-rgb),.16); transform: scale(1.03); } .picks button:active { transform: scale(.96); }
+  .picks button:has(kbd) { display: inline-flex; align-items: center; gap: 6px; padding-right: 3px; }
+  .picks kbd { height: 18px; min-width: 0; opacity: .55; transition: opacity var(--t-base), background var(--t-base); }
+  body.cmd .picks kbd { opacity: 1; background: rgba(var(--white-rgb),.2); }   /* holding ⌘: the keys light up */
   .picks-hint { font-size: 11.5px; color: var(--fg2); margin: -4px 0 10px; }
-  .turn:has(> .a.diff) > .a:not(.diff), .turn:has(> .q:not(.empty)) > :is(.picks, .picks-hint) { display: none; }   /* the diff stands in for the plain answer; talking hides the picks */
+  .turn:has(> .a.diff) > .a:not(.diff) { display: none; }   /* the diff stands in for the plain answer */
+  .picks, .picks-hint { max-height: 64px; overflow: hidden; transform-origin: left top;
+    transition: max-height var(--t-base) var(--ease), margin var(--t-base) var(--ease), opacity var(--t-base) var(--ease), transform var(--t-base) var(--ease); }
+  .turn:has(> .q:not(.empty)) > :is(.picks, .picks-hint) { max-height: 0; margin-block: 0; opacity: 0; transform: scale(.97); pointer-events: none; }   /* talking: the picks fold away */
   .a.diff del { color: var(--fg2); text-decoration: line-through; }
+  .a.diff del + ins { margin-left: .3em; }
   .a.diff ins { color: inherit; text-decoration: none; background: rgba(var(--green-rgb),.24); border-radius: 3px; }
   .rewrite-note button { margin-left: 8px; padding: 0; border: 0; background: none; font: inherit; color: rgb(var(--sky-rgb)); cursor: pointer; }
   .rewrite-note button:is(:hover,.hot) { text-decoration: underline; }
@@ -547,10 +554,29 @@
   const T = s => window.i18n?.t(s) ?? s;
   const PICKS = ['Fix', 'Shorter', 'Friendlier', 'Professional', 'Translate'];
   const dropPicks = () => { const p = $('thread').querySelectorAll('.picks, .picks-hint'); if (p.length) { p.forEach(e => e.remove()); fit(); } };
-  const pick = i => {   // Translate needs a language: the typing box gets "Translate to " to finish
-    dropPicks();
-    if (i === 4) { if (listening) drop(); $('ask').value = T('Translate to '); comp(true, true); fit(); return; }
-    post({ rewritePreset: i });
+  const pickButtons = (row, labels, act) => row.replaceChildren(...labels.map((label, i) => {
+    const b = document.createElement('button'); b.append(label);
+    if (i < 5) { const cap = document.createElement('kbd'); cap.textContent = '⌘' + (i + 1); cap.setAttribute('aria-hidden', 'true'); b.append(cap); b.setAttribute('aria-keyshortcuts', 'Meta+' + (i + 1)); }
+    b.onclick = e => { e.stopPropagation(); act(i); }; return b;
+  }));
+  // Translate: the row turns into languages (the user's own first), each a one-click ask; Other… types one
+  const languages = () => {
+    const ui = navigator.language.split('-')[0], codes = [...new Set([...navigator.languages.map(l => l.split('-')[0]), 'es', 'fr', 'de', 'zh', 'ja', 'hi'])].filter(c => c !== ui).slice(0, 5);
+    const shown = new Intl.DisplayNames([ui], { type: 'language' }), sent = new Intl.DisplayNames(['en'], { type: 'language' });
+    return codes.map(c => [shown.of(c), 'Translate to ' + sent.of(c)]);
+  };
+  const pick = i => {
+    if (i === 4) {
+      const row = turn()?.querySelector('.picks'); if (!row) return;
+      const langs = languages();
+      pickButtons(row, [...langs.map(l => l[0]), T('Other…')], j => {
+        dropPicks(); if (listening) drop();
+        if (j < langs.length) return post({ send: langs[j][1] });
+        $('ask').value = T('Translate to '); comp(true, true); fit();
+      });
+      turn().querySelector('.picks-hint')?.remove(); fit(); return;
+    }
+    dropPicks(); post({ rewritePreset: i });
   };
   const diffWords = (a, b) => {   // word-level LCS over words and the spaces between them: [['=', text] | ['-', text] | ['+', text]]
     const x = a.split(/(\s+)/), y = b.split(/(\s+)/), n = x.length, m = y.length, L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
@@ -559,8 +585,8 @@
     let i = 0, j = 0;
     while (i < n || j < m) {
       if (i < n && j < m && x[i] === y[j]) { push('=', x[i++]); j++; }
-      else if (j < m && (i === n || L[i][j + 1] >= L[i + 1][j])) push('+', y[j++]);
-      else push('-', x[i++]);
+      else if (i < n && (j === m || L[i + 1][j] >= L[i][j + 1])) push('-', x[i++]);   // what went, then what replaced it
+      else push('+', y[j++]);
     }
     return out;
   };
@@ -1003,7 +1029,9 @@
   document.addEventListener('toggle', () => follow(420), true);   // an answer's fold opened: the box grows with it
   document.addEventListener('click', e => { const a = e.target.closest?.('a[href]'); if (a) { e.preventDefault(); e.stopPropagation(); post({ link: a.href }); } }, true);   // links open in the browser, never in the box
   $('thread').addEventListener('graphresize', () => fit());
+  $('thread').addEventListener('transitionend', e => { if (e.propertyName === 'max-height' && e.target.matches('.picks, .picks-hint')) fit(); });   // the box follows the folded picks
   document.addEventListener('keydown',e=>{const b=defaultButton();if(b&&e.key==='Enter'&&!e.isComposing&&!e.target.closest('button,[role=button],input,textarea,select,a,[contenteditable=true]')){e.preventDefault();e.stopPropagation();b.click();}},true);
+  const cmdHeld = e => document.body.classList.toggle('cmd', e.metaKey); addEventListener('keydown', cmdHeld, true); addEventListener('keyup', cmdHeld, true); addEventListener('blur', () => document.body.classList.remove('cmd'));
   document.addEventListener('keydown',e=>{const p=e.metaKey&&!e.ctrlKey&&!e.altKey&&/^[1-5]$/.test(e.key)&&turn()?.querySelectorAll('.picks button')[e.key-1];if(p?.offsetParent){e.preventDefault();e.stopPropagation();p.click();}},true);   // ⌘1–⌘5: the quick picks
   $('updated').querySelector('button').onclick = () => post({ updateNews: true });
   $('updated-box').onclick = () => post({ updateBox: true });
@@ -1078,7 +1106,7 @@
       d.prepend(s);
       if (picks && listening) {
         const row = document.createElement('div'); row.className = 'picks';
-        PICKS.forEach((label, i) => { const b = document.createElement('button'); b.textContent = T(label); b.title = '⌘' + (i + 1); b.onclick = e => { e.stopPropagation(); pick(i); }; row.append(b); });
+        pickButtons(row, PICKS.map(T), pick);
         s.after(row);
         if (hint) { const h = document.createElement('div'); h.className = 'picks-hint'; h.textContent = T('Say how to change it, or pick one.'); row.after(h); }
       }
@@ -1171,6 +1199,7 @@
       working = false;
       if (keep) $('ask').value = ''; else comp(false);
       if ($('thread').children.length) $('card').classList.add('again');
+      $('thread').querySelectorAll(':scope > .turn:has(> .q.empty):not(:has(> .a:not(:empty)))').forEach(e => e.remove());   // a tap that only showed the selection: no pile of "Selected" rows
       if (!dict) [...$('thread').children].forEach(e => e.classList.add('old'));
       while ($('thread').children.length > 5) $('thread').firstElementChild.remove();
       const d = document.createElement('div'); d.className = dict ? 'turn dict' : 'turn';

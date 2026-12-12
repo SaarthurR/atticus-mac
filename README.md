@@ -71,6 +71,7 @@ Needs **macOS 26** and an AI client: Claude Code on a Claude plan, Codex on a Ch
 - 👀 **Sees your screen.** Ask about anything on it. Point or circle with your mouse while you hold the shortcut, or use **Point at your screen** to mark a spot first.
 - ✏️ **Teaches and draws.** "Teach me…" points at each spot, one step at a time. "Explain this and draw it" builds a labeled sketch step by step as it talks, with Back and Next. An idea with nothing on screen (a cell, a gear) is drawn on its own card, and Play again replays it. Marks stay on what they point at when you scroll the page or move the window.
 - 🎚️ **Picks the right model.** Easy asks go to a quick model; harder ones go to a stronger one. On Codex, pick its model and how hard it thinks. Change it in Settings → Intelligence.
+- 📝 **Rewrite anywhere.** Highlight text in any app and say how to change it, or pick Fix, Shorter, Friendlier, Professional or Translate (⌘1–⌘5). The new text shows in about a second with the changes marked. Return swaps it in; Undo puts it back.
 - 🎙️ **Dictate anywhere.** Hold fn, talk, let go. Your words land in any text field, cleaned up. One switch in Settings turns it off.
 - 🫧 **Stays out of the way.** A minimized answer box shrinks to a small circle. To keep the bar with more info, turn on **More info when minimized** in Settings → Box & Display.
 - 🙌 **Hands-free.** Turn on the wake word and just say "Atticus".
