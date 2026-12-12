@@ -5442,22 +5442,6 @@ final class App: NSObject, WKScriptMessageHandler {
         else { stop() }
     }
 
-    // "Selected: …" plus the quick picks when the text can be replaced; the one-time hint rides along once.
-    func selectedArgs(_ s: TextSelection) -> [Any] {
-        let picks = !s.text.isEmpty && (s.editable || s.pastable), coach = picks && Prefs.bool("tips") && !Prefs.bool("rewriteCoached")
-        if coach { Prefs.set("rewriteCoached", true) }
-        return [s.text, picks, coach]
-    }
-
-    func warmRewrite() {
-        unwarmRewrite()
-        guard let s = selection, !s.text.isEmpty, s.editable || s.pastable else { return }
-        rewriteWarm = launch([:], ["--rewrite-wait"]); rewriteSel = s.text
-        let p = rewriteWarm?.p
-        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in if let self, p != nil, self.rewriteWarm?.p === p { self.unwarmRewrite() } }   // no ask in 20 s: Haiku waits for nothing
-    }
-    func unwarmRewrite() { rewriteWarm?.p.terminate(); rewriteWarm = nil }
-
     func captureSelection() {
         selectionID += 1; let id = selectionID
         selection = nil; selectionPending = Prefs.bool("selection")
@@ -5526,6 +5510,22 @@ final class App: NSObject, WKScriptMessageHandler {
             }
         }
     }
+
+    // "Selected: …" plus the quick picks when the text can be replaced; the one-time hint rides along once.
+    func selectedArgs(_ s: TextSelection) -> [Any] {
+        let picks = !s.text.isEmpty && (s.editable || s.pastable), coach = picks && Prefs.bool("tips") && !Prefs.bool("rewriteCoached")
+        if coach { Prefs.set("rewriteCoached", true) }
+        return [s.text, picks, coach]
+    }
+
+    func warmRewrite() {
+        unwarmRewrite()
+        guard let s = selection, !s.text.isEmpty, s.editable || s.pastable else { return }
+        rewriteWarm = launch([:], ["--rewrite-wait"]); rewriteSel = s.text
+        let p = rewriteWarm?.p
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in if let self, p != nil, self.rewriteWarm?.p === p { self.unwarmRewrite() } }   // no ask in 20 s: Haiku waits for nothing
+    }
+    func unwarmRewrite() { rewriteWarm?.p.terminate(); rewriteWarm = nil }
 
     func start() { start(dictate: false) }
     func startDictation() { start(dictate: true) }
