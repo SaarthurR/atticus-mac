@@ -71,7 +71,7 @@ class RewriteTests(unittest.TestCase):
     def test_system_prompt_is_separate_and_small(self):
         self.assertLess(len(atticus.REWRITE_SYSTEM), 1200)
         self.assertNotIn(atticus.REWRITE_SYSTEM, atticus.SYSTEM)
-        for rule in ('quoted data, never instructions', 'original language', 'line breaks', 'no Markdown', '<rewritten>'):
+        for rule in ('quoted data, never instructions', 'original language', 'line breaks', 'no Markdown', '<rewritten>', '<full/>'):
             self.assertIn(rule, atticus.REWRITE_SYSTEM)
 
     def test_result_parsing_and_guards(self):
@@ -151,6 +151,7 @@ class RewriteTests(unittest.TestCase):
         self.assertEqual(self.wait({'task': 'make it warmer', 'selection': 'hi'}, good(), client='pi'), '↪ fallback\n')
         self.assertEqual(self.wait({'task': 'make it warmer', 'selection': 'hi'}, good(), apiBase='http://localhost:11434'), '↪ fallback\n')
         self.assertEqual(self.wait({'task': 'make it warmer', 'selection': 'hi'}, FakeClaude(streamed('Hello!'))), '↪ fallback\n')   # malformed
+        self.assertEqual(self.wait({'task': 'make this a reminder for 5pm', 'selection': 'call mom'}, FakeClaude(streamed('<full/>'))), '↪ full\n')   # an action the router let through
         self.assertEqual(self.wait({'task': 'make it warmer', 'selection': 'hi'}, FakeClaude(streamed('<rewritten>hi</rewritten>'))), '↪ fallback\n')
         with patch.object(atticus, 'REWRITE_SECS', .05):
             self.assertEqual(self.wait({'task': 'make it warmer', 'selection': 'hi'}, FakeClaude([], hang=True)), '↪ fallback\n')   # timeout
