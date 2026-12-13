@@ -386,7 +386,7 @@
       <div class="row"><div class="t"><b>Open at login</b></div><label class="sw"><input type="checkbox" data-k="login"></label></div>
       <div class="row"><div class="t"><b>Keep Claude ready</b><span>Keeps one Claude waiting so asks start faster. Uses about 250 MB of memory.</span></div><label class="sw"><input type="checkbox" data-k="keepReady" aria-label="Keep Claude ready"></label></div>
       <div class="row"><div class="t"><b>Show in menu bar</b><span>Hidden? Open it from Spotlight.</span></div><label class="sw"><input type="checkbox" data-k="menuIcon"></label></div>
-      <div class="row"><div class="t"><b>Interface language</b></div><select data-k="uiLanguage"><option value="auto">Automatic</option><option value="en">English</option><option value="it">Italiano</option><option value="es">Español</option><option value="fr">Français</option><option value="de">Deutsch</option></select></div>
+      <div class="row"><div class="t"><b>Interface language</b></div><select data-k="uiLanguage"><option value="auto">Automatic</option><option value="en">English</option><option value="it">Italiano</option><option value="es">Español</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="zh-Hans">简体中文</option></select></div>
       <div class="row"><div class="t"><b>Pause Atticus</b></div><label class="sw"><input type="checkbox" data-k="paused"></label></div>
       <div class="row"><div class="t"><b>Quit Atticus</b></div><button class="btn red" data-do="quit">Quit</button></div>
     </div>
@@ -599,13 +599,22 @@
 <script>document.addEventListener('DOMContentLoaded', () => window.i18n?.start('page'));</script>
 <script>
   const $ = id => document.getElementById(id);
+  const t = (copy, ...values) => window.i18n?.t(copy, ...values) ?? (values.length ? copy.replace(/\{(\d+)\}/g, (token, index) => values[index] ?? token) : copy);
   const esc = t => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));   // for text put into innerHTML
   const post = m => window.webkit?.messageHandlers.st.postMessage(m);
   let P = {};
   let codexAsked = false, codexListed = false;   // Intelligence asked Atticus for Codex's model list on this page; it named at least one
   let hotkeyTaken = false, dictateHotkeyTaken = false;   // another app owns a saved shortcut, so it does nothing
   const shortcutHint = () => hotkeyTaken ? 'Another app uses this shortcut. Change it to use Atticus.' : P.talkMode === 'toggle' ? 'Press to listen. Press again to send.' : 'Hold it, talk, let go.';
-  const set = (k, v) => { P[k] = v; post({ do: 'set', k, v }); paint(); if (k === 'uiLanguage') window.i18n?.setLanguage(v); };
+  const set = (k, v) => {
+    P[k] = v; post({ do: 'set', k, v });
+    if (k === 'uiLanguage') {
+      window.i18n?.setLanguage(v);
+      if (APPS.length) paintApps();
+      paintDictation(); paintMeetings();
+    }
+    paint();
+  };
   // One status line for the whole window, with an optional action. It fades on its own; a waiting deletion happens when it goes.
   let noticeTimer, pending = null;   // pending: {msg, sel}, a deletion its Undo can still take back
   function showNotice(text, action, run) {
@@ -654,12 +663,12 @@
       meta.textContent = `${new Date(item.timestamp * 1000).toLocaleString(undefined, {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'})} · ${item.app}`;
       const final = document.createElement('span'); final.textContent = item.text;
       text.append(meta, final);
-      if (item.raw) { const raw = document.createElement('details'), title = document.createElement('summary'), body = document.createElement('span'); title.textContent = 'Raw transcript'; body.textContent = item.raw; raw.append(title, body); text.append(raw); }
+      if (item.raw) { const raw = document.createElement('details'), title = document.createElement('summary'), body = document.createElement('span'); title.textContent = t('Raw transcript'); body.textContent = item.raw; raw.append(title, body); text.append(raw); }
       const copy = iconButton('copy', 'Copy dictation', ' copy'); copy.onclick = () => { post({do: 'copy', text: item.text}); copied(copy); };
       const remove = iconButton('trash', 'Delete dictation'); remove.onclick = () => post({do: 'dictationDelete', id: item.id});
       row.append(text, copy, remove); $('dictationhistory').append(row);
     }
-    if (!rows.length) { const empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = query ? 'No matching dictations.' : 'Your dictations will appear here.'; $('dictationhistory').append(empty); }
+    if (!rows.length) { const empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = t(query ? 'No matching dictations.' : 'Your dictations will appear here.'); $('dictationhistory').append(empty); }
   }
   $('dictationadd').onsubmit = e => { e.preventDefault(); post({do: 'dictationWord', word: $('dictationword').value}); $('dictationword').value = ''; };
   $('dictationsearch').oninput = paintDictation;
@@ -854,19 +863,19 @@
   let W = null;   // last st.whisper status; the model select repaints from it with no round trip
   function paintWhisper() {
     const m = W?.models?.find(m => m.id === wid()), dl = m?.progress != null, btn = !W || W.installing ? '' : dl ? 'wcancel' : !W.server ? 'winstall' : !m?.have ? 'wdownload' : '';
-    const text = !W ? 'Checking…' : W.installing ? 'Installing whisper.cpp… You can keep using your Mac.' : dl ? `Downloading ${Math.round(m.progress * 100)}%…` : W.error || (!W.server ? 'Needs whisper.cpp.' : !m?.have ? 'Model not downloaded.' : 'Ready. Runs on this Mac.');
-    if ($('wtext').textContent !== text) $('wtext').textContent = text;   // same text: no repeat announcement
+    const text = !W ? 'Checking…' : W.installing ? 'Installing whisper.cpp… You can keep using your Mac.' : dl ? t('Downloading {0}%…', Math.round(m.progress * 100)) : W.error || (!W.server ? 'Needs whisper.cpp.' : !m?.have ? 'Model not downloaded.' : 'Ready. Runs on this Mac.');
+    if ($('wtext').textContent !== t(text)) $('wtext').textContent = text;   // same text: no repeat announcement
     $('wtext').classList.toggle('wait', dl || !!W?.installing); $('wdot').classList.toggle('bad', !W || dl || !!W.error || !W.server || !m?.have);
     ['winstall', 'wdownload', 'wcancel'].forEach(b => $(b).hidden = b !== btn);
-    const stored = W?.models?.filter(m => m.have) || [], key = stored.map(m => m.id).join();   // shown under any speech model, so space is always freeable
+    const stored = W?.models?.filter(m => m.have) || [], key = JSON.stringify([document.documentElement.lang, stored.map(m => m.id)]);   // shown under any speech model, so space is always freeable
     $('wstored').hidden = !stored.length;
     if ($('wstoredb').dataset.key !== key) {
       $('wstoredb').dataset.key = key;
-      $('wstoredb').replaceChildren(...stored.map(m => { const b = document.createElement('button'); b.className = 'btn red'; b.textContent = `Delete ${m.name} · ${m.size}`;
+      $('wstoredb').replaceChildren(...stored.map(m => { const b = document.createElement('button'); b.className = 'btn red'; b.textContent = t('Delete {0} · {1}', m.name, m.size);
         b.onclick = () => { if (P.speechModel === 'whisper' && m.id === wid()) set('speechModel', 'speech'); post({ do: 'whisperDelete', id: m.id }); };   // the talk key keeps working on Apple Speech
         return b; }));
     }
-    $('wdownload').textContent = m?.size ? `Download ${m.size}` : 'Download';
+    $('wdownload').textContent = m?.size ? t('Download {0}', m.size) : 'Download';
     $('wtext').closest('.row').hidden = P.speechModel !== 'whisper' || !!(W && !W.installing && !dl && !W.error && W.server && m?.have);   // ready: nothing to say or do
   }
   function paint() {
@@ -1089,7 +1098,7 @@
     const end = a.status === 'allowed' ? '<span class="pill ok">Allowed</span>'
       : a.status === 'blocked' ? '<span class="pill no" data-do="automation" title="macOS won’t ask again. Turn it on in System Settings.">Blocked · Fix</span>'
       : a.status === 'asking' ? '<span class="pill wait">Asking…</span>'
-      : `<input type="checkbox" class="ck" data-id="${a.id}" ${pick.has(a.id) ? 'checked' : ''} aria-label="Allow ${esc(a.name)}">`;
+      : `<input type="checkbox" class="ck" data-id="${a.id}" ${pick.has(a.id) ? 'checked' : ''} aria-label="${esc(t('Allow {0}', a.name))}">`;
     return `<label class="row app"><img src="${a.icon}" alt=""><div class="t"><b>${esc(a.name)}</b></div>${end}</label>`;
   }
   function paintApps() {
@@ -1097,7 +1106,7 @@
     const q = $('appq').value.trim().toLowerCase();
     const shown = q ? APPS.filter(a => a.name.toLowerCase().includes(q)) : view === 'key' ? APPS.filter(a => a.suggested) : APPS;
     const sel = !q && view === 'key' && shown.some(a => a.status === 'new') ? '<button class="all">Select all</button>' : '';
-    const title = q ? 'Matches' : view === 'key' ? 'Key apps' : `All apps · ${APPS.length}`;
+    const title = q ? 'Matches' : view === 'key' ? 'Key apps' : t('All apps · {0}', APPS.length);
     $('applist').innerHTML = shown.length ? `<h3>${title}${sel}</h3><div class="group">${shown.map(appRow).join('')}</div>`
       : '<div class="group"><div class="empty">No app matches.</div></div>';
     document.querySelectorAll('#appview button').forEach(b => { const on = b.dataset.v === view; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; });
@@ -1110,7 +1119,7 @@
     const n = APPS.filter(a => a.status === 'new' && pick.has(a.id)).length;
     $('allow').disabled = !asking && !n;
     $('allow').classList.toggle('stop', asking > 0);
-    $('allow').textContent = asking ? `Stop · ${total - asking + 1} of ${total}` : n ? `Allow ${n} App${n > 1 ? 's' : ''}` : 'Allow';
+    $('allow').textContent = asking ? t('Stop · {0} of {1}', total - asking + 1, total) : n ? t(n === 1 ? 'Allow {0} App' : 'Allow {0} Apps', n) : 'Allow';
   }
   $('appq').oninput = paintApps;
   document.querySelectorAll('[data-g]').forEach(b => b.onclick = () => post({ do: 'grant', id: b.dataset.g }));
@@ -1136,9 +1145,11 @@
     rows.forEach((b,i)=>{b.classList.toggle('selected',i===selectedMeeting);b.tabIndex=i===selectedMeeting?0:-1});if(focus)rows[selectedMeeting]?.focus();
   }
   function paintMeetings(){
-    const query=$('meetingq').value.trim();$('meetingcount').textContent=`${savedMeetings.length} meeting${savedMeetings.length===1?'':'s'}${query?' found':''}`;
+    const query=$('meetingq').value.trim(), n=savedMeetings.length;
+    const countLabel=query ? (n===1 ? '{0} meeting found' : '{0} meetings found') : (n===1 ? '{0} meeting' : '{0} meetings');
+    $('meetingcount').textContent=t(countLabel,n);
     $('meetinglist').replaceChildren();
-    if(!savedMeetings.length){const empty=document.createElement('div');empty.className='empty';empty.textContent=query?'No meetings match. Try another word or date.':'Saved meetings appear here.';$('meetinglist').append(empty);return;}
+    if(!savedMeetings.length){const empty=document.createElement('div');empty.className='empty';empty.textContent=t(query?'No meetings match. Try another word or date.':'Saved meetings appear here.');$('meetinglist').append(empty);return;}
     savedMeetings.forEach((m,i)=>{const b=document.createElement('button');b.className='meetingrow';b.setAttribute('role','listitem');
       const title=document.createElement('b'),meta=document.createElement('small'),summary=document.createElement('span');title.textContent=m.title;
       meta.textContent=[meetingDate(m.started),meetingDuration(m.duration),m.app].filter(Boolean).join(' · ');summary.textContent=m.summary?.split('\n')[0]||m.status;
@@ -1149,14 +1160,14 @@
   function openMeeting(m,markdown){
     currentMeeting=m;meetingMarkdown=markdown;$('meetingbrowse').hidden=true;$('meetingdetail').hidden=false;meetingNotice('');
     $('meetingtitle').textContent=m.title;$('meetingmeta').textContent=[meetingDate(m.started),meetingDuration(m.duration),m.app,m.status].filter(Boolean).join(' · ');
-    $('meetingsummary').textContent=m.summary||'A recap is not available yet. The transcript is below.';
+    $('meetingsummary').textContent=m.summary||t('A recap is not available yet. The transcript is below.');
     $('meetingactionblock').hidden=!m.action_items?.length;$('meetingactions').textContent=(m.action_items||[]).map(t=>'• '+t).join('\n');
     $('meetingnoteblock').hidden=!m.notes;$('meetingnotes').textContent=m.notes||'';
     $('meetinganswerblock').hidden=!m.answers?.length;$('meetinganswers').textContent=(m.answers||[]).map(r=>(r.question||'')+'\n'+(r.lines||[]).join('\n')).join('\n\n');
     $('meetingtranscript').replaceChildren();
     for(const r of m.transcript||[]){const line=document.createElement('div');line.className='savedline';const time=document.createElement('time'),body=document.createElement('div'),speaker=document.createElement('b'),text=document.createElement('span');
       time.textContent=meetingTime(r.seconds||0);speaker.textContent=(r.speaker||'Them')+(r.recovered?' · unfinished speech':'');text.textContent=r.text;body.append(speaker,text);line.append(time,body);$('meetingtranscript').append(line);}
-    if(!m.transcript?.length){const empty=document.createElement('div');empty.className='empty';empty.textContent='No speech captured.';$('meetingtranscript').append(empty);}
+    if(!m.transcript?.length){const empty=document.createElement('div');empty.className='empty';empty.textContent=t('No speech captured.');$('meetingtranscript').append(empty);}
     document.querySelector('main').scrollTop=0;$('meetingtitle').focus();
   }
   $('meetingq').oninput=()=>{clearTimeout(meetingQueryTimer);meetingQueryTimer=setTimeout(requestMeetings,160)};
@@ -1174,14 +1185,14 @@
   });
 
   let feedbackTimer,feedbackRevision=0;
-  function feedbackInvalidate(){clearTimeout(feedbackTimer);feedbackRevision++;$('feedbackopen').disabled=true;$('feedbackbody').textContent='Preparing preview…';post({do:'feedbackInvalidate'});}
+  function feedbackInvalidate(){clearTimeout(feedbackTimer);feedbackRevision++;$('feedbackopen').disabled=true;$('feedbackbody').textContent=t('Preparing preview…');post({do:'feedbackInvalidate'});}
   function feedbackRequest(){post({do:'feedbackPreview',include:$('feedbackinclude').checked,text:$('feedbacktext').value,revision:feedbackRevision});}
   function feedbackPreview(){feedbackInvalidate();feedbackRequest();}
   $('feedbackinclude').onchange=feedbackPreview;
   $('feedbacktext').oninput=()=>{feedbackInvalidate();feedbackTimer=setTimeout(feedbackRequest,300);};
   $('feedbackopen').onclick=()=>post({do:'feedbackOpen'});
   window.st = {
-    feedback(result){if(result.revision!==feedbackRevision)return;if(result.error){$('feedbackbody').textContent=result.error;$('feedbackopen').disabled=true;return;}if(result.include!==$('feedbackinclude').checked)return;$('feedbackbody').textContent=result.body;$('feedbackopen').disabled=false;},
+    feedback(result){if(result.revision!==feedbackRevision)return;if(result.error){$('feedbackbody').textContent=t(result.error);$('feedbackopen').disabled=true;return;}if(result.include!==$('feedbackinclude').checked)return;$('feedbackbody').textContent=result.body;$('feedbackopen').disabled=false;},
     profileImport(result) {
       $('profileImport').disabled = false;
       const errors = result.errors || [], counts = result.counts || {}, failed = errors.map(e => ({contacts: 'Contacts', mail: 'Mail'}[e] || e)).join(' and ');
@@ -1269,7 +1280,7 @@
       $('shortcut').classList.remove('rec'); $('change').textContent = 'Change Shortcut'; $('dictatechange').classList.remove('rec');
       hotkeyTaken = !!d.hotkeyTaken; dictateHotkeyTaken = !!d.dictateHotkeyTaken; if ($('schint').className !== 'warn') $('schint').className = hotkeyTaken ? 'taken' : '';
       if (d.icon) $('icon').src = $('bigicon').src = d.icon;
-      $('ver').textContent = $('aboutver').textContent = d.version ? 'Version ' + d.version : 'Atticus';
+      $('ver').textContent = $('aboutver').textContent = d.version ? t('Version {0}', d.version) : 'Atticus';
       $('autoUpdateRow').hidden = $('checkUpdate').hidden = !!d.managedUpdates;
       $('updateTitle').textContent = d.managedUpdates ? 'Updates are managed by Nix' : 'Check for updates';
       $('upstatus').textContent = d.update || 'Never checked this session.';

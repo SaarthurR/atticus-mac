@@ -644,7 +644,7 @@ const el = (more = {}) => ({ dataset: {}, hidden: false, innerHTML: '', textCont
 const parts = { '.chip i': el(), '.rm': el(), '.gotit': el(), '.hint': el(), img: el({ hidden: true }) };
 const els = { point: el({ innerHTML: '<svg></svg>' }), pointbar: el({ querySelector: s => parts[s] }), comp: el(), status: el() };
 const $ = id => els[id], messages = [], post = m => messages.push(m), fit = () => {}, comps = [];
-const status = s => { els.status.textContent = s; };
+const status = s => { els.status.textContent = s; }, copyText = s => s;
 let working = false;
 const comp = (on, focus) => { comps.push([on, !!focus]); els.comp.classList.toggle('open', on); if (on) coachShow(); };
 ''' + setup + 'const ui = {\n' + methods + r'''};

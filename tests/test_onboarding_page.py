@@ -32,7 +32,11 @@ let harness = Harness(), cfg = WKWebViewConfiguration(), width = Double(CommandL
 cfg.userContentController.add(harness, name: "ob")
 cfg.userContentController.add(harness, name: "c")
 cfg.userContentController.add(harness, name: "h")
+cfg.userContentController.add(harness, name: "st")
 let view = WKWebView(frame: NSRect(x: 0, y: 0, width: width, height: height), configuration: cfg)
+if CommandLine.arguments.count > 5 {
+    view.appearance = NSAppearance(named: CommandLine.arguments[5] == "dark" ? .darkAqua : .aqua)
+}
 view.navigationDelegate = harness
 view.loadHTMLString(try! String(contentsOfFile: CommandLine.arguments[1], encoding: .utf8), baseURL: nil)
 DispatchQueue.main.asyncAfter(deadline: .now() + 20) { print("timeout"); exit(3) }

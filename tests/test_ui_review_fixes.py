@@ -59,14 +59,16 @@ dictating = true; current = make('.dn'); clicked = ''; ui.tap([0, 0]); if (click
             self.assertIn(prop, animated)
 
     def test_choice_number_shortcuts_work_from_the_empty_composer(self):
+        ime_key = next(line for line in self.box.splitlines() if line.startswith('  const imeKey = '))
         handler = self.box[self.box.index("  $('ask').onkeydown = e => {"):self.box.index('  // the model row:')]
         node(self, r'''let picked = 0, clicked = 0, prevented = false;
 const choices = Array.from({length: 3}, (_, i) => ({choose() { picked = i + 1; }, click() { clicked++; }, focus() {}}));
 const ask = {value: ''}, thread = {querySelector: () => null, querySelectorAll: () => choices};
 const $ = id => id === 'ask' ? ask : thread, part = () => null, status = () => {}, post = () => {};
 const window = {ui: {respond: () => false}}; let listening = false, working = false;
-''' + handler + r'''
-const key = value => ask.onkeydown({key: value, target: ask, isComposing: false, metaKey: false, ctrlKey: false, altKey: false, preventDefault() { prevented = true; }});
+''' + ime_key + '\n' + handler + r'''
+const key = (value, keyCode) => ask.onkeydown({key: value, keyCode, target: ask, isComposing: false, metaKey: false, ctrlKey: false, altKey: false, preventDefault() { prevented = true; }});
+key('2', 229); if (picked || clicked || prevented) process.exit(3);
 key('2'); if (picked !== 2 || clicked || !prevented) process.exit(1);
 picked = 0; prevented = false; ask.value = 'version '; key('2'); if (picked || prevented) process.exit(2);
 ''')
@@ -95,6 +97,7 @@ picked = 0; prevented = false; ask.value = 'version '; key('2'); if (picked || p
         dictated = self.box[self.box.index('    dictated({'):self.box.index('    learned(word)')]
         node(self, r'''let sent, button;
 const fit = () => {}, setState = () => {}, $ = () => ({ style: {} }), post = m => { sent = m; };
+const copyText = text => text;
 let listening = true, boost = 1;
 const document = { body: { classList: { remove() {} } }, createElement: () => ({}) }, pill = () => ({ append: (...a) => { button = a[1]; } });
 const ui = {''' + dictated + r'''};
@@ -233,6 +236,7 @@ for (const [cardH, want] of [[540, '126px'], [300, undefined], [900, '60px']]) {
         self.assertIn('.turn:has(.rewrite) .redo { display: none; }', self.box)
         rewrite = self.box[self.box.index('    rewrite([draft, mode, editable])'):self.box.index('    mini(m)')]
         node(self, r'''let placed = '';
+const copyText = text => text;
 const clockRow = { before: () => { placed = 'above the timer'; } }, d = { querySelector: s => s === '.elapsed' ? clockRow : null, append: () => { placed = 'last'; } };
 const turn = () => d, part = () => null, post = () => {}, fit = () => {}, $ = () => ({ querySelectorAll: () => [] });
 const document = { createElement: () => ({ dataset: {}, append() {}, setAttribute() {} }) };

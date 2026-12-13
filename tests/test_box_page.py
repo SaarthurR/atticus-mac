@@ -423,6 +423,33 @@ return out;
         self.assertEqual(r['closed'], [False, False, True, False])
         self.assertEqual(len([p for p in got['posts'] if isinstance(p, dict) and p.get('type')]), 1)
 
+    def test_return_confirms_ime_text_before_sending(self):
+        got = self.render(r"""
+const pressReturn = (field, keyCode, isComposing = false) => field.dispatchEvent(
+    new KeyboardEvent('keydown', {key:'Enter', keyCode, isComposing, bubbles:true, cancelable:true}));
+const compose = (field, event) => field.dispatchEvent(new CompositionEvent(event, {bubbles:true}));
+const typeWithIME = (field, committed) => {
+    compose(field, 'compositionstart');
+    field.value = committed;
+    const composing = pressReturn(field, 13, true);
+    // WebKit can end composition before dispatching the confirmation key.
+    compose(field, 'compositionend');
+    const confirming = pressReturn(field, 229);
+    return [composing, confirming, field.value];
+};
+ui.compose(true);
+const ask = document.getElementById('ask'), composer = typeWithIME(ask, 'hello');
+pressReturn(ask, 13);
+ui.pick({q:'Pick one', options:[{label:'First'}]});
+const other = document.querySelector('.pk .other'), choice = typeWithIME(other, '你好');
+pressReturn(other, 13);
+return {composer, choice};
+""")
+        self.assertEqual(got['result'], {'composer': [True, True, 'hello'], 'choice': [True, True, '你好']})
+        posts = [p for p in got['posts'] if isinstance(p, dict)]
+        self.assertEqual([p['send'] for p in posts if 'send' in p], ['hello'])
+        self.assertEqual([p['pick'] for p in posts if 'pick' in p], ['=你好'])
+
     @unittest.skipUnless(os.environ.get('ATTICUS_VM'), 'real keystrokes and a second app: VM only')
     def test_type_right_away_keys_reach_the_box_not_the_users_app(self):
         with tempfile.TemporaryDirectory() as tmp:

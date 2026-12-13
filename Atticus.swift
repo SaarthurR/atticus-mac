@@ -234,16 +234,27 @@ enum Prefs {
     static func bool(_ k: String) -> Bool { d[k] as? Bool ?? false }
     static func str(_ k: String) -> String { d[k] as? String ?? "" }
     static var uiLanguage: String { resolveUILanguage(str("uiLanguage")) }
-    static func resolveUILanguage(_ choice: String) -> String {
-        let language = choice == "auto" ? (Locale.preferredLanguages.first ?? "en") : choice
+    static func resolveUILanguage(_ choice: String, preferredLanguage: String? = Locale.preferredLanguages.first) -> String {
+        let language = choice == "auto" ? (preferredLanguage ?? "en") : choice
+        if isSimplifiedChinese(language) { return "zh-Hans" }
         let code = String(language.split(whereSeparator: { $0 == "-" || $0 == "_" }).first ?? "en")
         return ["it", "es", "fr", "de"].contains(code) ? code : "en"
+    }
+    static func isSimplifiedChinese(_ identifier: String) -> Bool {
+        let components = Locale.Language.Components(identifier: identifier)
+        guard components.languageCode?.identifier == "zh" else { return false }
+        if let script = components.script { return script.identifier == "Hans" }
+        return !["TW", "HK", "MO"].contains(components.region?.identifier ?? "")
     }
     static func num(_ k: String) -> Double { (d[k] as? NSNumber)?.doubleValue ?? 0 }
 }
 
 // Only an explicit language choice and the engine's own supported list can opt into non-English speech.
 func supportedSpeechLocale(_ locales: [Locale], language: String = Prefs.str("uiLanguage") == "auto" ? "en" : Prefs.uiLanguage) -> Locale {
+    if language == "zh-Hans" {
+        let simplified = locales.filter { Prefs.isSimplifiedChinese($0.identifier) }
+        return simplified.first { $0.region?.identifier == "CN" } ?? simplified.first ?? Locale(identifier: "en-US")
+    }
     guard language != "en", let locale = locales.first(where: { $0.language.languageCode?.identifier == language }) else { return Locale(identifier: "en-US") }
     return locale
 }
@@ -4363,10 +4374,17 @@ final class App: NSObject, WKScriptMessageHandler {
         let language = choice == "auto" ? "en" : Prefs.uiLanguage
         Task { [weak self] in
             var locales = await SpeechTranscriber.supportedLocales
-            let dictation = !speechTranscriberServes(supportedSpeechLocale(locales, language: language), available: SpeechTranscriber.isAvailable,
+            let speechLocale = supportedSpeechLocale(locales, language: language)
+            var dictation = !speechTranscriberServes(speechLocale, available: SpeechTranscriber.isAvailable,
                                                      locales: locales + (await SpeechTranscriber.installedLocales))
+            if dictation || (language == "zh-Hans" && !Prefs.isSimplifiedChinese(speechLocale.identifier)) {
+                let dictationLocales = await DictationTranscriber.supportedLocales
+                if dictation || Prefs.isSimplifiedChinese(supportedSpeechLocale(dictationLocales, language: language).identifier) {
+                    locales = dictationLocales
+                    dictation = true
+                }
+            }
             if dictation {
-                locales = await DictationTranscriber.supportedLocales
                 NSLog("Speech: SpeechTranscriber can't serve \(language) on this Mac, using DictationTranscriber")
             }
             let locale = supportedSpeechLocale(locales, language: language)
@@ -5794,7 +5812,7 @@ final class App: NSObject, WKScriptMessageHandler {
         trace?.mark("mic_requested")
         engine.start(device, sampleRate: want.sampleRate, onBuffer, trace: trace) { [weak self] result in
             guard let self, listenID == listeningID else { return }
-            if case .failure(let error) = result { telemetry(["error", "native", "mic_start"]); if replying { stopOfferInput() } else { hush() }; js("msg", "Mic error: \(error.localizedDescription)"); hide(after: 3); return }
+            if case .failure(let error) = result { telemetry(["error", "native", "mic_start"]); if replying { stopOfferInput() } else { hush() }; js("msg", MenuBar.localized("Mic error: %@", error.localizedDescription)); hide(after: 3); return }
             began = Date()   // measure the limit from when the mic is ready
             Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] t in
                 guard let self, listenID == listeningID, engine.isRunning, !whisperReleasing else { return t.invalidate() }
@@ -8081,12 +8099,15 @@ final class MenuBar: NSObject, NSMenuDelegate {
               let data = String(source[begin.upperBound..<end.lowerBound]).data(using: .utf8) else { return [:] }
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: [String: String]] ?? [:]
     }()
-    func title(_ text: String) -> String { Self.translations[Prefs.uiLanguage]?[text] ?? text }
+    static func localized(_ text: String, _ arguments: CVarArg...) -> String {
+        let translation = translations[Prefs.uiLanguage]?[text] ?? text
+        return arguments.isEmpty ? translation : String(format: translation, arguments: arguments)
+    }
     func menuNeedsUpdate(_ m: NSMenu) {
         m.removeAllItems()
         let keys = Prefs.str("hotkeyLabel")
-        let hint = Prefs.str("talkMode") == "toggle" ? "Press \(keys) to talk · again to send" : "Hold \(keys) and talk"
-        let head = NSMenuItem(title: Prefs.bool("paused") ? title("Atticus is paused") : hint, action: nil, keyEquivalent: "")
+        let hint = Prefs.str("talkMode") == "toggle" ? "Press %@ to talk · again to send" : "Hold %@ and talk"
+        let head = NSMenuItem(title: Prefs.bool("paused") ? Self.localized("Atticus is paused") : Self.localized(hint, keys), action: nil, keyEquivalent: "")
         head.attributedTitle = NSAttributedString(string: head.title, attributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold), .foregroundColor: NSColor.secondaryLabelColor])
         head.isEnabled = false; m.addItem(head)
         let u = NSMenuItem(title: today(), action: nil, keyEquivalent: "")
@@ -8094,7 +8115,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
         u.isEnabled = false; m.addItem(u)
         m.addItem(.separator())
         add(m, "Ask Atticus", #selector(ask), "", "waveform")
-        add(m, agentsUI.count > 0 ? "Agents · \(agentsUI.count) running…" : "Agents…", #selector(openAgents), "", "person.2")
+        add(m, agentsUI.count > 0 ? Self.localized("Agents · %@ running…", String(agentsUI.count)) : "Agents…", #selector(openAgents), "", "person.2")
         if agentsUI.hasLive || agentsUI.lingering { add(m, Prefs.bool("agentsHidden") ? "Show Agent Shelf" : "Hide Agent Shelf", #selector(hideAgents), "", Prefs.bool("agentsHidden") ? "eye" : "eye.slash") }
         add(m, "Dictation History…", #selector(dictationHistory), "", "clock.arrow.circlepath")
         if pasteHotkeyRegistered && (app.lastDictation ?? DictationData.archive.history.first?.text) != nil {
@@ -8104,7 +8125,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
         add(m, Prefs.bool("paused") ? "Resume Atticus" : "Pause Atticus", #selector(pause), "", Prefs.bool("paused") ? "play.fill" : "pause.fill")
         m.addItem(.separator())
         add(m, "Settings…", #selector(openSettings), ",", "gearshape")
-        let help = NSMenu(title: title("Help & Feedback"))
+        let help = NSMenu(title: Self.localized("Help & Feedback"))
         add(help, "Setup & Permissions…", #selector(openSetup), "", "checkmark.shield")
         add(help, "Report Feedback…", #selector(reportFeedback), "", "bubble.left")
         add(help, "Leave a Tip…", #selector(tipJar), "", "heart")
@@ -8114,7 +8135,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
         add(m, "Quit Atticus", #selector(quit), "q", "power")
     }
     @discardableResult func add(_ m: NSMenu, _ t: String, _ a: Selector?, _ k: String, _ symbol: String) -> NSMenuItem {
-        let i = NSMenuItem(title: title(t), action: a, keyEquivalent: k); i.target = self
+        let i = NSMenuItem(title: Self.localized(t), action: a, keyEquivalent: k); i.target = self
         i.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 13, weight: .regular))   // a point size keeps wide symbols' shape
         #if compiler(>=6.4)   // Swift 6.4 ships with the macOS 27 SDK; older SDKs lack preferredImageVisibility
         if #available(macOS 27.0, *) { i.preferredImageVisibility = .visible }   // macOS 27 hides menu symbols by default
@@ -8137,7 +8158,8 @@ final class MenuBar: NSObject, NSMenuDelegate {
             return total + ((row["cost"] as? NSNumber)?.doubleValue ?? 0)   // shortcut: legacy states use creation day; exact daily counters start with this version
         }
         let lower = rows.contains { $0["usd"] is NSNull } ? "≥" : ""
-        return "Today: \(lower)\(String(format: "$%.2f", askUSD + agentUSD)) · asks \(String(format: "$%.2f", askUSD)) · agents \(String(format: "$%.2f", agentUSD))"
+        return Self.localized("Today: %@ · asks %@ · agents %@", lower + String(format: "$%.2f", askUSD + agentUSD),
+                              String(format: "$%.2f", askUSD), String(format: "$%.2f", agentUSD))
     }
     @objc func toggleMeeting() { meeting.running ? meeting.stop() : meeting.open() }
     @objc func ask() { if meeting.running { return meeting.focus() }; app.clickTalk = true; app.start(); if !app.engine.isRunning { app.clickTalk = false } }   // the same box as the shortcut, like its mic button
@@ -8472,8 +8494,7 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
 
     func meetings(_ data: [String: Any], _ done: (([String: Any]) -> Void)? = nil) {
         if data["action"] as? String == "delete" {
-            let alert = NSAlert(); alert.messageText = "Delete this meeting?"; alert.informativeText = "Its transcript, notes and recap will be removed from this Mac."; alert.addButton(withTitle: "Delete"); alert.addButton(withTitle: "Cancel"); applySharing(alert.window)
-            guard alert.runModal() == .alertFirstButtonReturn else { done?([:]); return }
+            guard confirm("Delete this meeting?", "Its transcript, notes and recap will be removed from this Mac.", "Delete") else { done?([:]); return }
         }
         DispatchQueue.global().async { [weak self] in
             let p = py(["--meetings"]), input = Pipe(), output = Pipe(); p.standardInput = input; p.standardOutput = output
@@ -8528,7 +8549,11 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
         if k == "meetingSave", v as? Bool == false, Prefs.bool("meetingSave") {
             guard Prefs.set(k, false) else { push(); send("notice", ["text": "Couldn’t save that change, so the old setting is back."]); return }
             meeting.savingChanged(false); push()
-            let alert = NSAlert(); alert.messageText = "Keep your saved meetings?"; alert.informativeText = "New transcripts will no longer be saved. You can keep or delete the meetings already on this Mac."; alert.addButton(withTitle: "Keep Meetings"); alert.addButton(withTitle: "Delete All Meetings"); applySharing(alert.window)
+            let alert = NSAlert()
+            alert.messageText = MenuBar.localized("Keep your saved meetings?")
+            alert.informativeText = MenuBar.localized("New transcripts will no longer be saved. You can keep or delete the meetings already on this Mac.")
+            alert.addButton(withTitle: MenuBar.localized("Keep Meetings"))
+            alert.addButton(withTitle: MenuBar.localized("Delete All Meetings")); applySharing(alert.window)
             if alert.runModal() == .alertSecondButtonReturn { meetings(["action": "clear"]) }
             return
         }
@@ -8587,7 +8612,11 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) { if let b = m.body as? [String: Any] { handle(b) } }
 
     func confirm(_ title: String, _ detail: String, _ button: String) -> Bool {
-        let alert = NSAlert(); alert.messageText = title; alert.informativeText = detail; alert.addButton(withTitle: button); alert.addButton(withTitle: "Cancel"); applySharing(alert.window)
+        let alert = NSAlert()
+        alert.messageText = MenuBar.localized(title)
+        alert.informativeText = MenuBar.localized(detail)
+        alert.addButton(withTitle: MenuBar.localized(button))
+        alert.addButton(withTitle: MenuBar.localized("Cancel")); applySharing(alert.window)
         return alert.runModal() == .alertFirstButtonReturn
     }
 
@@ -8698,7 +8727,8 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
             case "drop":
                 guard let id = b["id"] as? String else { return }; args.append(id)
             case "forget-source":
-                guard let source = b["source"] as? String, confirm("Forget everything from \(source)?", "These details are removed from About you. This can’t be undone.", "Forget") else { return }; args.append(source)
+                guard let source = b["source"] as? String,
+                      confirm(MenuBar.localized("Forget everything from %@?", source), "These details are removed from About you. This can’t be undone.", "Forget") else { return }; args.append(source)
             default: return
             }
             DispatchQueue.global().async { [weak self] in self?.helper(args); DispatchQueue.main.async { self?.refresh() } }

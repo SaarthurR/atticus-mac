@@ -429,7 +429,7 @@ for (available, locales) in [(true, [Locale]()), (false, [en]), (true, [en])] {
             'DictationTranscriber DictationTranscriber',   # SpeechTranscriber not available on this Mac
             'SpeechTranscriber SpeechTranscriber'])
         prepare = source[source.index('    func prepareSpeech()'):source.index('    var text =')]
-        self.assertIn('locales = await DictationTranscriber.supportedLocales', prepare)
+        self.assertIn('let dictationLocales = await DictationTranscriber.supportedLocales', prepare)
         self.assertEqual(prepare.count('NSLog('), 1)
         self.assertIn('if let d = tr as? DictationTranscriber', source[source.index('    func beginSpeechSegment('):source.index('    func speechPiece(')])
 
@@ -733,6 +733,7 @@ const classes = new Set(), body = { classList: { add: (...c) => c.forEach(x => c
 const document = { body, createElement: () => ({}) }, dn = { className: '', textContent: '', kids: [], append(...a) { this.kids.push(...a); } };
 let states = [], fits = 0, listening = true, boost = 2;
 const $ = id => id === 'dn' ? dn : { style: {} }, setState = s => states.push(s), fit = () => { fits++; }, post = () => {};
+const copyText = text => text;
 ''' + helper + 'const ui = {\n' + methods + r'''};
 const fail = m => { console.error(m); process.exit(1); }, state = () => ['finishing', 'done', 'said'].filter(c => classes.has(c)).join();
 classes.add('dictate', 'hearing', 'locked');

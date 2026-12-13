@@ -330,7 +330,7 @@
   <div id="orbwrap" class="r"><canvas id="orb"></canvas></div>
   <h1 class="r">Meet Atticus</h1>
   <p class="sub r" id="welcome-talk">Hold the shortcut, speak, release to send.</p>
-  <div class="keys r" id="welkeys"><div class="key">⌃</div><div class="key">⌥</div><div class="key wide">Space</div></div>
+  <div class="keys r" id="welkeys"><div class="key">⌃</div><div class="key">⌥</div><div class="key wide" data-key="Space">Space</div></div>
   <button class="btn r" id="start">Get Started</button>
 </section>
 
@@ -376,7 +376,7 @@
   <div id="block" hidden><span id="block-text"></span><button class="allow" id="block-fix"></button></div>
   <div class="says r" id="tryask"><span>Say</span><i>“What’s on my screen?”</i><svg class="check" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="11"/><path d="M6.5 11.3l3 3 6-6.3"/></svg></div>
   <div class="stage r idle" id="live" aria-live="polite">
-    <div class="keys" id="trykeys"><div class="key">⌃</div><div class="key">⌥</div><div class="key wide">Space</div></div>
+    <div class="keys" id="trykeys"><div class="key">⌃</div><div class="key">⌥</div><div class="key wide" data-key="Space">Space</div></div>
     <div id="live-title">Ready</div>
     <div id="live-said"></div>
   </div>
@@ -460,7 +460,7 @@
     <svg class="cursor" width="17" height="25" viewBox="0 0 17 25"><path d="M1.5 1.5v18.2l4.4-4.3 2.9 6.9 2.9-1.2-2.9-6.8h6.2z" fill="#000" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>
     <span hidden id="show-q">What is this?</span><span hidden id="show-a">A flat white, with a latte-art heart on top.</span>
   </div></div>
-  <div class="keys r" id="showkeys"><div class="key">⌃</div><div class="key">⌥</div><div class="key wide">Space</div></div>
+  <div class="keys r" id="showkeys"><div class="key">⌃</div><div class="key">⌥</div><div class="key wide" data-key="Space">Space</div></div>
 </section>
 
 <section class="page" id="meeting">
@@ -710,7 +710,7 @@
       : !s.ax ? ['Atticus can’t click or type for you yet.', 'Allow', 'ax'] : null;
     $('block').hidden = !b || !last;
     if (!b) return;
-    if ($('block-text').textContent !== b[0]) $('block-fix').classList.remove('wait');   // a new blocker gets a fresh button
+    if ($('block-text').textContent !== (window.i18n?.t(b[0]) ?? b[0])) $('block-fix').classList.remove('wait');   // a new blocker gets a fresh button
     $('block-text').textContent = b[0];
     if (!$('block-fix').classList.contains('wait')) $('block-fix').textContent = b[1];
     $('block-fix').onclick = typeof b[2] === 'function' ? b[2] : () => grant($('block-fix'), b[2]);
@@ -740,10 +740,20 @@
   const paintDone = s => {
     const core = [['claude', 'AI provider'], ['ax', 'Accessibility'], ['mic', 'Microphone'], ['speech', 'Speech Recognition'], ['screen', 'Screen & System Audio Recording'], ['auto', 'System Events']], missing = core.filter(([id]) => !s[id]).map(([, name]) => name), voice = !!s.claude;
     $('done-title').textContent = !missing.length ? 'You’re all set' : voice ? 'AI is ready' : 'Setup isn’t finished yet'; $('done-status').className = missing.length ? 'warn' : '';
-    $('done-sub').textContent = !missing.length ? (toggleMode ? 'Press' : 'Hold') + ' the shortcut anywhere.' : 'Still needed: ' + missing.join(', ') + '.';
+    const i18n = globalThis.i18n;
+    $('done-sub').textContent = !missing.length ? (toggleMode ? 'Press' : 'Hold') + ' the shortcut anywhere.'
+      : i18n ? i18n.t('Still needed: {0}.', missing.map(name => i18n.t(name)).join(i18n.t(', ')))
+      : 'Still needed: ' + missing.join(', ') + '.';
     doneNext = voice ? 'Start Using Atticus' : 'Finish Setup Later';
   };
   const capsOf = label => { const m = label.match(/^((?:fn|[⌃⌥⇧⌘])*)(.*)$/); return (m[1].match(/fn|./g) || []).concat(m[2] ? [m[2]] : []); };
+
+  const keycap = key => {
+    const cap = document.createElement('div');
+    cap.className = key.length > 3 ? 'key wide' : 'key';
+    cap.textContent = cap.dataset.key = key;
+    return cap;
+  };
 
   window.ob = {
     dictationBegin(id) {
@@ -772,7 +782,7 @@
       const k = ['try', 'dictate'].includes(cur) ? [...$(cur === 'try' ? 'trykeys' : 'dictatekeys').children] : [];
       if (!k.length || k[0].classList.contains('yes')) return;
       const down = Array.isArray(held) ? held : capsOf(held);
-      k.forEach(c => c.classList.toggle('lit', down.includes(c.textContent)));
+      k.forEach(c => c.classList.toggle('lit', down.includes(c.dataset.key ?? c.textContent)));
     },
     tried() {   // the shortcut fired: the keys go green and Continue becomes the main button
       const k = cur === 'try' ? [...$('trykeys').children] : [];
@@ -832,11 +842,11 @@
       const reason = !key ? 'Choose a dictation shortcut in Settings.' : p.dictateHotkeyTaken ? 'This shortcut is in use by another app.' : p.globeTaken ? 'Set the Globe key to Do Nothing in Keyboard Settings.' : p.paused ? 'Atticus is paused.' : last && !last.ax ? 'Allow Accessibility on the Mac access page.' : '';
       $('dictate-talk').textContent = reason || 'Hold the keys and say anything.';
       $('dictate-key').textContent = key || ''; $('dictate-say').hidden = !!reason;
-      if ($('dictatekeys').textContent !== (key || '')) $('dictatekeys').replaceChildren(...capsOf(key || '').map(c => Object.assign(document.createElement('div'), { className: c.length > 3 ? 'key wide' : 'key', textContent: c })));
+      if ($('dictatekeys').textContent !== (key || '')) $('dictatekeys').replaceChildren(...capsOf(key || '').map(keycap));
       $('idea-dict').hidden = !key; $('idea-key').replaceChildren(...capsOf(key || '').map(c => Object.assign(document.createElement('kbd'), { textContent: c })));
       if (p.hotkeyLabel && p.hotkeyLabel !== talkLabel) {   // the talk shortcut as set; redrawn only when it changes, so held keys stay lit
         talkLabel = p.hotkeyLabel;
-        for (const id of ['welkeys', 'trykeys', 'showkeys']) $(id).replaceChildren(...capsOf(talkLabel).map(c => Object.assign(document.createElement('div'), { className: c.length > 3 ? 'key wide' : 'key', textContent: c })));
+        for (const id of ['welkeys', 'trykeys', 'showkeys']) $(id).replaceChildren(...capsOf(talkLabel).map(keycap));
       }
     },
     set(s) {
@@ -1240,7 +1250,7 @@
     box.style.transform = `translateY(${-6 * (1 - pop)}px) scale(${.94 + .06 * pop})`;
     const heard = t < D.release ? Math.min(words.length, Math.floor(span(t, 1500, 900) * words.length + (t >= 1500))) : words.length;
     const state = t < D.release ? ['Listening…', true, 'listening'] : t < D.answer ? ['Thinking…', true, 'solving'] : ['Done', false, 'breathing'];
-    if (shown.status !== state[0]) { const st = box.querySelector('.status'); st.className = 'status' + (state[1] ? ' live' : ''); st.innerHTML = '<span></span>'; st.firstChild.textContent = state[0]; shown.status = state[0]; }
+    if (shown.status !== state[0]) { const st = box.querySelector('.status'); st.className = 'status' + (state[1] ? ' live' : ''); st.innerHTML = '<span></span>'; st.firstChild.textContent = window.i18n?.t(state[0]) ?? state[0]; shown.status = state[0]; }
     const qe = box.querySelector('.q'), text = words.slice(0, heard).join(' ');
     qe.className = 'q' + (t < D.release ? ' live' : '') + (heard ? '' : ' hear');
     if (qe.textContent !== text) qe.textContent = text;
