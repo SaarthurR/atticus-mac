@@ -83,6 +83,8 @@ Needs **macOS 26** and an AI client: Claude Code on a Claude plan, Codex on a Ch
 
 Every feature in detail: **[the guide](docs/GUIDE.md)**.
 
+Atticus is available in English, Italian, Spanish, French, German and Simplified Chinese. Choose a language under **Settings → General**, or use **Automatic** to follow your Mac’s preferred language. See [speech language options](docs/GUIDE.md#speech-languages).
+
 > 🪟 **On Windows?** [@FindlayHi](https://github.com/FindlayHi) built **[Atticus for Windows](https://github.com/FindlayHi/atticus-windows)**.
 
 ## 🔒 Privacy

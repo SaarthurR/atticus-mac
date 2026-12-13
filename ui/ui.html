@@ -498,6 +498,9 @@
   // thinking-orbs engine: M = MODE_FRAMES, p = paintFrame, r = resolvePreset (its minified export names)
   const E = await import(URL.createObjectURL(new Blob([document.getElementById('orbsrc').textContent], { type: 'text/javascript' })));
   const $ = id => document.getElementById(id);
+  const copyText = (copy, ...values) => window.i18n?.t(copy, ...values) ?? (values.length ? copy.replace(/\{(\d+)\}/g, (token, index) => values[index] ?? token) : copy);
+  // Only call on app-owned card markup, before filling in model text or commands.
+  const localizeCard = card => card.querySelectorAll('b,p,button,input').forEach(el => window.i18n?.element(el));
   const cv = $('orb'), ctx = cv.getContext('2d'), S = 64, dpr = 2;
   cv.width = cv.height = S * dpr;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -551,7 +554,6 @@
   let defaultEnabled=false,defaultComposing=false;
   function defaultButton(){if(!visible||folded||defaultComposing||$('ask').value.trim()||document.hasFocus()&&document.querySelector('button:focus,[role=button]:focus,select:focus,input:focus:not(#ask),textarea:focus,[contenteditable=true]:focus')||$('thread').querySelector('.pk:not(.gone),.ok:not(.agent-card):not(.gone)'))return null;return $('thread').querySelector('.agent-card .go:not(:disabled)')||turn()?.querySelector('.rewrite[data-mode=replace] .go:not(:disabled)');}   // Return: the done card's action, else Replace
   // Rewrite anywhere. The overlay is never translated by walking it (it holds user text), so its new words ask i18n directly.
-  const T = s => window.i18n?.t(s) ?? s;
   const PICKS = ['Fix', 'Shorter', 'Friendlier', 'Professional', 'Translate'];
   const dropPicks = () => { const p = $('thread').querySelectorAll('.picks, .picks-hint'); if (p.length) { p.forEach(e => e.remove()); fit(); } };
   const pickButtons = (row, labels, act) => row.replaceChildren(...labels.map((label, i) => {
@@ -569,10 +571,10 @@
     if (i === 4) {
       const row = turn()?.querySelector('.picks'); if (!row) return;
       const langs = languages();
-      pickButtons(row, [...langs.map(l => l[0]), T('Other…')], j => {
+      pickButtons(row, [...langs.map(l => l[0]), copyText('Other…')], j => {
         dropPicks(); if (listening) drop();
         if (j < langs.length) return post({ send: langs[j][1] });
-        $('ask').value = T('Translate to '); comp(true, true); fit();
+        $('ask').value = copyText('Translate to '); comp(true, true); fit();
       });
       turn().querySelector('.picks-hint')?.remove(); fit(); return;
     }
@@ -680,7 +682,7 @@
     const enabled=!!defaultButton();if(enabled!==defaultEnabled){defaultEnabled=enabled;post({agentDefault:enabled});}
     post({ comp: !folded && $('comp').classList.contains('open') ? $('card').offsetHeight - $('comp').offsetTop + 4 : 0 });   // where clicks type, not drag
   };
-  // Typing box. listening: the mic is on (clicking in drops it). Enter always sends; the app ignores it while an answer runs,
+  // Typing box. listening: the mic is on (clicking in drops it). Return sends after IME composition; the app ignores it while an answer runs,
   // and the text stays in the box until the app takes it (ui.listen), so nothing typed is lost.
   let listening = false, hover = false, working = false, hot = [];
   let compFrame = 0, armed = false;   // armed: Type right away gave the field the keys; it stays folded until the first key
@@ -705,19 +707,22 @@
   $('ask').onmousedown = drop; $('ask').oninput = () => { armed = false; drop(); dropPicks(); if (!$('comp').classList.contains('open')) comp(true, true); if (miniEnd) { post({miniClear:true});miniClear(); follow(440); } fit(false); };   // typing the next ask: the finished view goes
   $('ask').onblur = () => { armed = false; if (!hover && !$('ask').value) comp(false); };
   const editor = e => e?.matches?.('input,textarea,[contenteditable=true]');
+  // WebKit may dispatch compositionend before the confirming keydown, which still carries the IME key code.
+  const imeKey = e => e.isComposing || e.keyCode === 229;
   document.addEventListener('focusin', e => { fit(false); post({ focus: !!editor(e.target) }); });
   document.addEventListener('focusout', e => { fit(false); if (editor(e.target) && !editor(e.relatedTarget)) post({ focus: false }); });
   window.addEventListener('focus',()=>fit(false));window.addEventListener('blur',()=>fit(false));
   document.addEventListener('compositionstart',()=>{defaultComposing=true;fit(false);});document.addEventListener('compositionend',()=>{defaultComposing=false;fit(false);});
   $('ask').onkeydown = e => {
-    if (!e.isComposing && !e.target.value && e.key === 'ArrowDown') { const c = $('thread').querySelector('.pk:not(.gone) .c'); if (c) { e.preventDefault(); c.focus(); } }   // into a choices card
-    if (!e.isComposing && !e.metaKey && !e.ctrlKey && !e.altKey && !e.target.value && /^[1-9]$/.test(e.key)) {
+    if (imeKey(e)) return;
+    if (!e.target.value && e.key === 'ArrowDown') { const c = $('thread').querySelector('.pk:not(.gone) .c'); if (c) { e.preventDefault(); c.focus(); } }   // into a choices card
+    if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.target.value && /^[1-9]$/.test(e.key)) {
       const c = $('thread').querySelectorAll('.pk:not(.gone) .c')[+e.key - 1]; if (c) { e.preventDefault(); (c.choose || (() => c.click()))(); return; }
     }
-    if (!e.isComposing && !listening && !working && !e.target.value && e.key === 'ArrowUp') {
+    if (!listening && !working && !e.target.value && e.key === 'ArrowUp') {
       const q = part('q'); if (q && !q.classList.contains('empty')) { e.preventDefault(); e.target.value = q.textContent; }
     }
-    if (e.key !== 'Enter' || e.isComposing) return;
+    if (e.key !== 'Enter') return;
     if(working&&!$('thread').querySelector('.pk:not(.gone),.ok.retry:not(.gone)')){e.preventDefault();status('Finish or stop the current answer first');return;}
     const t = $('ask').value.trim();
     if (t && !window.ui.respond(t)) post({ send: t });
@@ -775,7 +780,7 @@
   const status = (s, live) => {
     if (s && listening) s = 'Listening…';   // early AI notes never replace it while the user talks
     $('status').className = live ? 'live' : '';
-    $('status').innerHTML = '<span></span>'; $('status').firstChild.textContent = s;
+    $('status').innerHTML = '<span></span>'; $('status').firstChild.textContent = s; window.i18n?.element($('status').firstChild);
   };
   const enableSafeMode = () => { status('Safe mode on · Settings turns it off'); post({ safe: true }); };
   $('mode').onclick = enableSafeMode;
@@ -1030,14 +1035,14 @@
   document.addEventListener('click', e => { const a = e.target.closest?.('a[href]'); if (a) { e.preventDefault(); e.stopPropagation(); post({ link: a.href }); } }, true);   // links open in the browser, never in the box
   $('thread').addEventListener('graphresize', () => fit());
   $('thread').addEventListener('transitionend', e => { if (e.propertyName === 'max-height' && e.target.matches('.picks, .picks-hint')) fit(); });   // the box follows the folded picks
-  document.addEventListener('keydown',e=>{const b=defaultButton();if(b&&e.key==='Enter'&&!e.isComposing&&!e.target.closest('button,[role=button],input,textarea,select,a,[contenteditable=true]')){e.preventDefault();e.stopPropagation();b.click();}},true);
+  document.addEventListener('keydown',e=>{const b=defaultButton();if(b&&e.key==='Enter'&&!imeKey(e)&&!e.target.closest('button,[role=button],input,textarea,select,a,[contenteditable=true]')){e.preventDefault();e.stopPropagation();b.click();}},true);
   const cmdHeld = e => document.body.classList.toggle('cmd', e.metaKey); addEventListener('keydown', cmdHeld, true); addEventListener('keyup', cmdHeld, true); addEventListener('blur', () => document.body.classList.remove('cmd'));
   document.addEventListener('keydown',e=>{const p=e.metaKey&&!e.ctrlKey&&!e.altKey&&/^[1-5]$/.test(e.key)&&turn()?.querySelectorAll('.picks button')[e.key-1];if(p?.offsetParent){e.preventDefault();e.stopPropagation();p.click();}},true);   // ⌘1–⌘5: the quick picks
   $('updated').querySelector('button').onclick = () => post({ updateNews: true });
   $('updated-box').onclick = () => post({ updateBox: true });
   $('updated-ready').onclick = () => post({ updateReady: true });
   window.ui = {
-    updated(version) { $('updated').hidden = !version; $('updated').querySelector('span').textContent = version ? 'Updated to ' + version : ''; $('updated-box').hidden = version !== '2.1.0'; $('updated-ready').hidden = true; fit(false); },
+    updated(version) { $('updated').hidden = !version; $('updated').querySelector('span').textContent = version ? copyText('Updated to {0}', version) : ''; $('updated-box').hidden = version !== '2.1.0'; $('updated-ready').hidden = true; fit(false); },
     readyNote() { $('updated-ready').hidden = false; fit(false); },
     autoMinimize(on) { autoMinimize = !!on; },
     tiny(on) {
@@ -1075,12 +1080,13 @@
     paused(on=true){
       $('thread').querySelector('.paused')?.remove();
       if(!on){status('Atticus resumed');fit();return}
-      const d=document.createElement('div');d.className='ok offer paused';d.innerHTML='<b>Atticus is paused</b><div><button class="go">Resume</button></div>';d.querySelector('button').onclick=()=>post({resume:true});
+      const d=document.createElement('div');d.className='ok offer paused';d.innerHTML='<b>Atticus is paused</b><div><button class="go">Resume</button></div>';localizeCard(d);d.querySelector('button').onclick=()=>post({resume:true});
       $('thread').append(d);status('Paused');unfoldForAnswer(focusAnswer);fit();
     },
     workerFailed(){
       working=false;clockStop();settle();status('Couldn’t start');
       const d=document.createElement('div');d.className='ok offer worker';d.innerHTML='<b>Atticus’s helper couldn’t start</b><p>Retry, or open Setup & Permissions to repair it.</p><div><button>Open Setup</button><button class="go">Retry</button></div>';
+      localizeCard(d);
       const [setup,retry]=d.querySelectorAll('button');setup.onclick=()=>post({setup:true});retry.onclick=()=>{retry.disabled=true;status('Starting…',true);post({workerRetry:true})};
       (turn()||$('thread')).append(d);unfoldForAnswer(focusAnswer);fit();
     },
@@ -1106,15 +1112,15 @@
       d.prepend(s);
       if (picks && listening) {
         const row = document.createElement('div'); row.className = 'picks';
-        pickButtons(row, PICKS.map(T), pick);
+        pickButtons(row, PICKS.map(label => copyText(label)), pick);
         s.after(row);
-        if (hint) { const h = document.createElement('div'); h.className = 'picks-hint'; h.textContent = T('Say how to change it, or pick one.'); row.after(h); }
+        if (hint) { const h = document.createElement('div'); h.className = 'picks-hint'; h.textContent = copyText('Say how to change it, or pick one.'); row.after(h); }
       }
       fit();
     },
     tooLong() {   // more highlighted than one ask carries: say so rather than answer as if nothing were selected
       const d = turn(); if (!d) return;
-      const s = document.createElement('div'); s.className = 'sel'; s.textContent = T('That’s more than Atticus can rewrite at once. Select less.');
+      const s = document.createElement('div'); s.className = 'sel'; s.textContent = copyText('That’s more than Atticus can rewrite at once. Select less.');
       d.prepend(s); fit();
     },
     rewrite([draft, mode, editable]) {   // mode: replace · delete · draft (new text to paste elsewhere); a replace also brings its source and pick, for the diff
@@ -1125,9 +1131,9 @@
       const bar = document.createElement('div'); bar.className = 'rewrite'; bar.dataset.mode = mode;
       const actions = { replace: [['Replace', 'replace'], ['Try again', 'retry'], ['Copy', 'copy']], delete: [['Delete', 'replace'], ['Try again', 'retry']], draft: editable ? [['Insert', 'replace'], ['Copy', 'copy'], ['Try again', 'retry']] : [['Copy', 'copy'], ['Try again', 'retry']] }[mode] || [];
       for (const [label, action] of actions) {
-        const b = document.createElement('button'); b.textContent = label;
+        const b = document.createElement('button'); b.textContent = copyText(label);
         if (mode === 'draft' && action === 'copy' && !editable) b.className = 'go';
-        if (action === 'replace') { b.className = mode === 'delete' ? 'go del' : 'go'; b.disabled = !editable; b.title = !editable ? 'This app does not let Atticus edit here. Use Copy.' : mode === 'draft' ? 'Insert at your cursor' : label + ' the selected text'; }
+        if (action === 'replace') { b.className = mode === 'delete' ? 'go del' : 'go'; b.disabled = !editable; b.title = copyText(!editable ? 'This app does not let Atticus edit here. Use Copy.' : mode === 'draft' ? 'Insert at your cursor' : mode === 'delete' ? 'Delete the selected text' : 'Replace the selected text'); }
         b.onclick = e => { e.stopPropagation(); post(action === 'copy' ? {copy: draft} : {[action]: true}); };
         bar.append(b);
       }
@@ -1138,10 +1144,10 @@
       const bar = turn()?.querySelector('.rewrite'); if (!bar) return;
       const note = document.createElement('div'); note.className = 'rewrite-note'; note.setAttribute('role', 'status');
       const draft = bar.dataset.mode === 'draft';
-      note.textContent = ok ? ({delete: 'Deleted', draft: 'Inserted'}[bar.dataset.mode] || 'Replaced') : draft ? 'Your cursor moved. Click where it goes and ask again, or use Copy.' : 'Selection changed or this app cannot replace it. Select the text and ask again, or use Copy.';
-      if (ok && undo === false) note.textContent += '. ' + T('Press ⌘Z in the app to undo.');
+      note.textContent = copyText(ok ? ({delete: 'Deleted', draft: 'Inserted'}[bar.dataset.mode] || 'Replaced') : draft ? 'Your cursor moved. Click where it goes and ask again, or use Copy.' : 'Selection changed or this app cannot replace it. Select the text and ask again, or use Copy.');
+      if (ok && undo === false) note.textContent += '. ' + copyText('Press ⌘Z in the app to undo.');
       if (ok && undo === true) {
-        const b = document.createElement('button'); b.className = 'undo'; b.textContent = T('Undo');
+        const b = document.createElement('button'); b.className = 'undo'; b.textContent = copyText('Undo');
         b.onclick = e => { e.stopPropagation(); b.disabled = true; post({ undo: true }); };
         note.append(b); setTimeout(() => { if (b.isConnected) { b.remove(); fit(); } }, 60000);
       }
@@ -1150,7 +1156,7 @@
     },
     undone(ok) {
       const note = $('thread').querySelector('.rewrite-note:has(.undo)'); if (!note) return;
-      note.textContent = ok ? T('Undone') : T('Couldn’t undo: the text changed. Press ⌘Z in the app to undo.'); fit();
+      note.textContent = ok ? copyText('Undone') : copyText('Couldn’t undo: the text changed. Press ⌘Z in the app to undo.'); fit();
     },
     mini(m) { miniUpdate(m); },
     point(value) {   // {active, marked, picked, thumb}: pointing now, a mark is waiting, it is one of Atticus's marks, a picture of it; false: none
@@ -1165,7 +1171,7 @@
       bar.querySelector('.hint').textContent = active && !marked ? 'Click, circle or scribble on anything, then ask' : '';
       if (active) { status('Pointing…'); comp(true, true); }   // the cursor waits in the box: draw, then type
       else if (marked) { status('Marked'); if (value?.picked) comp(true, true); }   // clicked a drawn mark: ask about it next
-      else if (was === 'Pointing…' || was === 'Marked') status('');
+      else if (was === copyText('Pointing…') || was === copyText('Marked')) status('');
       fit();
     },
     pointCoach(open) { coachPending = true; if (open) comp(true); else if ($('comp').classList.contains('open')) coachShow(); },   // open: the first ask after setup shows it without a hover
@@ -1253,27 +1259,27 @@
     },
     finishing(label) {   // dictation released: the wave goes and the pill folds into the working orb
       listening = false; boost = 1; $('orb').style.transform = ''; document.body.classList.remove('locked', 'hearing');
-      setState('solving'); pill('finishing', label);
+      setState('solving'); pill('finishing', copyText(label));
     },
     dictated({ text, ok, words, history }) {   // landed (no text): a green check; otherwise one short line (ok: with a check); words: unsaved, so they can be copied; history: saved there
       listening = false; boost = 1; $('orb').style.transform = ''; document.body.classList.remove('locked', 'hearing');
       setState('breathing');
-      const n = text ? pill('said', text, ok) : pill('done', 'Inserted');
+      const n = text ? pill('said', copyText(text), ok) : pill('done', copyText('Inserted'));
       if (words) {
-        const button = document.createElement('button'); button.className = 'btn'; button.textContent = 'Copy';
-        button.onclick = () => { post({ copy: words }); button.textContent = 'Copied'; };
+        const button = document.createElement('button'); button.className = 'btn'; button.textContent = copyText('Copy');
+        button.onclick = () => { post({ copy: words }); button.textContent = copyText('Copied'); };
         n.append(' ', button); fit(false);
       }
       if (history) {
-        const button = document.createElement('button'); button.className = 'btn'; button.textContent = 'History';
+        const button = document.createElement('button'); button.className = 'btn'; button.textContent = copyText('History');
         button.onclick = () => post({ dictationHistory: true });
         n.append(' ', button); fit(false);
       }
     },
     learned(word) {
-      const button = document.createElement('button'); button.className = 'btn'; button.textContent = 'Undo';
+      const button = document.createElement('button'); button.className = 'btn'; button.textContent = copyText('Undo');
       button.onclick = () => { button.disabled = true; post({ learnedUndo: true }); };
-      pill('said', `Learned “${word}”`, true).append(' ', button); fit(false);
+      pill('said', copyText('Learned “{0}”', word), true).append(' ', button); fit(false);
     },
     idea([i, text]) {   // "Ideas when I'm away": the pill grows into one line; click it to ask, ✕ lets it go
       const go = document.createElement('button'); go.className = 'idea'; go.textContent = text; go.onclick = () => post({ idea: i });
@@ -1338,7 +1344,7 @@
       document.body.classList.remove('hearing'); boost = 1; $('orb').style.transform = '';   // a quiet end can come straight from listening
       if (part('q')?.classList.contains('empty') && turn().querySelector('.picks')) { part('q').classList.remove('hear'); status(s); }   // nothing said: the quick picks stay to click
       else if (part('q')?.classList.contains('empty')) { turn().remove(); status(s); }
-      else { const a = part('a'); if (a) { a.className = 'a cancel'; a.textContent = s; } }
+      else { const a = part('a'); if (a) { a.className = 'a cancel'; a.textContent = copyText(s); } }
       fit();
     },
     stopped(s) {   // Esc or the hotkey cut it off
@@ -1352,7 +1358,7 @@
       const q = part('q');
       if (!q || q.classList.contains('empty')) { turn()?.remove(); status(s); return fit(); }
       q.classList.remove('live');
-      const a = part('a'); a.className = 'a stopped'; a.innerHTML = '<i></i><span></span>'; a.lastChild.textContent = s;
+      const a = part('a'); a.className = 'a stopped'; a.innerHTML = '<i></i><span></span>'; a.lastChild.textContent = copyText(s);
       fit();
     },
     hover(on) {   // the mouse came over the box: the typing box grows in; left with nothing typed: it goes
@@ -1456,7 +1462,7 @@
       if (!text) { fit(); return; }
       const d = document.createElement('div'); d.className = 'ok permission';
       d.innerHTML = '<b></b><div><button class="go">Open Settings</button></div>';
-      d.querySelector('b').textContent = text;
+      localizeCard(d); d.querySelector('b').textContent = copyText(text);
       d.querySelector('button').hidden = text.startsWith('Waiting');
       d.querySelector('button').onclick = e => { e.stopPropagation(); post({permissionSettings: true}); };
       (turn() || $('thread')).append(d); status(text); fit();
@@ -1469,10 +1475,10 @@
         d.className = 'ok offer retry';
         d.innerHTML = '<b></b><p></p><div><button data-answer="n">Not now</button><button data-answer="r" class="go">Retry</button></div>' +
           (details ? '<button class="details">Copy Details</button>' : '');
-        d.querySelector('p').textContent = cmd;
+        localizeCard(d); d.querySelector('p').textContent = cmd;
       } else {
         d.innerHTML = '<b></b><code></code><div><button>Don’t Allow</button><button class="go">Allow</button></div>';
-        d.querySelector('code').textContent = cmd;
+        localizeCard(d); d.querySelector('code').textContent = cmd;
         const c = d.querySelector('code');
         d.onclick = () => {   // the whole command: grows open, click again to fold it back
           if (c.classList.toggle('full')) c.classList.add('wrap'); else setTimeout(() => c.classList.contains('full') || c.classList.remove('wrap'), 340);
@@ -1498,6 +1504,7 @@
       $('thread').querySelectorAll('.ok.improve').forEach(e => e.remove());
       const d = document.createElement('div'); d.className = 'ok offer improve';
       d.innerHTML = '<b>Help make Atticus better?</b><p>When a task fails, send what you asked, the steps and why. Anonymous, cleaned first. Change it in Settings.</p><div><button>Not Now</button><button class="go">Help Improve</button></div>';
+      localizeCard(d);
       d.querySelectorAll(':scope > div > button').forEach((b, i) => b.onclick = e => {
         e.stopPropagation(); if (d.classList.contains('gone')) return;
         post({ improve: !!i }); status(i ? 'Thank you' : '', true);
@@ -1510,6 +1517,7 @@
       $('thread').querySelectorAll('.pk').forEach(e => e.remove()); unstream();
       const d = document.createElement('div'); d.className = 'pk';
       d.innerHTML = '<b></b><div class="g"></div><input class="other" placeholder="Something else…" aria-label="Something else: type or dictate, then press Return"><div class="bar"><button class="none">None of these</button><button class="back">All choices</button><button class="go">Use this</button></div>';
+      localizeCard(d);
       d.querySelector('b').append(markdown(q));
       const g = d.querySelector('.g'), pics = options.some(o => o.img);
       g.classList.toggle('list', !pics);   // nothing to preview (songs, people): one click picks
@@ -1538,16 +1546,16 @@
       });
       d.onclick = () => view(null);   // a click outside the big one: all the choices again
       d.onkeydown = e => {   // 1-9 picks, arrows move between choices, Return presses the focused one
-        if (e.target.matches('input') || e.metaKey || e.ctrlKey || e.altKey) return;
+        if (imeKey(e) || e.target.matches('input') || e.metaKey || e.ctrlKey || e.altKey) return;
         const cs = [...g.children], at = cs.indexOf(document.activeElement);
         if (/^[1-9]$/.test(e.key) && cs[e.key - 1]) { e.preventDefault(); cs[e.key - 1].choose(); }
-        else if (e.key === 'Enter' && on && !e.isComposing && !e.target.closest('button,textarea,select,a,[contenteditable=true]')) { e.preventDefault(); go.click(); }   // a file grown big: Return uses it
+        else if (e.key === 'Enter' && on && !e.target.closest('button,textarea,select,a,[contenteditable=true]')) { e.preventDefault(); go.click(); }   // a file grown big: Return uses it
         else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); cs[Math.max(0, Math.min(cs.length - 1, at < 0 ? 0 : at + (e.key === 'ArrowDown' ? 1 : -1)))].focus(); }
       };
       d.onanimationend = e => { if (e.target === d) d.style.animation = 'none'; };   // so the shrink can transition
       const other = d.querySelector('.other');
       other.onclick = e => e.stopPropagation();
-      other.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing && other.value.trim()) { e.preventDefault(); done(-1, 'Got it', other.value.trim().slice(0, 300)); } };
+      other.onkeydown = e => { if (e.key === 'Enter' && !imeKey(e) && other.value.trim()) { e.preventDefault(); done(-1, 'Got it', other.value.trim().slice(0, 300)); } };
       const [none, back, go] = d.querySelectorAll('.bar button');
       none.onclick = e => { e.stopPropagation(); done(-1); };
       back.onclick = e => { e.stopPropagation(); view(null); };
@@ -1555,7 +1563,7 @@
       (turn() || $('thread')).append(d); setState('breathing'); status('Waiting for you'); clockHold(); unfoldForAnswer(focusAnswer); fit();
       setTimeout(() => d.isConnected && done(-1, 'Pick expired'), 105000);   // the brain stops waiting at 110 s
     },
-    language(value) { window.i18n?.setLanguage(value); },
+    language(value) { window.i18n?.setLanguage(value); fit(); },
     mode(safe) { $('mode').classList.toggle('on', !safe); },
     models({ list, pick, client = 'claude' }) {   // Claude's models, or the custom server's, or Codex's effort modes; none for a client without a choice
       boxClient = client;
@@ -1574,7 +1582,7 @@
       if (text !== overText) post({ overText: overText = text });
       return !!x || !!m && getComputedStyle(m).cursor === 'pointer';
     },
-    copied() { status('Copied to clipboard'); setTimeout(() => $('status').textContent === 'Copied to clipboard' && status(''), 1400); },
+    copied() { status('Copied to clipboard'); setTimeout(() => $('status').textContent === copyText('Copied to clipboard') && status(''), 1400); },
   };
   fit(); post({ ready: 1 });
 </script>

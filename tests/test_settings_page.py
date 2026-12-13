@@ -95,7 +95,10 @@ return [after,mode.tabIndex];
     def page(self, script, translated=False):
         path = Path(self.tmp.name) / 'settings.html'
         html = (ROOT / 'ui/settings.html').read_text().replace('/*TOKENS*/', (ROOT / 'ui/tokens.css').read_text())
-        path.write_text(html.replace('/*I18N*/', (ROOT / 'ui/i18n.js').read_text()) if translated else html)
+        if translated:
+            i18n = "window.atticusAutoLanguage = 'en';\n" + (ROOT / 'ui/i18n.js').read_text()
+            html = html.replace('/*I18N*/', i18n)
+        path.write_text(html)
         p = subprocess.run([str(self.binary), str(path), SETUP + script], capture_output=True, text=True,
                            timeout=30, env={**os.environ, 'ATTICUS_DIR': self.tmp.name})
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -141,8 +144,9 @@ return {lines,translated,fits};
         page, i18n = (ROOT / 'ui/settings.html').read_text(), (ROOT / 'ui/i18n.js').read_text()
         self.assertEqual(atticus.switches().get('typeRight'), 'Type right away')   # settings by voice find it too
         self.assertNotIn('data-k="input"', page); self.assertNotIn('P.input', page)
+        maps = json.loads(i18n.split('  const maps = ')[1].split(';\n  let language')[0])
         for text in ['Type right away', 'Start typing after the shortcut to ask in words.']:
-            self.assertEqual(i18n.count(f'"{text}":'), 4, text)
+            self.assertTrue(all(text in mapping for mapping in maps.values()), text)
         for text in ['Shortcut opens', 'Typing', 'Press to type. Return sends.']:
             self.assertNotIn(f'"{text}":', i18n)
         out = self.page("""st.load({prefs:{hotkeyLabel:'⌃⌥Space',typeRight:true,talkMode:'hold'}});

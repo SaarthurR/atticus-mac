@@ -227,6 +227,7 @@ class Element {
 const ids = new Map(), $ = id => { if (!ids.has(id)) ids.set(id, new Element()); return ids.get(id); };
 const document = {createElement: () => new Element()}, posts = [];
 const post = m => posts.push(m);
+const t = copy => copy;
 let action;
 const showNotice = (text, label, run) => { action = run; };
 ''' + code + r'''
@@ -264,12 +265,14 @@ assert($('dictationhistory').children.length === 1 && $('dictationhistory').chil
 
     def test_learned_toast_undo_posts_and_disables_its_button(self):
         page = (ROOT / 'ui/ui.html').read_text()
+        copy_text = next(line for line in page.splitlines() if line.startswith('  const copyText = '))
         method = page[page.index('    learned(word)'):page.index('    line(l)')]
         script = r'''let label, sent, button;
 const pill = (state, text) => { label = text; return {append: (...args) => { button = args[1]; }}; }, fit = () => {};
 const document = {createElement: () => ({})};
 const post = message => { sent = message; };
-const ui = {''' + method + r'''};
+const window = {};
+''' + copy_text + '\nconst ui = {' + method + r'''};
 ui.learned('Saarth'); button.onclick();
 if (label !== "Learned “Saarth”" || !button.disabled || !sent.learnedUndo) throw Error('learned undo failed');
 '''
