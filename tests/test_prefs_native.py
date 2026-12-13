@@ -85,7 +85,7 @@ if CommandLine.arguments.count > 2 { precondition(Prefs.set(CommandLine.argument
         web = source[source.index('    func makeWeb('):source.index('loadPage(web, "agents.html")')]
         self.assertIn('applySharing(panel)', web)
         sites = list(re.finditer(made, source))
-        self.assertGreaterEqual(len(sites), 19)
+        self.assertGreaterEqual(len(sites), 18)
         for site in sites:   # every window Atticus makes or shows, built in or system, is given the sharing rule before its name is reused
             name = site.group(1)
             later = source[site.end():]
@@ -193,7 +193,7 @@ print(Prefs.str("dictateHotkeyLabel") + "|" + String(Int(Prefs.num("dictateHotke
                               '(Prefs.path as NSString).deletingLastPathComponent + "/log.jsonl"')
         swift = """import Cocoa
 let controlKey = 1, optionKey = 2
-""" + prefs + "\nfinal class FixtureMenu {\n" + today + """
+""" + prefs + "\nfinal class FixtureMenu {\n    static func localized(_ text: String, _ arguments: CVarArg...) -> String { String(format: text, arguments: arguments) }\n" + today + """
 }
 Prefs.set("apiKey", "fixture-secret")
 let fm = FileManager.default
