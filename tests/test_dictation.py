@@ -472,12 +472,6 @@ for (available, locales) in [(true, [Locale]()), (false, [en]), (true, [en])] {
         self.assertIn('whisperReleasing = false', start)
         self.assertIn('engine.isRunning, !whisperReleasing else { return t.invalidate() }', start)
 
-    def test_whisper_empty_final_keeps_live_words(self):
-        source = (ROOT / 'Atticus.swift').read_text()
-        final = source[source.index('    func whisperFinal('):source.index('    func start(dictate: Bool')]
-        self.assertIn("let r = r.map { $0.count * 2 < live.count || $0.contains(\",\") && Whisper.echo($0, prompt: prompt) ? live : $0 }", final)  # empty or prompt-echo final keeps shown words
-        self.assertLess(final.index('let r = r.map'), final.index('self.speechPiece('))
-
     def test_whisper_prompt_echo_is_caught(self):
         # Nov 21, 2026: the first live words were "App, open" (the hint prompt said back), or an old dictated word
         import shutil, subprocess, tempfile

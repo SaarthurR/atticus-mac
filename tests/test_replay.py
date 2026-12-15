@@ -59,8 +59,6 @@ class ReplayTests(unittest.TestCase):
                 self.assertEqual(before, (self.root / 'skills.json').read_bytes())
 
     def test_resolved_spoken_names_learn_once_and_replay_without_ai(self):
-        document = self.root / 'Chapter-B-Review.pdf'
-        document.write_text('%PDF-1.7\n')
         downloads = self.root / 'Downloads'
         downloads.mkdir()
         cases = [('open velum lights', 'Vellum Lights'),
@@ -68,11 +66,9 @@ class ReplayTests(unittest.TestCase):
                  ('open vel lights', 'Vellum Lights'),
                  ('open my chatter', 'ChatterBox'),
                  ('launch copper loom', 'CopperLoom'),
-                 ('postbox', 'https://mail.example.test'),
                  ('postbox, open', 'https://mail.example.test'),
-                 ('open classnest', 'https://classes.example.test/home'),
-                 ('open my downloads folder', str(downloads)),
-                 ('open my unit 3 chemistry study guide', str(document))]
+                 ('open classnest', 'https://classes.example.test/'),
+                 ('open my downloads folder', str(downloads))]
         for task, target in cases:
             command = f'{atticus.SHOW} {atticus.shlex.quote(target)}'
             key = atticus.learning_key(task)
@@ -93,6 +89,21 @@ class ReplayTests(unittest.TestCase):
                 show.assert_called_once_with(target, False)
                 ai.assert_not_called()
 
+    def test_one_off_actions_need_evidence_but_old_bindings_still_replay(self):
+        cases = [('postbox', f'{atticus.SHOW} https://mail.example.test'),
+                 ('open classnest', 'open -a Browser https://classes.example.test/unit/4'),
+                 ('find amber', f'{atticus.SHOW} --bg https://search.example.test/?q=amber'),
+                 ('play amber', f'{atticus.PLAY} Amber'),
+                 ('switch editors', 'osascript -e \'tell application "Quill" to quit\'; open -a Vellum')]
+        with patch.object(atticus, 'cached_hands', return_value=None), patch.object(atticus, 'replay_quit', side_effect=lambda t: 'fixture' if t[0] == 'osascript' else None), patch.object(atticus, 'app_running', return_value=False):
+            for words, command in cases:
+                with self.subTest(words=words):
+                    self.assertIsNone(atticus.learn(words, [command], 'Done.'))
+            self.assertEqual(atticus.skills(), {})
+            atticus.save_skills({'postbox': {'cmds': [cases[0][1]], 'reply': 'Opened.', 'at': atticus._profile_date()}})
+            with patch.object(atticus, 'show', return_value='opened'):
+                self.assertEqual(atticus.fast('postbox'), 'Opened.')
+
     def test_say_it_once_for_unseen_apps_and_explicit_file_aliases(self):
         self.assertEqual(atticus.learning_key('new project'), 'new project')
         self.assertEqual(atticus.learning_key('Like, can you like open VellumFox?'), 'open vellumfox')
@@ -109,7 +120,7 @@ class ReplayTests(unittest.TestCase):
             document = self.root / 'Orchid-Report.pdf'
             document.write_text('%PDF-1.7\n')
             command = 'open ' + atticus.shlex.quote(str(document))
-            self.assertTrue(atticus.learn('orchid report', [command], 'Opened.'))
+            self.assertIsNone(atticus.learn('orchid report', [command], 'Opened.'))
             self.assertTrue(atticus.learn('reading time', [command], 'Opened.',
                                           f'When I say reading time, open {document}'))
         atticus.unlearn('Like, can you open VellumFox?')

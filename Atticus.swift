@@ -377,6 +377,7 @@ final class Mic: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
     }
     func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let onBuffer, let desc = sample.formatDescription, let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(desc),
+              asbd.pointee.mSampleRate > 0, asbd.pointee.mChannelsPerFrame > 0, sample.numSamples > 0,
               let format = AVAudioFormat(streamDescription: asbd),
               let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(sample.numSamples)) else { return }
         buf.frameLength = buf.frameCapacity
@@ -516,8 +517,9 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
 
     func warm() { _ = try? ensure() }
     func restart() { lock.lock(); let was = proc != nil; lock.unlock(); stop(); if was { warm() } }   // only a running server moves to the new model
-    func stop() {
+    func stop(ifCurrent startup: Task<Bool, Never>? = nil) {
         lock.lock(); defer { lock.unlock() }
+        if let startup, startup != up { return }   // an old listen must never kill a replacement server
         idle?.cancel(); idle = nil; up?.cancel(); up = nil
         proc?.terminate(); proc = nil; serving = nil   // the wrapper's trap takes its server down with it
     }
@@ -541,7 +543,7 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
         p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
         try p.run()
         proc = p; port = free; serving = m.id
-        let t = Task.detached { await Self.waitReady(free) }
+        let t = Task.detached { await Self.waitReady(free, process: p) }
         up = t; return (t, free)
     }
     private func touch() {   // caller holds lock
@@ -561,10 +563,11 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
         let ok = withUnsafeMutablePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(s, $0, len) == 0 && getsockname(s, $0, &len) == 0 } }
         return ok ? Int(UInt16(bigEndian: a.sin_port)) : nil
     }
-    private static func waitReady(_ port: Int) async -> Bool {
+    var startup: Task<Bool, Never>? { lock.withLock { up } }
+    private static func waitReady(_ port: Int, process: Process) async -> Bool {
         let url = URL(string: "http://127.0.0.1:\(port)/")!
-        for _ in 0..<200 {   // 20 s: a cold disk read of the 1 GB model
-            if Task.isCancelled { return false }
+        let deadline = ProcessInfo.processInfo.systemUptime + 20
+        while !Task.isCancelled && process.isRunning && ProcessInfo.processInfo.systemUptime < deadline {
             var r = URLRequest(url: url); r.timeoutInterval = 0.5
             if let (_, resp) = try? await URLSession.shared.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200 { return true }
             try? await Task.sleep(nanoseconds: 100_000_000)
@@ -576,7 +579,8 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
         // under 0.3 s is a tap; silence gets an invented "Thank you." / "Terima kasih." from Whisper
         guard pcm.count > 16000 * 3 / 10, pcm.contains(where: { abs($0) > 0.01 }) else { return "" }
         let (up, port) = try ensure()
-        guard await up.value else { stop(); throw Failed("whisper-server didn’t start.") }   // the next try starts a fresh one
+        guard await up.value else { stop(ifCurrent: up); throw Failed("Whisper couldn’t start. Try again.") }
+        try Task.checkCancellation()
         let boundary = "atticus-\(UUID().uuidString)", lang = Prefs.str("whisperLanguage"), auto = lang.isEmpty || lang == "auto"
         // under 1.5 s auto-detect guesses wildly (a flash of Chinese): use the language last heard clearly, else the Mac's
         let language = !auto ? lang : pcm.count >= 24000 ? "auto" : lock.withLock { heard } ?? Locale.current.language.languageCode?.identifier ?? "auto"
@@ -589,10 +593,17 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
         var r = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/inference")!)
         r.httpMethod = "POST"; r.timeoutInterval = 60
         r.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        let (data, resp) = try await URLSession.shared.upload(for: r, from: body)
-        lock.withLock { touch() }
-        guard (resp as? HTTPURLResponse)?.statusCode == 200, let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw Failed(String(decoding: data.prefix(200), as: UTF8.self))
+        let data: Data, resp: URLResponse
+        do { (data, resp) = try await URLSession.shared.upload(for: r, from: body) }
+        catch {
+            if !Task.isCancelled { stop(ifCurrent: up) }
+            throw error
+        }
+        guard (resp as? HTTPURLResponse)?.statusCode == 200,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any], json["error"] == nil,
+              json["text"] is String || json["segments"] is [[String: Any]] else {
+            NSLog("Whisper invalid response: HTTP %ld", (resp as? HTTPURLResponse)?.statusCode ?? 0)
+            throw Failed("Whisper couldn’t transcribe. Try again.")
         }
         if auto, pcm.count >= 32000, let top = (json["language_probabilities"] as? [String: Double])?.max(by: { $0.value < $1.value }), top.value > 0.8 {
             lock.withLock { heard = top.key }
@@ -608,6 +619,14 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
         func words(_ s: String) -> [Substring] { s.lowercased().split { !$0.isLetter && !$0.isNumber } }
         let heard = words(text), known = Set(words(prompt))
         return !heard.isEmpty && heard.allSatisfy(known.contains)
+    }
+    // Only successful decodes can fall back to the words already shown. A silent tail adds nothing.
+    static func finalText(_ result: String, live: String, prompt: String, earlier: Bool, pcm: [Float]) -> String? {
+        if result.isEmpty || result.count * 2 < live.count || result.contains(",") && echo(result, prompt: prompt) {
+            if !live.isEmpty { return live }
+            return result.isEmpty && earlier && !pcm.contains { abs($0) > 0.01 } ? "" : nil
+        }
+        return result
     }
     static func wav(_ pcm: [Float]) -> Data {   // 16 kHz mono 16-bit PCM
         var d = Data(capacity: 44 + pcm.count * 2)
@@ -4351,6 +4370,7 @@ final class App: NSObject, WKScriptMessageHandler {
     // closes on a pause after 25 s (hard at 30 s) so each pass stays short. Final passes queue on whisperChain, in order.
     let whisperAudio = WhisperAudio()
     var whisperListen = false, whisperBusy = false, whisperReleasing = false, whisperAsk = 0, whisperSent = 0.0, whisperQueued = 0.0, whisperPrompt = ""
+    var whisperError: String?
     var whisperAsked = Date.distantPast, whisperVoice = Date.distantPast, whisperChain: Task<Void, Never>?
     // Settings → Speech model: Apple's SpeechTranscriber (Whisper runs outside Apple's speech service), or DictationTranscriber
     // for the session when this Mac's SpeechTranscriber can't serve the language (speechDictation, set by prepareSpeech).
@@ -4460,7 +4480,11 @@ final class App: NSObject, WKScriptMessageHandler {
     var userApp = Hands.userApp(), guardUntil = Date.distantPast, allowUntil = Date.distantPast, userSwitch = Date.distantPast
     var allowUserApp = false
     var hiddenAtStart = Set<pid_t>()   // re-activating the user's app does not cover an app that unhid itself (an empty desktop shows it)
-    func noteHidden() { hiddenAtStart = Set(NSWorkspace.shared.runningApplications.filter(\.isHidden).map(\.processIdentifier)) }
+    var runningAtStart = [NSRunningApplication]()
+    func noteHidden() {
+        runningAtStart = NSWorkspace.shared.runningApplications
+        hiddenAtStart = Set(runningAtStart.filter(\.isHidden).map(\.processIdentifier))
+    }
     let focusFile = (Prefs.path as NSString).deletingLastPathComponent + "/focus"   // atticus.py touches it when the user asked to see an app
     var focusFree: Bool { (try? FileManager.default.attributesOfItem(atPath: focusFile)[.modificationDate] as? Date).map { Date().timeIntervalSince($0) < 60 } ?? false }
     static func focusGuardActive(busy: Bool, recording: Bool, now: Date, until: Date, focusFree: Bool, workInFront: Bool = false) -> Bool {
@@ -4515,18 +4539,30 @@ final class App: NSObject, WKScriptMessageHandler {
     var hints: [String] {
         let config = (Prefs.path as NSString).deletingLastPathComponent
         let shortcuts = (try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: config + "/skills.json")))) as? [String: Any] ?? [:]
-        var seen = Set<String>()
-        var all = DictationData.words
-        all.append("Atticus")
+        var all = ["Atticus"]
         all.append(profileName(config + "/me.json"))
         all.append(contentsOf: shortcuts.keys.sorted())
+        if !whisperListen {
+            if let front = userApp?.localizedName { all.append(front) }
+            all += runningAtStart.compactMap { $0.activationPolicy == .regular ? $0.localizedName : nil }
+        }
         let appDirs = [NSHomeDirectory() + "/Applications", "/Applications", "/System/Applications", "/System/Applications/Utilities"]
         for dir in appDirs {
             let names = (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []
             for name in names where name.hasSuffix(".app") { all.append(String(name.dropLast(4))) }
         }
-        let unique = all.filter { !$0.isEmpty && seen.insert($0).inserted }
-        return Array(unique.prefix(DictationData.words.count + 100))
+        return Self.uniqueHints(all, dictionary: DictationData.words, limit: 100)
+    }
+    static func uniqueHints(_ names: [String], dictionary: [String], limit: Int) -> [String] {
+        func normalized(_ name: String) -> String { name.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        var seen = Set(dictionary.map { normalized($0).lowercased() })
+        var result = dictionary
+        for raw in names {
+            let name = normalized(raw)
+            if !name.isEmpty && seen.insert(name.lowercased()).inserted { result.append(name) }
+            if result.count == dictionary.count + limit { break }
+        }
+        return result
     }
     var releasePending = false
     var cueSound: NSSound?, cueEnds = Date.distantPast
@@ -5584,6 +5620,7 @@ final class App: NSObject, WKScriptMessageHandler {
     func speechPiece(_ piece: String, final: Bool, segment: Int, listeningID: Int) {
         guard self.listenID == listeningID, var part = speechText[segment] else { return }
         let piece = tidyHeard(piece)
+        if !final && !whisperListen && part.live == piece { return }   // a duplicate must not restart the pause timers
         if final { part.done += piece; part.live = "" } else { part.live = piece }
         speechText[segment] = part
         if activeSpeechSegment == segment { heard(stitchTranscript(part.base, part.done + part.live)) }
@@ -5644,18 +5681,30 @@ final class App: NSObject, WKScriptMessageHandler {
     func whisperFinal(_ listeningID: Int, then: @escaping (Bool) -> Void) {
         let pcm = whisperAudio.take(), segment = activeSpeechSegment, prompt = whisperPrompt, prev = whisperChain, secs = Double(pcm.count) / 16000
         whisperAsk += 1; whisperBusy = true; whisperQueued += secs
-        whisperChain = Task { [weak self] in
+        whisperChain = Task { @MainActor [weak self] in
             await prev?.value
-            let r = try? await Whisper.shared.transcribe(pcm, prompt: prompt)
-            await MainActor.run {
-                guard let self, self.listenID == listeningID else { return }   // cancelled, hushed or timed out meanwhile
-                self.whisperQueued -= secs
-                let live = self.speechText[segment]?.live ?? ""
-                let r = r.map { $0.count * 2 < live.count || $0.contains(",") && Whisper.echo($0, prompt: prompt) ? live : $0 }   // an empty or prompt-echo last pass keeps the words already shown; a lone app name said on purpose stays
-                if let r { self.speechPiece((self.speechText[segment]?.done.isEmpty ?? true) || r.isEmpty ? r : " " + r, final: true, segment: segment, listeningID: listeningID) }
-                else { self.speechFailed = true }
-                if r != nil && (!self.engine.isRunning || self.whisperReleasing) { self.speechTrace?.mark("final_text") }
-                then(r != nil)
+            guard !Task.isCancelled, self?.listenID == listeningID else { return }
+            do {
+                let decoded = try await Whisper.shared.transcribe(pcm, prompt: prompt)
+                guard let self, self.listenID == listeningID else { return }
+                let part = speechText[segment]
+                guard let result = Whisper.finalText(decoded, live: part?.live ?? "", prompt: prompt, earlier: !text.isEmpty, pcm: pcm) else {
+                    NSLog("Whisper unconfirmed final: %ld samples, %ld characters", pcm.count, decoded.count)
+                    throw Whisper.Failed(pcm.isEmpty ? "No microphone audio. Check your input." : "Whisper didn’t catch that. Try again.")
+                }
+                whisperQueued -= secs
+                if !result.isEmpty {
+                    speechPiece(part?.done.isEmpty == false ? " " + result : result, final: true, segment: segment, listeningID: listeningID)
+                }
+                if !engine.isRunning || whisperReleasing { speechTrace?.mark("final_text") }
+                then(true)
+            } catch {
+                guard let self, self.listenID == listeningID else { return }
+                whisperQueued -= secs
+                speechFailed = true
+                whisperError = (error as? Whisper.Failed)?.errorDescription ?? "Whisper lost the connection. Try again."
+                NSLog("Whisper final failed: %@ %ld", (error as NSError).domain, (error as NSError).code)
+                then(false)
             }
         }
     }
@@ -5775,6 +5824,7 @@ final class App: NSObject, WKScriptMessageHandler {
         if !quiet { quietAudio.begin(Prefs.bool("quietAudio"), level: Float32(Prefs.num("quietLevel"))) }
         listenID += 1; let listeningID = listenID; began = Date()   // key-down until the mic is ready; a release in that gap is a tap
         speechInputs = SpeechInputs(); speechText = [:]; speechSegment = 0; nextSpeechRollover = 50
+        whisperChain?.cancel(); whisperChain = nil; whisperError = nil; whisperAsked = .distantPast
         whisperListen = whisper; whisperBusy = false; whisperReleasing = false; whisperAsk += 1; whisperQueued = 0; whisperVoice = .distantPast; whisperAudio.reset()
         if whisper {
             feed = nil; speechInputID = nil; analyzer = nil; reading = nil
@@ -5791,12 +5841,14 @@ final class App: NSObject, WKScriptMessageHandler {
         let onBuffer: (AVAudioPCMBuffer) -> Void = { [weak self] buf in
             if trace?.mark("first_buffer") == true { NSLog("Speech buffer frames=%u rate=%.0f", buf.frameLength, buf.format.sampleRate) }
             if buf.format != want, convFrom != buf.format { conv = AVAudioConverter(from: buf.format, to: want); convFrom = buf.format }
-            if buf.format != want, let conv, let out = AVAudioPCMBuffer(pcmFormat: want, frameCapacity: AVAudioFrameCount(Double(buf.frameLength) * want.sampleRate / buf.format.sampleRate) + 1) {
+            if buf.format != want {
+                guard let conv, let out = AVAudioPCMBuffer(pcmFormat: want, frameCapacity: AVAudioFrameCount(Double(buf.frameLength) * want.sampleRate / buf.format.sampleRate) + 1) else { return }
                 var given = false
-                conv.convert(to: out, error: nil) { _, status in
+                let converted = conv.convert(to: out, error: nil) { _, status in
                     if given { status.pointee = .noDataNow; return nil }
                     given = true; status.pointee = .haveData; return buf
                 }
+                guard converted != .error, out.frameLength > 0 else { return }
                 if whisper { pcm.append(out) } else { self?.speechInputs?.yield(AnalyzerInput(buffer: out)) }
             } else {
                 if whisper { pcm.append(buf) } else { self?.speechInputs?.yield(AnalyzerInput(buffer: buf)) }
@@ -5818,7 +5870,9 @@ final class App: NSObject, WKScriptMessageHandler {
                 guard let self, listenID == listeningID, engine.isRunning, !whisperReleasing else { return t.invalidate() }
                 sampleTalkPointer()
                 let f = (dictating ? dictateHotkey() : hotkey()).flags, held = Date().timeIntervalSince(began)
-                if clickTalk && text.isEmpty && held > 8 { t.invalidate(); if quietFollowUp { hush(); fadeIdleHandsFree(); return }; if offerText != nil { stopOfferInput(); return }; hush(); js("stopped", ""); return hide(after: 3) }   // nothing said: stop the mic quietly
+                if whisper && clickTalk && text.isEmpty && held > 8 && !quietFollowUp {
+                    if Date().timeIntervalSince(whisperVoice) >= 1.3 { t.invalidate(); return stop() }
+                } else if clickTalk && text.isEmpty && held > 8 { t.invalidate(); if quietFollowUp { hush(); fadeIdleHandsFree(); return }; if offerText != nil { stopOfferInput(); return }; hush(); js("stopped", ""); return hide(after: 3) }   // nothing said: stop the mic quietly
                 if whisper && clickTalk && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && Date().timeIntervalSince(whisperVoice) >= 1.3 { t.invalidate(); return stop() }   // heard() is too late for the 1.3 s pause
                 if whisper { whisperTick(listeningID) }
                 else if dictating && held >= nextSpeechRollover { nextSpeechRollover += 50; rolloverSpeech(listeningID: listeningID) }
@@ -5949,7 +6003,7 @@ final class App: NSObject, WKScriptMessageHandler {
     }
 
     func stop() {
-        guard engine.isRunning, !whisperReleasing, !releasePending, !clickTalk || text.isEmpty == false else { return }
+        guard engine.isRunning, !whisperReleasing, !releasePending, !clickTalk || whisperListen || text.isEmpty == false else { return }
         releasePending = true
         sampleTalkPointer(); talkReleased = true; talkPen.stop(fade:true)
         let inputs = speechInputs
@@ -5982,11 +6036,23 @@ final class App: NSObject, WKScriptMessageHandler {
             guard let self, g == stops else { return }
             js("tail", false)
             stops += 1; listenID += 1; pause?.cancel()
-            if confirmed || dictating && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { dictating ? finishDictation() : finish() }
+            if confirmed || dictating && !whisperListen && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { dictating ? finishDictation() : finish() }
             else {
-                if let old = offerText { let partial = text; text = old; offerText = nil; busy = proc?.isRunning == true; picking ? js("pickHear") : js("draft", partial); return }   // a drawing reply has no worker; a card's keeps waiting
-                if dictating { hush(); cue("soundStop"); return hide(after: 0.2) }
-                if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { hush(); js("msg", ""); return hide(after: 3) }   // nothing to review
+                if let old = offerText {
+                    let partial = text; text = old; offerText = nil; busy = proc?.isRunning == true
+                    picking ? js("pickHear") : js("draft", partial)
+                    if let whisperError { js("line", "· " + whisperError) }
+                    return
+                }
+                if dictating {
+                    let partial = text
+                    hush(); cue("soundStop")
+                    guard let whisperError else { return hide(after: 0.2) }
+                    js("dictated", ["text": whisperError, "words": partial])
+                    return hide(after: partial.isEmpty ? 4 : 12)
+                }
+                if let whisperError, text.isEmpty { hush(); js("msg", whisperError); return hide(after: 4) }
+                if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { hush(); js("msg", ""); return hide(after: 3) }
                 review("Couldn’t confirm your words. Check them and press Return.")
             }
         }
@@ -5996,9 +6062,24 @@ final class App: NSObject, WKScriptMessageHandler {
                 guard let self, self.listenID == id else { return }
                 self.whisperFinal(id) { [weak self] ok in once(ok && self?.speechFailed == false) }
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
-                guard let self, g == stops else { return }
-                once(false)
+            Task { @MainActor [weak self] in
+                let startup = Whisper.shared.startup
+                var loading = startup
+                // A failed live request can retire the server before the drained final starts its own.
+                for attempt in 0...1 {
+                    _ = await loading?.value
+                    try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                    guard let self, g == stops, listenID == id else { return }
+                    if attempt == 0, let current = Whisper.shared.startup, current != startup {
+                        loading = current
+                        continue
+                    }
+                    NSLog("Whisper final timed out")
+                    whisperChain?.cancel()
+                    if let startup { Whisper.shared.stop(ifCurrent: startup) }
+                    whisperError = "Whisper timed out. Try again."
+                    return once(false)
+                }
             }
             return
         }

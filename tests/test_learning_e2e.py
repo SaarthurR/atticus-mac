@@ -58,6 +58,40 @@ class Ask(unittest.TestCase):
 
 
 class LearningEndToEndTests(Ask):
+    def test_only_matching_successful_turns_teach_a_document(self):
+        words = 'open my unit 3 chemistry study guide'
+        alpha, beta = self.root / 'Alpha.pdf', self.root / 'Beta.pdf'
+        alpha.touch(); beta.touch()
+        first, second = f'{atticus.SHOW} {alpha}', f'{atticus.SHOW} {beta}'
+        self.ask(words, 'Opened.', [first])
+        self.ask(words, 'Opened.', [second], ok=False)
+        self.ask(words, 'Opened.', [second])
+        self.assertEqual(atticus.skills(), {})
+        self.ask(words, 'Opened.', [second])
+        self.assertEqual(atticus.skills()[words]['cmds'], [second])
+        self.assertFalse(self.ask(words)[2])
+        self.show.assert_called_once_with(str(beta), False)
+
+    def test_repeat_survives_a_new_chat_the_next_day(self):
+        words = 'open the spring catalog'
+        command = f'{atticus.SHOW} https://shop.example/catalog/spring'
+        now = time.time()
+        self.ask(words, 'Opened.', [command])
+        self.assertEqual(atticus.skills(), {})
+        Path(atticus.RECENT).unlink()
+        with patch.object(time, 'time', return_value=now + 86400):
+            self.ask(words, 'Opened.', [command])
+        self.assertEqual(atticus.skills()[words]['cmds'], [command])
+
+    def test_conflicting_spoken_trigger_needs_confirmation(self):
+        command = f'{atticus.PLACE} Quill left current'
+        atticus.remember_turn('Um, when I say, um, start my shift. Arrange Quill.', 'Done.')
+        words = 'Remember that when I say start my ship, do that.'
+        self.ask(words, 'Done. [shortcut start my ship]', [command])
+        self.assertEqual(atticus.skills(), {})
+        self.ask(words, 'Done. [shortcut start my ship]', [command])
+        self.assertIn('start my ship', atticus.skills())
+
     def test_said_and_done_is_learned_and_close_wordings_replay_instantly(self):
         said, pill, model = self.ask('Open the fixture board site', 'Opened the fixture board.', [f'{atticus.SHOW} "{URL}"'])
         self.assertTrue(model)

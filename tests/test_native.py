@@ -697,7 +697,7 @@ final class Harness {
     var voicePermissionID = 0
     var voicePermissionPending = false, voicePermissionTarget: Int?
     var voicePermissionAction: (() -> Void)?
-    var quietFollowUp = false, whisperReleasing = false, releasePending = false
+    var quietFollowUp = false, whisperListen = false, whisperReleasing = false, releasePending = false
     var handsFree = false, followUp = false, walkthroughActive = false
     func stopWake() {}
     var drawingReply = false; let drawing = DrawingStub()

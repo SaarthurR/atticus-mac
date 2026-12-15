@@ -49,6 +49,15 @@ const tick = ms => new Promise(r => setTimeout(r, ms));
 
 @unittest.skipUnless(sys.platform == 'darwin', 'macOS WebKit page check')
 class SettingsPageTests(unittest.TestCase):
+    def test_brain_limits_shared_name_connections(self):
+        out = self.page("""
+const edges = values => brainEdges(values.map(value => ({value, category:'notes', kind:'note'})));
+const names = ['Luma','Kivo','Tavi','Nori','Zuno','Bela','Pavo'];
+return [edges(Array(6).fill('Luma')).length, edges([names.join(' '), ...names]).length,
+        edges(['Luma Luma', 'Luma']).map(e => e[2])];
+""")
+        self.assertEqual(out['result'], [0, 6, ['Both mention Luma']])
+
     def test_auto_minimize_hydrates_and_updates_without_reopening_settings(self):
         out = self.page("""
 st.load({prefs:{hotkeyLabel:'⌃⌥Space',autoMinimize:true}});

@@ -247,8 +247,33 @@
   .field::placeholder, textarea::placeholder { color: var(--fg3); }
   textarea.field { text-align: left; resize: none; height: 56px; line-height: 1.4; padding: 0; font: 13px system-ui; }
   .count { color: var(--fg3); font-size: 11px; font-variant-numeric: tabular-nums; flex: none; }
-  .profile-head { display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;margin:30px 2px 9px; }
-  .profile-head h3 { margin:0; } .profile-head .wacts { flex:0 1 auto;flex-wrap:wrap; }
+  .profile-head { display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;margin:18px 2px 9px; }
+  .profile-head h3 { margin:0; } .profile-head .wacts { flex:1 0 100%;flex-wrap:wrap; }
+  #memoryMap { position:relative; }
+  body:has(#memoryMap.full) #notice { z-index:4; }
+  #memoryMap.full { position:fixed;inset:0;z-index:3;border-radius:0;display:flex;flex-direction:column; }
+  #memoryMap.full #memoryCanvas { flex:1; }
+  #mapTools { display:flex;gap:6px;padding:10px;border-bottom:.5px solid var(--line); }
+  #mapTools .search { min-width:0; }
+  #mapTools .btn { padding:0 9px;height:28px;box-sizing:border-box; }
+  #mapReset { min-width:58px;font-variant-numeric:tabular-nums; }
+  #mapEmpty { padding:16px;color:var(--fg2); }
+  #memoryCanvas { display:block;width:100%;height:clamp(310px,50vh,428px);cursor:grab;touch-action:none; }
+  #memoryCanvas:active { cursor:grabbing; }
+  #memoryCanvas:focus-visible { outline:2px solid var(--accent);outline-offset:-2px; }
+  #memoryCanvas path { fill:none;stroke-opacity:.32;stroke-width:1.2; }
+  #memoryCanvas g { cursor:pointer;fill:currentColor; }
+  #memoryCanvas text { text-anchor:middle;font-size:13px;font-weight:600;fill:var(--fg);stroke:var(--card);stroke-width:4px;paint-order:stroke; }
+  #memoryCanvas tspan { font-size:11px;fill:var(--fg2); }
+  #memoryCanvas :is(g,path) { transition:opacity var(--t-fast); }
+  #memoryCanvas .dim { opacity:.15; }
+  #memoryCanvas path.lit { stroke-opacity:.95;stroke-width:2; }
+  #memoryCanvas g.lit circle:first-child { fill:currentColor;opacity:.2; }
+  #mapHint { position:absolute;pointer-events:none;background:var(--pop);border-radius:7px;padding:5px 9px;box-shadow:0 1px 8px rgba(var(--black-rgb),.15);font-size:12px;max-width:65%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+  #mapPop { position:absolute;width:246px;max-width:calc(100% - 16px);box-sizing:border-box;background:var(--pop);padding:12px;box-shadow:inset 0 0 0 .5px var(--line),0 6px 20px rgba(var(--black-rgb),.18); }
+  #mapPop input { width:100%;box-sizing:border-box;margin:8px 0; }
+  #mapReason { color:var(--fg2);font-size:11.5px;overflow-wrap:anywhere; }
+  #mapPop .wacts { justify-content:space-between; }
   .profile-category { overflow:hidden; }
   .profile-category + .profile-category { box-shadow:inset 0 .5px 0 var(--line); }
   .profile-category summary { list-style:none;display:flex;align-items:center;gap:10px;min-height:44px;padding:0 14px;cursor:pointer; }
@@ -460,7 +485,9 @@
 
   <section id="memory">
     <h1>Memory</h1>
-    <div class="profile-head"><h3>About you</h3><div class="wacts"><button class="btn" id="aiOpen" aria-expanded="false">Bring in from ChatGPT / Claude / Gemini</button><button class="btn blue" id="profileImport">Import from your Mac</button></div></div>
+    <div class="profile-head"><h3>About you</h3>
+      <div class="seg" id="profileView" role="radiogroup" aria-label="About you view"><button id="showList" class="on" aria-checked="true">List</button><button id="showBrain" aria-checked="false">Brain</button></div>
+      <div class="wacts"><button class="btn" id="aiOpen" aria-expanded="false">Bring in from ChatGPT / Claude / Gemini</button><button class="btn blue" id="profileImport">Import from your Mac</button></div></div>
     <p class="lede" style="margin:0 2px 9px;font-size:11.5px">Only your name and answer style go with every ask.</p>
     <div class="group" id="aiImport" hidden>
       <div class="row" id="aiPick"><div class="t"><b>Which AI knows you?</b><span>Atticus copies a question for it to answer.</span></div><div class="wacts"><button class="btn" data-ai="chatgpt">ChatGPT</button><button class="btn" data-ai="claude">Claude</button><button class="btn" data-ai="gemini">Gemini</button></div></div>
@@ -468,6 +495,20 @@
       <div id="aiFacts"></div>
     </div>
     <div class="group" id="profileCategories"></div>
+    <div class="group" id="memoryMap" hidden>
+      <div id="mapEmpty">Add a detail in List to see it here.</div>
+      <div id="mapTools" hidden>
+        <input class="search" id="mapSearch" type="search" placeholder="Search details" aria-label="Search details">
+        <button class="btn" id="mapMinus" aria-label="Zoom out">−</button><button class="btn" id="mapReset" aria-label="Reset view">100%</button><button class="btn" id="mapPlus" aria-label="Zoom in">+</button>
+        <button class="btn" id="mapFull" aria-label="Full screen" aria-pressed="false">⤢</button>
+      </div>
+      <svg id="memoryCanvas" tabindex="0" aria-label="Memory brain. Drag to pan, pinch or press plus and minus to zoom, 0 to reset."></svg>
+      <div id="mapHint" hidden></div>
+      <div class="group" id="mapPop" hidden>
+        <div id="mapReason"></div><input class="search" id="mapEdit" aria-label="Edit detail">
+        <div class="wacts"><button class="btn red" id="mapForget">Forget</button><button class="btn blue" id="mapSave">Save</button></div>
+      </div>
+    </div>
     <div class="profile-sources" id="profileSources"></div>
     <div id="profileStatus" role="status" aria-live="polite"></div>
     <h3>Learning</h3>
@@ -625,8 +666,8 @@
   const flush = (send = true) => { const m = pending?.msg; pending = null; if (m && send) post(m); return m || null; };
   const hidePending = () => pending && document.querySelectorAll(pending.sel).forEach(b => b.closest('.row').hidden = true);
   function undoable(msg, sel, text) {   // sel finds the row's × again after a repaint
-    showNotice(text, 'Undo', () => { pending = null; document.querySelectorAll(sel).forEach(b => b.closest('.row').hidden = false); });
-    pending = { msg, sel }; hidePending();
+    showNotice(text, 'Undo', () => { pending = null; document.querySelectorAll(sel).forEach(b => b.closest('.row').hidden = false); if (msg.do === 'me') drawBrain(); });
+    pending = { msg, sel }; hidePending(); if (msg.do === 'me') drawBrain();
   }
 
   const svg = d => `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -689,6 +730,7 @@
   const still = () => document.body.classList.contains('reduce') || matchMedia('(prefers-reduced-motion: reduce)').matches;
   const landed = e => { e.classList.remove('leaving'); e.style.top = e.style.left = e.style.width = ''; };
   function openSection(s, clicked) {
+    if (s !== 'memory' && map.classList.contains('full')) expandBrain(false);
     cancelRecord(); $('setq').value = ''; foldFind();
     document.querySelectorAll('section.leaving').forEach(landed);
     const old = document.querySelector('section.on'), main = document.querySelector('main');
@@ -1025,7 +1067,7 @@
     const { c, t } = want, group = document.querySelector(`[data-category="${CSS.escape(c)}"]`);
     if (!group) return;
     want = null;
-    if (group.tagName === 'DETAILS') { group.open = true; openProfile.add(c); }
+    if (group.tagName === 'DETAILS') { profileView(false); group.open = true; openProfile.add(c); }
     const row = [...group.querySelectorAll('input.field')].find(i => i.value === t)?.closest('.row') || group.querySelector('summary') || group;
     const still = document.body.classList.contains('reduce') || matchMedia('(prefers-reduced-motion: reduce)').matches;
     row.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' });
@@ -1035,6 +1077,197 @@
   const PROFILE = [['basics','Basics','name: Maya'],['contact','Contact','email: me@example.com'],['places','Places','home address: …'],
     ['school_work','School & work','school: …'],['links','Links & handles','website: …'],['preferences','Preferences','answers: concise'],
     ['people','People','dad: …'],['notes','Notes','Anything else']];
+  // Plip 0.14.3 memory/graph.py (MIT, licenses/Plip.txt). Count distinct facts, not occurrences.
+  function brainEdges(facts) {
+    const skip = new Set(`the and but for with from are been was were its that this these those does did have has had will would can could should just about also you your yours they their them theirs mine our what whats when where who which how why tell show give get please remember know any some there here then than not yes okay hey now today out into over off all one
+      she his her send open call email meeting birthday location name company role skills address favorite current update project projects work tools people preferences personal information communication style likes loves prefers use uses wants working lives based keep notes always never monday tuesday wednesday thursday friday saturday sunday
+      co-founder cofounder founder manager teammate partner husband wife sister brother boss`.split(/\s+/));
+    const names = new Map(), links = facts.map(() => new Set()), edges = [];
+    facts.forEach((f,i) => {
+      if (f.sensitive || /^(health|style)$/.test(f.category) || /\b(health|style)\b/i.test(f.kind) ||
+          (f.category === 'preferences' && /\b(answers?|response|reply|writing)\b/i.test(f.kind))) return;
+      for (const word of f.value.replace(/^.*? · /,'').match(/(?<![\p{L}\p{N}_])\p{Lu}[\p{L}\p{N}_-]{1,}[\p{L}\p{N}_]/gu) || []) {
+        const key = word.toLowerCase();
+        if (skip.has(key)) continue;
+        if (!names.has(key)) names.set(key, new Map());
+        names.get(key).set(i,word);
+      }
+    });
+    for (const mentions of names.values()) {
+      if (mentions.size > 5) continue;
+      for (const [a,name] of mentions) for (const b of mentions.keys()) {
+        if (a >= b || links[a].has(b) || links[a].size >= 6 || links[b].size >= 6) continue;
+        links[a].add(b); links[b].add(a); edges.push([a,b,'Both mention ' + name]);
+      }
+    }
+    return edges;
+  }
+
+  const map = $('memoryMap'), canvas = $('memoryCanvas'), pop = $('mapPop'), query = $('mapSearch');
+  let mapFacts = [], selectedHub, picked, drag, scale = 1, cx = 250, cy = 188;
+  function setDetail(id,text) {
+    if (text.trim()) post({do:'me',action:'set',id,text:text.trim()});
+  }
+  function forgetDetail(id) {
+    undoable({do:'me',action:'drop',id}, `[data-profile-drop="${CSS.escape(id)}"]`, 'Detail deleted.');
+  }
+  function profileView(brain) {
+    $('profileCategories').hidden = brain; map.hidden = !brain;
+    for (const b of $('profileView').children) {
+      const on = brain === (b.id === 'showBrain');
+      b.classList.toggle('on', on); b.setAttribute('aria-checked', on);
+    }
+    if (brain) drawBrain(); else expandBrain(false);
+  }
+  $('showBrain').onclick = () => profileView(true);
+  $('showList').onclick = () => profileView(false);
+
+  function expandBrain(full) {
+    map.classList.toggle('full',full);
+    $('mapFull').setAttribute('aria-pressed',full);
+    $('mapFull').setAttribute('aria-label',full ? 'Exit full screen' : 'Full screen');
+    if (full) canvas.focus({preventScroll:true});
+  }
+  function zoomBrain(factor, x = cx, y = cy) {
+    const next = Math.min(24,Math.max(.4,scale * factor));
+    cx = x + (cx-x)*scale/next; cy = y + (cy-y)*scale/next; scale = next;
+    canvas.setAttribute('viewBox', [cx-250/scale,cy-188/scale,500/scale,376/scale].join(' '));
+    pop.hidden = true; picked = null;
+    $('mapReset').textContent = Math.round(scale*100) + '%';
+  }
+  function resetBrain() {
+    selectedHub = null; cx = 250; cy = 188; zoomBrain(1/scale); highlight();
+  }
+  function highlight(active = picked || selectedHub) {
+    const hint = $('mapHint');
+    hint.hidden = !!picked || !active?.startsWith('dot');
+    if (!hint.hidden) {
+      const dot = $(active), p = dot.getBoundingClientRect(), box = map.getBoundingClientRect();
+      hint.textContent = dot.getAttribute('aria-label');
+      hint.style.left = Math.max(6, Math.min(box.width-hint.offsetWidth-6,p.left-box.left+(p.width-hint.offsetWidth)/2))+'px';
+      hint.style.top = Math.max(4,p.top-box.top-hint.offsetHeight-2)+'px';
+    }
+    const q = query.value.trim().toLowerCase(), lit = new Set([active]);
+    for (const p of canvas.querySelectorAll('path')) {
+      const [a,b] = p.dataset.ends.split(' ');
+      const on = a === active || b === active;
+      if (on) { lit.add(a); lit.add(b); }
+      p.classList.toggle('lit',on);
+      p.classList.toggle('dim',active ? !on : !!q);
+    }
+    for (const g of canvas.querySelectorAll('g')) {
+      g.classList.toggle('lit',g.id === active);
+      g.classList.toggle('dim', (active && !lit.has(g.id)) || (q && !g.getAttribute('aria-label').toLowerCase().includes(q)));
+      if (g.id.startsWith('hub')) g.setAttribute('aria-pressed',g.id === selectedHub);
+    }
+  }
+  function drawBrain() {
+    if (map.hidden) return;
+    const facts = mapFacts.filter(f => pending?.msg.do !== 'me' || pending.msg.id !== f.id);
+    $('mapEmpty').hidden = !!facts.length; $('mapTools').hidden = !facts.length; canvas.toggleAttribute('hidden',!facts.length);
+    pop.hidden = true; picked = null;
+    if (!facts.length) { $('mapHint').hidden = true; expandBrain(false); canvas.replaceChildren(); return; }
+    const centers = [[88,66],[247,55],[408,79],[157,186],[346,199],[76,305],[245,300],[421,311]];
+    const colors = ['blue','teal','green','indigo','purple','coral','pink','sky'];
+    const dots = [], nodes = [], paths = [], animate = !still();
+    function node(n, label, r, caption = '') {
+      const delay = !animate ? '' : `animation:fade .34s ease-out ${Math.min(nodes.length*12,260)}ms backwards`;
+      nodes.push(`<g id="${n.id}" tabindex="0" role="button" aria-label="${esc(label)}" transform="translate(${n.x} ${n.y})" style="color:rgb(var(--${n.color}-rgb));${delay}">
+        <circle r="${r+Math.min(r,6)}" fill="transparent"/><circle r="${r}"/>${caption}</g>`);
+    }
+    function edge(a,b,reason) {
+      const x = (a.x+b.x)/2 + (a.y-b.y)*.14, y = (a.y+b.y)/2 + (b.x-a.x)*.14;
+      paths.push(`<path data-ends="${a.id} ${b.id}" d="M${a.x} ${a.y} Q${x} ${y} ${b.x} ${b.y}" style="stroke:${reason ? 'var(--accent)' : 'rgb(var(--'+a.color+'-rgb))'}">${reason ? '<title>'+esc(reason)+'</title>' : ''}</path>`);
+    }
+    PROFILE.forEach(([key,title],i) => {
+      const [x,y] = centers[i], hub = {x,y,id:'hub'+i,color:colors[i]};
+      const count = facts.filter(f => f.category === key).length;
+      node(hub,title+', '+count,8+Math.min(4,Math.sqrt(count)),`<text y="28">${esc(title)} <tspan>${count}</tspan></text>`);
+      let j = 0;
+      facts.forEach((f,k) => {
+        if (f.category !== key) return;
+        // Leave the lower arc clear for the label. Pack larger groups onto concentric arcs.
+        const rings = Math.ceil(Math.sqrt(count/9)), steps = Math.ceil(count/rings);
+        const ring = Math.floor(j/steps), size = Math.min(5,10/rings);
+        const angle = 2.85 + 3.72*((j%steps+.5)/Math.min(steps,count-ring*steps)) + (count<7 ? .18*Math.sin(i+j) : 0);
+        const radius = rings > 1 ? 29 + ring*19/(rings-1) : 39 + 9*Math.cos(i+j*4);
+        const dot = dots[k] = {x:x+radius*Math.cos(angle),y:y+radius*Math.sin(angle),id:'dot'+k,color:hub.color};
+        node(dot,f.kind+': '+f.value,size); edge(hub,dot); j++;
+      });
+    });
+    const edges = brainEdges(facts);
+    edges.forEach(([a,b,reason]) => edge(dots[a],dots[b],reason));
+    canvas.innerHTML = '<defs><pattern id="mapGrid" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".95" fill="var(--line)"/></pattern></defs><rect x="-100000" y="-100000" width="200000" height="200000" fill="url(#mapGrid)"/>' + paths.join('') + nodes.join('');
+    for (const g of canvas.querySelectorAll('g')) {
+      g.onpointerenter = () => { if (!drag && !picked) highlight(g.id); };
+      g.onpointerleave = () => highlight();
+      g.onfocus = () => highlight(g.id); g.onblur = () => highlight();
+      g.onclick = () => {
+        if (g.id.startsWith('hub')) {
+          if (selectedHub === g.id) return resetBrain();
+          selectedHub = g.id; [cx,cy] = centers[+g.id.slice(3)]; zoomBrain(2/scale);
+        } else {
+          const k = +g.id.slice(3), f = facts[k];
+          picked = g.id; pop.hidden = false; $('mapEdit').value = f.kind + ': ' + f.value;
+          $('mapReason').textContent = [...new Set(edges.filter(([a,b]) => a===k || b===k).map(e => e[2]))].join(' · ') || f.kind;
+          $('mapSave').onclick = () => {
+            if (!$('mapEdit').value.trim()) return;
+            setDetail(f.id,$('mapEdit').value); closePop();
+          };
+          $('mapForget').onclick = () => forgetDetail(f.id);
+          const p = g.getBoundingClientRect(), box = map.getBoundingClientRect();
+          pop.style.left = Math.max(8,Math.min(box.width-pop.offsetWidth-8,p.right-box.left+6))+'px';
+          pop.style.top = Math.max(8,Math.min(box.height-pop.offsetHeight-8,p.top-box.top-12))+'px';
+          $('mapEdit').focus({preventScroll:true});
+        }
+        highlight();
+      };
+    }
+    zoomBrain(1); highlight();
+  }
+  function closePop() { pop.hidden = true; picked = null; canvas.focus({preventScroll:true}); highlight(); }
+  query.oninput = () => { selectedHub = picked = null; pop.hidden = true; highlight(); };
+  $('mapPlus').onclick = () => { zoomBrain(1.3); highlight(); };
+  $('mapMinus').onclick = () => { zoomBrain(1/1.3); highlight(); };
+  $('mapReset').onclick = resetBrain;
+  $('mapFull').onclick = () => { closePop(); expandBrain(!map.classList.contains('full')); };
+  map.onkeydown = e => {
+    if (e.key === 'Escape') {
+      if (!pop.hidden) closePop(); else if (map.classList.contains('full')) expandBrain(false); else resetBrain();
+    } else if (e.target === $('mapEdit') && e.key === 'Enter' && !e.isComposing) $('mapSave').click();
+    else if (e.target.matches('input')) return;
+    else if (e.target.matches('g') && ['Enter',' '].includes(e.key)) e.target.onclick();
+    else if (['+','='].includes(e.key)) $('mapPlus').click();
+    else if (e.key === '-') $('mapMinus').click();
+    else if (e.key === '0') resetBrain();
+    else return;
+    e.preventDefault(); e.stopPropagation();
+  };
+  canvas.onpointerdown = e => {
+    if (e.button === 0) drag = {x:e.clientX,y:e.clientY,cx,cy};
+  };
+  canvas.onpointermove = e => {
+    if (!drag || !e.buttons) return;
+    const dx = e.clientX-drag.x, dy = e.clientY-drag.y;
+    if (!drag.moved && Math.hypot(dx,dy)<4) return;
+    if (!drag.moved) { canvas.setPointerCapture(e.pointerId); drag.moved = true; selectedHub = null; closePop(); }
+    const unit = canvas.getScreenCTM().a;
+    cx = drag.cx-dx/unit; cy = drag.cy-dy/unit; zoomBrain(1);
+  };
+  canvas.onpointercancel = canvas.onpointerleave = () => drag = null;
+  canvas.onpointerup = e => {
+    if (!drag?.moved && !e.target.closest('g')) { selectedHub = null; closePop(); }
+    drag = null;
+  };
+  function zoomAt(e,factor) {
+    e.preventDefault();
+    const p = new DOMPoint(e.clientX,e.clientY).matrixTransform(canvas.getScreenCTM().inverse());
+    zoomBrain(factor,p.x,p.y); highlight();
+  }
+  canvas.onwheel = e => { if (e.metaKey || e.ctrlKey) zoomAt(e,Math.exp(-e.deltaY*.01)); };
+  let pinch;
+  canvas.addEventListener('gesturestart', e => { e.preventDefault(); pinch = scale; });
+  canvas.addEventListener('gesturechange', e => zoomAt(e,pinch*e.scale/scale));
   const openProfile = new Set();
   function paintProfile(profile) {
     document.querySelectorAll('.profile-category[open]').forEach(d => openProfile.add(d.dataset.category));
@@ -1049,14 +1282,15 @@
     }).join('');
     document.querySelectorAll('.profile-category').forEach(d => d.ontoggle = () => d.open ? openProfile.add(d.dataset.category) : openProfile.delete(d.dataset.category));
     document.querySelectorAll('[data-profile-id]').forEach(input => {
-      input.onchange = () => { if (input.value.trim()) post({do:'me',action:'set',id:input.dataset.profileId,text:input.value.trim()}); };
+      input.onchange = () => setDetail(input.dataset.profileId,input.value);
       input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } };
     });
-    document.querySelectorAll('[data-profile-drop]').forEach(b => b.onclick = () => undoable({do:'me',action:'drop',id:b.dataset.profileDrop}, `[data-profile-drop="${CSS.escape(b.dataset.profileDrop)}"]`, 'Detail deleted.'));
+    document.querySelectorAll('[data-profile-drop]').forEach(b => b.onclick = () => forgetDetail(b.dataset.profileDrop));
     document.querySelectorAll('[data-profile-add]').forEach(input => {
       const add = () => { if (input.value.trim()) post({do:'me',action:'add',category:input.dataset.profileAdd,text:input.value.trim()}); };
       input.nextElementSibling.onclick = add; input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
     });
+    if (JSON.stringify(mapFacts) !== JSON.stringify(facts)) { mapFacts = facts; drawBrain(); }
     const sourceName = {you:'you',contacts:'contacts',mail:'mail',learned:'learned',ai:'ChatGPT / Claude / Gemini'};
     $('profileSources').innerHTML = Object.keys(sourceName).filter(source => sourceCounts[source]).map(source =>
       `<button class="btn red" data-profile-source="${source}">Forget everything from ${sourceName[source]} · ${sourceCounts[source]}</button>`).join('');

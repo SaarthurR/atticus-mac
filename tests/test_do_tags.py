@@ -54,6 +54,19 @@ class DoTagTests(unittest.TestCase):
         self.assertEqual(atticus.run.cmds, [shlex.join([atticus.ME, '--show', 'Safari']), shlex.join([atticus.ME, '--place', 'Safari', 'left', 'laptop'])])
         self.assertTrue(atticus.run.ok)
 
+    def test_follow_up_receipt_survives_tool_feedback(self):
+        tags = ' '.join(f'[do --show {name}]' for name in 'ABCDEFG')
+        with patch.multiple(atticus, TURN={'step_times': []}, RECENT=str(self.ask / 'recent.jsonl'),
+                            checkpoint=Mock(), do_action=Mock(side_effect=[('private', False)] * 5 + [('error', True)])):
+            self.run_turns((tags, tags), ('Stopped. [done]', 'Stopped. [done]'))
+            atticus.remember_turn('Open them', 'Stopped.')
+            self.assertEqual(atticus.earlier_chat(atticus.recent()),
+                             'Q: Open them\nA: Stopped.\nActions:\nok: Opening B\nok: Opening C\nok: Opening D\n'
+                             'ok: Opening E\nfailed: Opening F\nnot run: Opening G\n')
+            atticus.TURN.clear()
+            atticus.remember_turn('Why?', 'An error.')
+            self.assertEqual(atticus.earlier_chat(atticus.recent()), 'Q: Open them\nA: Stopped.\nQ: Why?\nA: An error.\n')
+
     def test_denied_tag_is_refused_and_the_rest_stop(self):
         text = '[do --hands label "Send"] [do --show Safari] Done. [done]'
         reply, _, sent, _ = self.run_turns((text, text), ('It was not allowed.', 'It was not allowed.'))

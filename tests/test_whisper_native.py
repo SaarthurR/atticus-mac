@@ -60,6 +60,72 @@ sem.wait()
 print("ok")
 """)
 
+    def test_confirmation_and_context(self):
+        self.scratch()
+        source = (ROOT / "Atticus.swift").read_text()
+        hints = source[source.index("    static func uniqueHints("):source.index("    var releasePending")]
+        run_swift(self, engine() + "enum Context {\n" + hints + "}\n" + """
+let dictionary = ["US", "us", "Red  Moon"]
+precondition(Context.uniqueHints(["US", "red moon", "  Blue   Sky", "blue sky", "", "Moon", "Rain"], dictionary: dictionary, limit: 2) == ["US", "us", "Red  Moon", "Blue Sky", "Moon"])
+func finalText(_ result: String, _ live: String, earlier: Bool = false, audio: [Float] = [0.5]) -> String? {
+    Whisper.finalText(result, live: live, prompt: "Blue, Sky", earlier: earlier, pcm: audio)
+}
+precondition(finalText("", "") == nil)
+precondition(finalText("", "go left") == "go left")
+precondition(finalText("", "", earlier: true) == nil)
+precondition(finalText("", "", earlier: true, audio: []) == "")
+precondition(finalText("Blue, Sky", "") == nil)
+precondition(finalText("Blue, Sky", "go left") == "go left")
+precondition(finalText("go", "go left") == "go left")
+precondition(finalText("Blue", "") == "Blue")
+precondition(finalText("go right", "go left") == "go right")
+""")
+
+    def test_server_restart_and_failed_response(self):
+        root = self.scratch()
+        (root / "whisper").mkdir()
+        (root / "whisper" / "ggml-large-v3-turbo-q5_0.bin").touch()
+        server = root / "whisper-server"
+        server.write_text("#!" + sys.executable + "\n" + r"""
+import http.server, sys
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers()
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        assert self.path == "/inference" and b"RIFF" in body
+        self.send_response(200); self.end_headers()
+        if b"reject" in body: self.wfile.write(b'{"error":"bad input"}')
+        elif b"filtered" in body: self.wfile.write(b'{"text":"noise","segments":[{"text":"noise","no_speech_prob":0.9}]}')
+        else: self.wfile.write(b'{"text":"clear sky"}')
+http.server.HTTPServer(("127.0.0.1", int(sys.argv[sys.argv.index("--port")+1])), Handler).serve_forever()
+""")
+        server.chmod(0o700)
+        code = engine().replace("return (fixed + path)", f'return ["{root}"]')
+        run_swift(self, code + """
+let w = Whisper.shared, sem = DispatchSemaphore(value: 0)
+Task.detached {
+    w.warm()
+    let old = w.startup!
+    w.restart()
+    let current = w.startup!
+    w.stop(ifCurrent: old)
+    precondition(w.startup == current && !current.isCancelled)
+    let audio = [Float](repeating: 0.1, count: 16000)
+    do {
+        _ = try await w.transcribe(audio, prompt: "reject")
+        fatalError("server error counted as success")
+    } catch is Whisper.Failed {} catch { fatalError("unexpected transport failure") }
+    let blank = try! await w.transcribe(audio, prompt: "filtered")
+    precondition(blank.isEmpty && Whisper.finalText(blank, live: "go left", prompt: "filtered", earlier: false, pcm: audio) == "go left")
+    let text = try! await w.transcribe(audio, prompt: "")
+    precondition(text == "clear sky")
+    w.stop()
+    sem.signal()
+}
+sem.wait()
+""", timeout=30)
+
     def test_status_and_sha(self):
         root = self.scratch()
         (root / "whisper").mkdir()
