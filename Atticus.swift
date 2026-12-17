@@ -196,7 +196,7 @@ enum Prefs {
             ["name": "Friendly", "text": "Warm and conversational, like talking to a colleague. Simple words."]],
         "selection": true, "ahead": true, "aheadDelay": 0.7, "live": true, "screen": "auto", "openOn": "here", "workIn": "back", "miniScreen": true, "draw": true, "drawingsFollowScrolling": true, "guideSteps": "auto", "pageJS": false,
         "speak": true, "showAnswers": "stream", "autoCopy": false, "hideWhenSharing": true, "menuIcon": true, "circlePreview": true, "autoUpdate": true,
-        "learn": true, "safe": true, "pointer": false, "meeting": true, "meetingOnByDefault": true, "meetingSave": true, "meetingAuto": "sure", "meetingNudge": false, "meetingDetect": true, "learnMe": true, "saveChats": true, "stats": true, "tips": true, "support": true, "comeBack": true, "askMe": true, "meetingSummary": true, "typeRight": true, "talkMode": "hold", "uiLanguage": "auto", "speechModel": "speech", "whisperModel": "turbo", "whisperLanguage": "auto", "improve": false, "improveAsked": false, "draftInsert": "ask", "rewriteAuto": false, "rewriteCoached": false,
+        "learn": true, "safe": true, "accessBadge": true, "pointer": false, "meeting": true, "meetingOnByDefault": true, "meetingSave": true, "meetingAuto": "sure", "meetingNudge": false, "meetingDetect": true, "learnMe": true, "saveChats": true, "stats": true, "tips": true, "support": true, "comeBack": true, "askMe": true, "meetingSummary": true, "typeRight": true, "talkMode": "hold", "uiLanguage": "auto", "speechModel": "speech", "whisperModel": "turbo", "whisperLanguage": "auto", "improve": false, "improveAsked": false, "draftInsert": "ask", "rewriteAuto": false, "rewriteCoached": false,
         "dictate": true, "keepReady": false, "dictateHotkeyCode": -1, "dictateHotkeyMods": 0, "dictateHotkeyLabel": "", "dictateMode": "cleanup", "dictateHistory": true, "dictateLearn": true, "dictateWords": [], "dictateFixes": [String: String](), "boxW": 500, "boxH": 420, "autoMinimize": true, "fullFold": false, "followPointer": true,
         "voiceRate": 196]   // say's words a minute; its own 175 dragged through spoken steps
     static let retiredKeys = ["quietAudio", "quietLevel", "autoCopy", "askMe", "corner", "linger", "soundStart", "soundRelease", "soundDone", "soundStop",
@@ -5183,7 +5183,7 @@ final class App: NSObject, WKScriptMessageHandler {
     }
     func show() {
         if foldPreviewing && !previewShowing { foldPreviewing = false; if !previewOverOpen { panel.orderOut(nil); tiny = false }; js("foldPreview", false) }   // a real show takes the box from Settings' preview: it opens as from hidden (or stays where it was open), the page back to its own fold
-        gen += 1; js("visible", true); js("mode", Prefs.bool("safe")); js("models", modelChoices())
+        gen += 1; js("visible", true); js("mode", Prefs.bool("safe") || !Prefs.bool("accessBadge")); js("models", modelChoices())
         if pageReady && !panel.isVisible && !pillOn && !previewShowing { let n = Updater.takeNotice(); js("updated", n); if !n.isEmpty && !Prefs.bool("keepReady") { js("readyNote") } }   // a Settings preview keeps the notice for the real box
         startFollowingPointerScreen()
         if panel.isVisible {   // still up: stay where the user dragged it
@@ -8682,7 +8682,7 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
         if k == "paused" { if v as? Bool == true { meeting.stop(paused: true); app.close(clear: false); agentsUI.stopAll() }; bar.paint() }
         if k == "autoMinimize" { app.js("autoMinimize", Prefs.bool("autoMinimize")) }
         if k == "fullFold" { app.js("tiny", !Prefs.bool("fullFold")) }
-        if k == "safe" { app.js("mode", v as? Bool == true) }
+        if k == "safe" || k == "accessBadge" { app.js("mode", Prefs.bool("safe") || !Prefs.bool("accessBadge")) }
         if k == "login" {   // the LaunchAgent build.sh installed: enabled = starts at login
             if ProcessInfo.processInfo.environment["ATTICUS_DIR"] != nil { Prefs.set("login",false); push(); return }
             let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/launchctl")

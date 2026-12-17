@@ -572,6 +572,7 @@
     <h3>Safety</h3>
     <div class="group">
       <div class="row"><div class="t"><b>Safe mode</b><span id="safenote">Risky actions need approval. Background agents use a scratch folder.</span></div><label class="sw"><input type="checkbox" data-k="safe"></label></div>
+      <div class="row" id="badgerow"><div class="t"><b>Show “Full access” badge</b><span>In the box while Safe mode is off.</span></div><label class="sw"><input type="checkbox" data-k="accessBadge" aria-label="Show Full access badge"></label></div>
     </div>
     <h3>Privacy</h3>
     <div class="group">
@@ -953,6 +954,7 @@
     });
     document.querySelectorAll('input[type=range]').forEach(r => r.value = P[r.dataset.k]);
     document.querySelectorAll('[data-w]').forEach(r => r.hidden = P.speechModel !== 'whisper'); paintWhisper();
+    $('badgerow').hidden = !!P.safe;
     $('volv').textContent = Math.round(P.volume / .6 * 100) + '%';
     $('ratev').textContent = (P.voiceRate / 175).toFixed(1) + '×';   // against say's own pace
     $('routingwhy').textContent = (codex ? {
