@@ -166,11 +166,13 @@ class ChatTests(unittest.TestCase):
         source = (Path(__file__).resolve().parents[1] / 'Atticus.swift').read_text()
         start = source.index('    func resumeChat(_ id: String) {')
         recent = json.dumps(str(self.root / 'recent.jsonl'))
+        (self.root / 'recent.jsonl').write_text('{"t": 1, "q": "Before +", "a": "A"}\n')
         out = run_swift(self, f'import Foundation\nfinal class Box {{ let recent = {recent}; var lastDone = Date.distantPast\n'
                               + source[start:source.index('\n    }\n', start) + 7] + '}\n'
-                              + f'let box = Box(); box.resumeChat("unknown"); print(box.lastDone == .distantPast)\n'
+                              + f'let box = Box(); box.resumeChat(""); print(!FileManager.default.fileExists(atPath: box.recent))\n'
+                              + f'box.resumeChat("unknown"); print(box.lastDone == .distantPast)\n'
                               + f'box.resumeChat({json.dumps(picked)}); print(box.lastDone != .distantPast)\n')
-        self.assertEqual(out.split(), ['true', 'true'])   # an unknown id writes nothing; the picked one is the box's again
+        self.assertEqual(out.split(), ['true', 'true', 'true'])   # "+" ends the conversation; an unknown id writes nothing; the picked one is the box's again
         self.assertEqual((self.root / 'recent.jsonl').stat().st_mode & 0o777, 0o600)
         with patch.dict(os.environ, {'ATTICUS_UI': '1'}):   # app turns: kept as context however old they are
             self.assertEqual([(r['t'], r['q'], r['a']) for r in atticus.chat_turns()], [(r['t'], r['q'], r['a']) for r in turns[-40:]])

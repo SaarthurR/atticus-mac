@@ -432,6 +432,8 @@
     font:500 11px -apple-system, system-ui, sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; transition:background var(--t-base), color var(--t-base); }
   #chats button:is(:hover,.hot) { background:rgba(var(--white-rgb),.07); color:rgb(var(--gray-82-rgb)); }
   #chats button[aria-selected=true] { flex-shrink:0; max-width:40%; background:rgba(var(--white-rgb),.12); box-shadow:inset 0 0 0 .5px rgba(var(--white-rgb),.12); color:rgb(var(--white-rgb)); }
+  #chats .new { flex:none; width:22px; padding:0; font-size:15px; font-weight:400; }
+  #chats button:focus-visible { outline:1.5px solid rgb(var(--blue-rgb)); outline-offset:-1.5px; }
   /* keycap actions (Raycast-style): label + the key that does it; one blue main action */
   .keys, .ok .keys { display:flex; justify-content:flex-end; align-items:center; gap:6px; margin-top:14px; }
   .ok .keys button, .keys button { flex:none; height:28px; padding:0 6px 0 11px; border-radius:9px; display:inline-flex; align-items:center; gap:7px;
@@ -1040,13 +1042,25 @@
   $('agents-pill').onclick=()=>post({agents:true});
   // Chat tabs: native sends the 4 newest saved chats and which one this box continues (atticus.py's open_chat).
   let chats = [], openChat = '', hoverTab = null;
+  const NEW = { id: '', title: 'New chat', turns: [] };   // "+": a fresh conversation, the tab that is open while no saved chat is
   const chatTabs = () => {
-    const t = $('chats'); t.hidden = !chats.some(c => c.id !== openChat);   // only when there is another chat to go back to
-    t.replaceChildren(...chats.map(c => { const b = document.createElement('button'); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', c.id === openChat); b.textContent = b.title = c.title; b.onclick = () => pickChat(c.id); return b; }));
+    const t = $('chats'), th = $('thread'), all = [...chats, NEW], focused = t.contains(document.activeElement) && document.activeElement.dataset.id;
+    t.hidden = !chats.length;
+    t.replaceChildren(...all.map((c, i) => {
+      const b = document.createElement('button'), on = c.id === openChat;
+      b.id = 'chat-tab' + i; b.dataset.id = c.id; b.tabIndex = on ? 0 : -1;   // one Tab stop, on the open tab; ← → reach the rest
+      b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', on); b.setAttribute('aria-controls', 'thread');
+      if (c === NEW) { b.className = 'new'; b.textContent = '+'; b.title = c.title; b.setAttribute('aria-label', c.title); window.i18n?.element(b); }
+      else b.textContent = b.title = c.title;
+      b.onclick = () => pickChat(c.id); return b;
+    }));
+    if (focused !== false) [...t.children].find(b => b.dataset.id === focused)?.focus();   // redrawn, the keyboard stays on its tab
+    if (t.hidden) th.removeAttribute('role'); else { th.setAttribute('role', 'tabpanel'); th.setAttribute('aria-labelledby', 'chat-tab' + all.findIndex(c => c.id === openChat)); }
     fit(false);
   };
-  const pickChat = id => {   // native puts its turns back as the AI's context; the box shows its last five, as a live thread keeps
-    const c = chats.find(c => c.id === id); if (!c || id === openChat) return;
+  const pickChat = id => {   // native puts its turns back as the AI's context (none for "+"); the box shows its last five, as a live thread keeps
+    const c = [...chats, NEW].find(c => c.id === id);
+    if (!c || id === openChat && (id || !$('thread').children.length)) return;   // "+" again on a used box still clears it
     if (working) return status('Finish or stop the current answer first');
     if (listening) drop();   // the mic stops, as when clicking into the field
     post({ chat: id }); openChat = id; miniClear(); clockStop();
@@ -1059,9 +1073,14 @@
   };
   document.addEventListener('keydown', e => {   // ⌘[ ⌘]: the tab to the left or right
     if (!e.metaKey || e.ctrlKey || e.altKey || (e.key !== '[' && e.key !== ']') || $('chats').hidden) return;
-    const i = chats.findIndex(c => c.id === openChat) + (e.key === ']' ? 1 : -1);
-    e.preventDefault(); pickChat(chats[Math.max(0, Math.min(chats.length - 1, i))].id);
+    const all = [...chats, NEW], i = all.findIndex(c => c.id === openChat), j = Math.max(0, Math.min(all.length - 1, i + (e.key === ']' ? 1 : -1)));
+    e.preventDefault(); if (j !== i) pickChat(all[j].id);
   }, true);
+  $('chats').addEventListener('keydown', e => {   // a tab bar for VoiceOver and the keyboard: ← → Home End move between tabs, Return or Space opens one
+    const tabs = [...$('chats').children], i = tabs.indexOf(e.target), to = {ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: tabs.length - 1}[e.key];
+    if (i < 0 || to === undefined || e.metaKey || e.ctrlKey || e.altKey) return;
+    e.preventDefault(); tabs[(to + tabs.length) % tabs.length].focus();
+  });
   document.addEventListener('toggle', () => follow(420), true);   // an answer's fold opened: the box grows with it
   document.addEventListener('click', e => { const a = e.target.closest?.('a[href]'); if (a) { e.preventDefault(); e.stopPropagation(); post({ link: a.href }); } }, true);   // links open in the browser, never in the box
   $('thread').addEventListener('graphresize', () => fit());
@@ -1217,7 +1236,10 @@
       if ($('card').classList.contains('held')) $('card').style.minHeight = Math.min(h, parseFloat($('card').style.minHeight) || 0) + 'px';
       fit(false);
     },
-    chats(v) { chats = v.chats; openChat = v.current; chatTabs(); },
+    chats(v) {   // native sends the newest first; tabs never reorder: a known chat keeps its place, a new one joins at the end, by "+"
+      const kept = chats.map(o => v.chats.find(c => c.id === o.id)).filter(Boolean);
+      chats = [...kept, ...v.chats.filter(c => !kept.includes(c)).reverse()]; openChat = v.current; chatTabs();
+    },
     reset() { openChat = ''; chatTabs(); miniClear(); clockStop(); $('thread').innerHTML = ''; $('thread').style.maxHeight = ''; $('card').classList.remove('held'); $('card').style.minHeight = ''; $('card').classList.remove('again'); void $('card').offsetWidth; },
     quietListen(on) {   // hands-free: a quiet "Listening..." beside the answer's timer until words arrive
       $('thread').querySelectorAll('.elapsed .hf').forEach(e => e.remove());

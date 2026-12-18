@@ -155,6 +155,8 @@
     "Learning": "Apprendimento",
     "Save chats": "Salva chat",
     "As tabs in the box and in Agents, on this Mac.": "Come schede nel riquadro e in Agenti, su questo Mac.",
+    "Chats": "Chat",
+    "New chat": "Nuova chat",
     "Learn about me": "Impara a conoscermi",
     "Keeps lasting facts you say.": "Ricorda le informazioni durature che condividi.",
     "Never from screen text, health, money or passwords.": "Mai dallo schermo, né dati sanitari, finanziari o password.",
@@ -696,6 +698,8 @@
     "Learning": "Lernen",
     "Save chats": "Chats speichern",
     "As tabs in the box and in Agents, on this Mac.": "Als Tabs im Antwortfenster und unter „Agenten“, auf diesem Mac.",
+    "Chats": "Chats",
+    "New chat": "Neuer Chat",
     "Learn about me": "Über mich lernen",
     "Keeps lasting facts you say.": "Speichert dauerhafte Informationen, die du mitteilst.",
     "Never from screen text, health, money or passwords.": "Niemals Inhalte vom Bildschirm, Gesundheits- oder Finanzdaten oder Passwörter.",
@@ -1237,6 +1241,8 @@
     "Learning": "Aprendizaje",
     "Save chats": "Guardar chats",
     "As tabs in the box and in Agents, on this Mac.": "Como pestañas en el cuadro y en Agentes, en este Mac.",
+    "Chats": "Chats",
+    "New chat": "Nuevo chat",
     "Learn about me": "Aprender sobre mí",
     "Keeps lasting facts you say.": "Recuerda los datos que compartes y que pueden ser útiles a largo plazo.",
     "Never from screen text, health, money or passwords.": "Nunca aprende del texto de la pantalla, ni de datos médicos, financieros o contraseñas.",
@@ -1778,6 +1784,8 @@
     "Learning": "Apprentissage",
     "Save chats": "Enregistrer les conversations",
     "As tabs in the box and in Agents, on this Mac.": "En onglets dans la fenêtre et dans Agents, sur ce Mac.",
+    "Chats": "Conversations",
+    "New chat": "Nouvelle conversation",
     "Learn about me": "Mieux vous connaître",
     "Keeps lasting facts you say.": "Retient les informations durables que vous partagez.",
     "Never from screen text, health, money or passwords.": "Jamais à partir du texte à l’écran, de données de santé ou financières, ni de mots de passe.",
@@ -2319,6 +2327,8 @@
     "Learning": "学习",
     "Save chats": "保存对话",
     "As tabs in the box and in Agents, on this Mac.": "以标签页显示在对话框中，并保存在此 Mac 的“智能体”中。",
+    "Chats": "对话",
+    "New chat": "新对话",
     "Learn about me": "了解我",
     "Keeps lasting facts you say.": "记住你提到的长期信息。",
     "Never from screen text, health, money or passwords.": "屏幕文字、健康、财务和密码信息不会被记住。",
@@ -2948,7 +2958,7 @@
   const attributes = ['title', 'placeholder', 'aria-label', 'alt'];
   // Personal content is not interface copy, even when it matches a map entry.
   const skip = 'script,style,[contenteditable],#live-said.said,#asklist,#dictationhistory,#dictationwords,#profileCategories,#profileSources,#rules,#skills,#routines,#meetinglist,#meetingtitle,#meetingsummary,#meetingactions,#meetingnotes,#meetinganswers,#meetingtranscript,#feedbackbody';
-  const labels = '#status > span,#updated button,#mode,#fold,#dictwave,#lock,#pointbar,#pointbar > .chip > span,#pointbar .rm,#pointbar img,#pointbar .hint,#pointbar .gotit,#ask,#models,#model,#modewhy,#point,#mic';
+  const labels = '#chats,#chats .new,#status > span,#updated button,#mode,#fold,#dictwave,#lock,#pointbar,#pointbar > .chip > span,#pointbar .rm,#pointbar img,#pointbar .hint,#pointbar .gotit,#ask,#models,#model,#modewhy,#point,#mic';
   function translate(text, ...values) {
     const copy = Object.hasOwn(maps[language] ?? {}, text) ? maps[language][text] : text;
     return values.length ? copy.replace(/\{(\d+)\}/g, (token, index) => values[index] ?? token) : copy;

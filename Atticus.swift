@@ -4496,7 +4496,9 @@ final class App: NSObject, WKScriptMessageHandler {
     }
     let recent = (Prefs.path as NSString).deletingLastPathComponent + "/recent.jsonl"
     // A chat tab picked: that saved chat becomes the box conversation again, in remember_turn's rows (app_chat: kept past 10 minutes).
+    // "+" (no id): a new chat, the box's conversation ended as ✕ ends it, the box still open.
     func resumeChat(_ id: String) {
+        if id.isEmpty { try? FileManager.default.removeItem(atPath: recent); return }
         guard let data = FileManager.default.contents(atPath: (recent as NSString).deletingLastPathComponent + "/chats.json"),
               let chats = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
               let turns = chats.first(where: { $0["id"] as? String == id })?["turns"] as? [[String: Any]] else { return }

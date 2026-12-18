@@ -300,38 +300,56 @@ return [r.bottom - 2, document.getElementById('comp').classList.contains('open')
         self.assertIn({'close': True}, got['posts'])
         self.assertIn('if b["close"] != nil { close(clear: true) }', (ROOT / 'Atticus.swift').read_text())
 
-    def test_chat_tabs_switch_the_thread_and_wait_for_a_running_answer(self):
+    def test_chat_tabs_switch_start_new_chats_work_by_keyboard_and_stay_put(self):
         got = self.render(r'''
 const chat = (id, title, turns) => ({id: id.repeat(32), title, turns}), tabs = () => [...document.querySelectorAll('#chats button')];
 const a = chat('a', '<img src=x onerror=alert(1)>', [{t:1, q:'Old q1', a:'Old **one**'}, {t:2, q:'Old q2', a:'Old two'}]), b = chat('b', 'Second chat', [{t:3, q:'B q', a:'B answer'}]);
-const out = {}, selected = () => tabs().map(t => t.getAttribute('aria-selected'));
-ui.chats({chats:[a], current:a.id}); out.onlyOpenHidden = document.getElementById('chats').hidden;
-ui.chats({chats:[b, a], current:''}); out.fresh = [document.getElementById('chats').hidden, selected()];
-out.literal = tabs()[1].textContent === a.title && !document.querySelector('#chats img');
-const r = tabs()[1].getBoundingClientRect(); ui.tap([r.x + r.width / 2, r.y + r.height / 2]);   // native routes box clicks through tap
-out.thread = [...document.querySelectorAll('#thread .turn')].map(t => [t.querySelector('.q').textContent, t.querySelector('.a').textContent, t.classList.contains('old')]);
-out.picked = selected(); out.grows = getComputedStyle(tabs()[1]).maxWidth; tabs()[1].click();   // the open tab again: nothing to do
-const over = tabs()[0].getBoundingClientRect(); ui.pointer([over.x + 4, over.y + 4]);
+const c = chat('c', 'Third', [{t:4, q:'C q', a:'C a'}]), d = chat('d', 'Fourth', [{t:5, q:'D q', a:'D a'}]);
+const out = {}, strip = document.getElementById('chats'), th = document.getElementById('thread');
+const selected = () => tabs().map(t => t.getAttribute('aria-selected')), names = () => tabs().map(t => t.textContent);
+const key = (k, el = document) => el.dispatchEvent(new KeyboardEvent('keydown', {key:k, metaKey:k === '[' || k === ']', bubbles:true, cancelable:true}));
+ui.chats({chats:[], current:''}); out.none = strip.hidden;
+ui.chats({chats:[a], current:a.id}); out.onlyOpen = [strip.hidden, selected()];   // "+" gives even one chat somewhere to go
+ui.chats({chats:[b, a], current:''}); out.fresh = [selected(), names().slice(1)];   // b is new: it joins at the end, by "+", which is open
+out.literal = tabs()[0].textContent === a.title && !document.querySelector('#chats img');
+const r = tabs()[0].getBoundingClientRect(); ui.tap([r.x + r.width / 2, r.y + r.height / 2]);   // native routes box clicks through tap
+out.thread = [...th.querySelectorAll('.turn')].map(t => [t.querySelector('.q').textContent, t.querySelector('.a').textContent, t.classList.contains('old')]);
+out.picked = selected(); out.grows = getComputedStyle(tabs()[0]).maxWidth; tabs()[0].click();   // the open tab again: nothing to do
+out.aria = [strip.getAttribute('role'), th.getAttribute('role'), th.getAttribute('aria-labelledby') === tabs()[0].id,
+            tabs().every(t => t.getAttribute('aria-controls') === 'thread'), tabs().map(t => t.tabIndex), tabs()[2].getAttribute('aria-label')];
+ui.chats({chats:[a, b], current:a.id}); out.stays = names().slice(1);   // a follow-up made a the newest: its tab stays where it is
+const over = tabs()[1].getBoundingClientRect(); ui.pointer([over.x + 4, over.y + 4]);
 out.hover = document.getElementById('status').textContent; ui.pointer([]); out.hoverGone = document.getElementById('status').textContent;
-document.dispatchEvent(new KeyboardEvent('keydown', {key:'[', metaKey:true, bubbles:true, cancelable:true}));
-out.left = [selected(), document.querySelector('#thread .q').textContent];
-ui.listen(true); ui.words('Busy'); ui.think(); tabs()[1].click();
+key(']'); out.right = [selected(), th.querySelector('.q').textContent];
+tabs()[1].focus(); key('ArrowRight', tabs()[1]); out.arrows = [document.activeElement.dataset.id];
+key('ArrowRight', document.activeElement); out.arrows.push(document.activeElement.dataset.id);   // past the end: back to the first
+key('End', document.activeElement); out.arrows.push(document.activeElement.dataset.id);
+document.activeElement.click(); out.added = [selected(), th.children.length, document.activeElement === tabs()[2]];   // the keyboard stays on "+"
+tabs()[2].click(); key(']');   // "+" again on an empty box, and ⌘] past the last tab: nothing
+ui.chats({chats:[c, b, a], current:c.id}); ui.chats({chats:[d, c, b], current:d.id}); out.cap = [names(), selected()];   // the oldest leaves, the newest joins the end
+ui.listen(true); ui.words('Busy'); ui.think(); tabs()[0].click();
 out.busy = [selected(), document.getElementById('status').textContent];
 ui.reset(); out.reset = selected();
 return out;
 ''')
         out = got['result']
-        self.assertTrue(out['onlyOpenHidden'])
-        self.assertEqual(out['fresh'], [False, ['false', 'false']])
+        self.assertTrue(out['none'])
+        self.assertEqual(out['onlyOpen'], [False, ['true', 'false']])
+        self.assertEqual(out['fresh'], [['false', 'false', 'true'], ['Second chat', '+']])
         self.assertTrue(out['literal'])
         self.assertEqual(out['thread'], [['Old q1', 'Old one', True], ['Old q2', 'Old two', False]])
-        self.assertEqual(out['picked'], ['false', 'true'])
+        self.assertEqual(out['picked'], ['true', 'false', 'false'])
         self.assertEqual(out['grows'], '40%')   # the open tab gets the room to be read
+        self.assertEqual(out['aria'], ['tablist', 'tabpanel', True, True, [0, -1, -1], 'New chat'])   # one Tab stop: the open tab
+        self.assertEqual(out['stays'], ['Second chat', '+'])
         self.assertEqual([out['hover'], out['hoverGone']], ['Second chat', ''])   # its whole name, as no tooltip shows
-        self.assertEqual(out['left'], [['true', 'false'], 'B q'])
-        self.assertEqual(out['busy'], [['true', 'false'], 'Finish or stop the current answer first'])
-        self.assertEqual(out['reset'], ['false', 'false'])
-        self.assertEqual([p['chat'] for p in got['posts'] if isinstance(p, dict) and 'chat' in p], ['a' * 32, 'b' * 32])
+        self.assertEqual(out['right'], [['false', 'true', 'false'], 'B q'])
+        self.assertEqual(out['arrows'], ['', 'a' * 32, ''])
+        self.assertEqual(out['added'], [['false', 'false', 'true'], 0, True])
+        self.assertEqual(out['cap'], [['Second chat', 'Third', 'Fourth', '+'], ['false', 'false', 'true', 'false']])
+        self.assertEqual(out['busy'], [['false', 'false', 'true', 'false'], 'Finish or stop the current answer first'])
+        self.assertEqual(out['reset'], ['false', 'false', 'false', 'true'])
+        self.assertEqual([p['chat'] for p in got['posts'] if isinstance(p, dict) and 'chat' in p], ['a' * 32, 'b' * 32, ''])
 
     def render(self, script, windowed=False):
         harness = HARNESS.replace('cfg.userContentController.add(h, name: "agents")', 'cfg.userContentController.add(h, name: "c"); cfg.userContentController.add(h, name: "h")')
