@@ -95,7 +95,7 @@ Background agents currently require Claude Code. Codex, Pi and Devin handle fore
 
 ### Chats
 
-Plain questions and answers can be saved in the Agents window: switch to **Chats** at the top. Chats keep only answers, never actions or agent tasks, stay on your Mac, can be renamed, and are never sent back to the AI. Turn saving off in Settings → Memory → Learning → Save chats.
+Each conversation in the box is saved as a chat, and your four newest show as tabs under the box's header, so a chat that ✕ or five minutes away closed is one click back. Click a tab, or press ⌘[ and ⌘], to pick it up where you left off; point at a tab to see its whole name. Atticus reads that chat's recent turns again, so follow-ups work. With Claude, one small Cheapest-model call names each new chat from its first answers, like "React key warning"; a name you give it is never replaced, and chats saved with another AI client, or before naming arrived, keep their first words and are never sent for a name. Chats keep your questions and Atticus's answers, never the commands it ran or agent tasks, and stay on your Mac. An action on its own, like "pause music", starts no chat; in a chat, it joins it. A chat goes back to the AI only when you pick its tab or when it is named. The Agents window keeps them all: switch to **Chats** at the top to read or rename one. Turn saving off in Settings → Memory → Learning → Save chats.
 
 ## Meeting Copilot
 

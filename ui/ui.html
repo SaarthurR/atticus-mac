@@ -38,7 +38,7 @@
   body.fold-morph.fold-away #card { padding: 6px 20px; min-height: 0 !important; }
   #card > :not(#head) { transition: opacity var(--t-base) var(--ease); }
   body.fold-morph.fold-away #card > :not(#head) { opacity: 0; pointer-events: none; }
-  body.folded:not(.fold-morph) :is(#thread, #comp, #pointbar, #mode, #agents-pill, .e, #grip) { display: none !important; }
+  body.folded:not(.fold-morph) :is(#thread, #chats, #comp, #pointbar, #mode, #agents-pill, .e, #grip) { display: none !important; }
   body.folded #fold { opacity: 0; pointer-events: none; }
   body.folded:is(:hover,.hot) #fold, body.folded #fold:focus-visible { opacity: 1; pointer-events: auto; }
   body.folded #status span:empty::before { content: 'Done'; }
@@ -99,7 +99,7 @@
   body.dictate #card { flex-direction: row; align-items: center; justify-content: center; gap: 8px; width: max-content; min-width: 36px; min-height: 36px; margin: 0 auto; padding: 0 12px 0 4px; }
   body.dictate:is(.finishing, .done) #card { padding: 0 4px; }
   body.dictate.said #card { padding: 4px 16px 4px 4px; }
-  body.dictate #head { height: auto; } body.dictate #head > :not(#orb), body.dictate :is(#thread, #comp, #pointbar, .e, #grip) { display: none; }
+  body.dictate #head { height: auto; } body.dictate #head > :not(#orb), body.dictate :is(#thread, #comp, #pointbar, .e, #grip, #chats) { display: none; }
   body.dictate #orb { width: 28px; height: 28px; margin: 0; animation: morph var(--t-slow) var(--ease) both; }
   #dictwave { display: none; }
   body.dictate.hearing #dictwave { display: flex; align-items: center; gap: 2px; width: 43px; height: 28px; flex: none; }
@@ -426,6 +426,12 @@
   #agents-pill[hidden] { display:none; } #agents-pill:is(:hover,.hot) { background:rgba(var(--white-rgb),.12); color:rgb(var(--white-rgb)); } #agents-pill:active { transform:scale(.95); }
   #agents-pill i { flex:none; width:6px; height:6px; border-radius:50%; background:rgb(var(--blue-rgb)); box-shadow:0 0 6px rgba(var(--blue-rgb),.8); animation:pulse 1.8s ease-in-out infinite; }
   #agents-pill.attention i { background:rgb(var(--orange-rgb)); box-shadow:0 0 6px rgba(var(--orange-rgb),.8); }
+  /* chat tabs: the newest saved chats under the header; one click picks that conversation up again */
+  #chats { display:flex; gap:4px; flex:none; margin:-2px 0 4px; } #chats[hidden] { display:none; }
+  #chats button { flex:0 1 auto; min-width:0; max-width:25%; height:22px; padding:0 9px; border:0; border-radius:11px; background:none; color:var(--fg2);
+    font:500 11px -apple-system, system-ui, sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; transition:background var(--t-base), color var(--t-base); }
+  #chats button:is(:hover,.hot) { background:rgba(var(--white-rgb),.07); color:rgb(var(--gray-82-rgb)); }
+  #chats button[aria-selected=true] { flex-shrink:0; max-width:40%; background:rgba(var(--white-rgb),.12); box-shadow:inset 0 0 0 .5px rgba(var(--white-rgb),.12); color:rgb(var(--white-rgb)); }
   /* keycap actions (Raycast-style): label + the key that does it; one blue main action */
   .keys, .ok .keys { display:flex; justify-content:flex-end; align-items:center; gap:6px; margin-top:14px; }
   .ok .keys button, .keys button { flex:none; height:28px; padding:0 6px 0 11px; border-radius:9px; display:inline-flex; align-items:center; gap:7px;
@@ -477,6 +483,7 @@
   <div id="head"><canvas id="orb"></canvas><div id="status"></div><button id="agents-pill" hidden><i></i><span></span></button><div id="mode" role="button" tabindex="0" title="Safe mode is off. Click to turn it on.">Full access</div><button id="fold" title="Minimize answer" aria-label="Minimize answer" aria-expanded="true"><svg viewBox="0 0 16 16"><path d="M3.5 8h9"/></svg></button><div id="x"><svg viewBox="0 0 10 10"><path d="M1 1L9 9M9 1L1 9"/></svg></div></div>
   <div id="updated" role="status" hidden><span></span> · <button type="button">What’s new</button><button type="button" id="updated-box" hidden>Boxes now minimize to a small circle. To keep the bar, turn on More info when minimized in Settings → Box &amp; Display.</button><button type="button" id="updated-ready" hidden>Asks can start faster: turn on Keep Claude ready in Settings → General.</button></div>
   <span id="dictwave" role="img" aria-label="Listening"></span>
+  <div id="chats" role="tablist" aria-label="Chats" hidden></div>
   <div id="thread"></div>
   <svg id="lock" viewBox="0 0 10 13" role="img" aria-label="Locked. Press the shortcut to finish."><path d="M2.5 6V4a2.5 2.5 0 0 1 5 0v2"/><rect x="0" y="5.5" width="10" height="7.5" rx="2"/></svg>
   <i id="check"></i><div class="dn" id="dn" role="status"></div>
@@ -777,10 +784,10 @@
   bar.querySelector('.gotit').onclick = coachDone;
   const markShot = () => { const img = bar.querySelector('img'); return bar.classList.contains('has') && !img.hidden && img.src; };   // the crop the next ask carries into its bubble
   $('mic').onclick = () => { $('ask').value = ''; comp(false); post({ mic: 1 }); };
-  const status = (s, live) => {
+  const status = (s, live, own) => {   // own: the user's words (a chat's name), never translated
     if (s && listening) s = 'Listening…';   // early AI notes never replace it while the user talks
     $('status').className = live ? 'live' : '';
-    $('status').innerHTML = '<span></span>'; $('status').firstChild.textContent = s; window.i18n?.element($('status').firstChild);
+    $('status').innerHTML = '<span></span>'; $('status').firstChild.textContent = s; if (!own) window.i18n?.element($('status').firstChild);
   };
   const enableSafeMode = () => { status('Safe mode on · Settings turns it off'); post({ safe: true }); };
   $('mode').onclick = enableSafeMode;
@@ -1031,6 +1038,30 @@
     answer.onscroll();working=false;clockStop();setState('breathing');status('Done');fit();
   };
   $('agents-pill').onclick=()=>post({agents:true});
+  // Chat tabs: native sends the 4 newest saved chats and which one this box continues (atticus.py's open_chat).
+  let chats = [], openChat = '', hoverTab = null;
+  const chatTabs = () => {
+    const t = $('chats'); t.hidden = !chats.some(c => c.id !== openChat);   // only when there is another chat to go back to
+    t.replaceChildren(...chats.map(c => { const b = document.createElement('button'); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', c.id === openChat); b.textContent = b.title = c.title; b.onclick = () => pickChat(c.id); return b; }));
+    fit(false);
+  };
+  const pickChat = id => {   // native puts its turns back as the AI's context; the box shows its last five, as a live thread keeps
+    const c = chats.find(c => c.id === id); if (!c || id === openChat) return;
+    if (working) return status('Finish or stop the current answer first');
+    if (listening) drop();   // the mic stops, as when clicking into the field
+    post({ chat: id }); openChat = id; miniClear(); clockStop();
+    $('thread').replaceChildren(...c.turns.slice(-5).map((r, i, all) => {
+      const d = document.createElement('div'); d.className = i < all.length - 1 ? 'turn old' : 'turn';
+      d.innerHTML = '<div class="q" title="Click to edit and ask again"></div><div class="steps"></div><div class="a" title="Click to copy this answer"></div>';
+      d.firstChild.textContent = r.q; d.lastChild.dataset.answer = r.a; d.lastChild.append(markdown(r.a)); return d;
+    }));
+    atBottom = true; chatTabs(); fit();
+  };
+  document.addEventListener('keydown', e => {   // ⌘[ ⌘]: the tab to the left or right
+    if (!e.metaKey || e.ctrlKey || e.altKey || (e.key !== '[' && e.key !== ']') || $('chats').hidden) return;
+    const i = chats.findIndex(c => c.id === openChat) + (e.key === ']' ? 1 : -1);
+    e.preventDefault(); pickChat(chats[Math.max(0, Math.min(chats.length - 1, i))].id);
+  }, true);
   document.addEventListener('toggle', () => follow(420), true);   // an answer's fold opened: the box grows with it
   document.addEventListener('click', e => { const a = e.target.closest?.('a[href]'); if (a) { e.preventDefault(); e.stopPropagation(); post({ link: a.href }); } }, true);   // links open in the browser, never in the box
   $('thread').addEventListener('graphresize', () => fit());
@@ -1186,7 +1217,8 @@
       if ($('card').classList.contains('held')) $('card').style.minHeight = Math.min(h, parseFloat($('card').style.minHeight) || 0) + 'px';
       fit(false);
     },
-    reset() { miniClear(); clockStop(); $('thread').innerHTML = ''; $('thread').style.maxHeight = ''; $('card').classList.remove('held'); $('card').style.minHeight = ''; $('card').classList.remove('again'); void $('card').offsetWidth; },
+    chats(v) { chats = v.chats; openChat = v.current; chatTabs(); },
+    reset() { openChat = ''; chatTabs(); miniClear(); clockStop(); $('thread').innerHTML = ''; $('thread').style.maxHeight = ''; $('card').classList.remove('held'); $('card').style.minHeight = ''; $('card').classList.remove('again'); void $('card').offsetWidth; },
     quietListen(on) {   // hands-free: a quiet "Listening..." beside the answer's timer until words arrive
       $('thread').querySelectorAll('.elapsed .hf').forEach(e => e.remove());
       const t = on && [...$('thread').querySelectorAll('.elapsed')].pop();
@@ -1374,7 +1406,7 @@
     },
     draft(t) { $('ask').value = t; comp(true, true); },
     tap([x, y]) {   // a click on the box, not a drag: on the answer = copy it, anywhere else = type
-      const el = document.elementFromPoint(x, y), b = el?.closest('a[href], .ok button, .ok, .pk button, .pk, .rewrite button, .picks button, .rewrite-note button, .upgrade button, .mini-view, .mem-i, .mem-h, .mem, .shot, .graph:not(.pending), #pointbar button, #updated button, .redo, .replay, #fold, #agents-pill, .dn button, .tip .support');
+      const el = document.elementFromPoint(x, y), b = el?.closest('a[href], .ok button, .ok, .pk button, .pk, .rewrite button, .picks button, .rewrite-note button, .upgrade button, .mini-view, .mem-i, .mem-h, .mem, .shot, .graph:not(.pending), #pointbar button, #updated button, .redo, .replay, #fold, #agents-pill, #chats button, .dn button, .tip .support');
       if (el?.closest('#x')) return post({ close: true });   // the drawn ×, hover-grown, reaches past native's × corner
       const field = el?.closest('.ok input, .ok textarea, .pk input, .pk textarea');   // "Something else…": a text field in a card takes the cursor
       if (field) return field.focus();
@@ -1577,6 +1609,11 @@
       const graph = m?.closest('.graph'); $('thread').querySelectorAll('.graph').forEach(g => g.graphHover?.(g === graph ? p : null));
       for (let e = m; e; e = e.parentElement) now.push(e);
       hot.forEach(e => now.includes(e) || e.classList.remove('hot')); now.forEach(e => e.classList.add('hot')); hot = now;
+      const tab = m?.closest('#chats button') || null;   // no tooltips in a panel that never activates: a tab's whole name shows in the status line
+      if (tab !== hoverTab) {
+        if (hoverTab && $('status').textContent === hoverTab.title) status('');
+        hoverTab = tab; if (tab && !working && !listening) status(tab.title, false, true);
+      }
       const choice = m?.closest('#models button'); if (choice) why(choice);
       const text = !x && !!m?.closest('.a:not(.stopped):not(.cancel), .q:not(.empty)');
       if (text !== overText) post({ overText: overText = text });

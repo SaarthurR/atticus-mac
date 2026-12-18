@@ -4495,6 +4495,16 @@ final class App: NSObject, WKScriptMessageHandler {
         now > allowUntil || allowUserApp || now.timeIntervalSince(userSwitch) <= 0.6
     }
     let recent = (Prefs.path as NSString).deletingLastPathComponent + "/recent.jsonl"
+    // A chat tab picked: that saved chat becomes the box conversation again, in remember_turn's rows (app_chat: kept past 10 minutes).
+    func resumeChat(_ id: String) {
+        guard let data = FileManager.default.contents(atPath: (recent as NSString).deletingLastPathComponent + "/chats.json"),
+              let chats = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+              let turns = chats.first(where: { $0["id"] as? String == id })?["turns"] as? [[String: Any]] else { return }
+        let rows = turns.suffix(40).compactMap { try? JSONSerialization.data(withJSONObject: $0.merging(["app_chat": true]) { $1 }) }
+        guard (try? Data(rows.joined(separator: Data([10])) + [10]).write(to: URL(fileURLWithPath: recent), options: .atomic)) != nil else { return }
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: recent)
+        lastDone = Date()   // hidden for under 5 minutes, the box keeps it
+    }
     // ⌘-Tab, a Space swipe and Spotlight never reach a global event monitor, so the guard took them for an app jumping forward and pulled
     // the user back. Hardware ⌘/⌥ releases, clicks and gestures in the last second mean the user switched; plain typing does not.
     // Letting go of Atticus's own ⌃⌥ shortcut is a modifier change too, so one within 0.6 s of that release is not a switch.
@@ -5071,6 +5081,7 @@ final class App: NSObject, WKScriptMessageHandler {
             if let id = b["agentLater"] as? String { agentsUI.dismissPing(id) }
             if let id = b["agentConnect"] as? String { NSWorkspace.shared.open(URL(string:"https://claude.ai/settings/connectors")!); agentsUI.dismissPing(id) }
             if b["agents"] != nil { agentsUI.openView() }
+            if let id = b["chat"] as? String { resumeChat(id) }
             if b["setup"] != nil { onboarding.open() }
             if b["workerRetry"] != nil, !busy { pinned = false; typed(text, keep: true) }
             if b["resume"] != nil {
@@ -5111,7 +5122,7 @@ final class App: NSObject, WKScriptMessageHandler {
             if b["pointCoached"] != nil { Prefs.set("pointCoached", true) }
             if b["mic"] != nil && (!busy || retryOffer) && (!engine.isRunning || quietFollowUp) { if quietFollowUp { hush() }; clickMicrophone() }
             if let on = b["autoMinimize"] as? Bool { Atticus.settings.apply("autoMinimize", on); Atticus.settings.push() }
-            if b["ready"] != nil { js("autoMinimize", Prefs.bool("autoMinimize")); js("tiny", !Prefs.bool("fullFold")); pageReady = true; if panel.isVisible && !pillOn { let n = Updater.takeNotice(); js("updated", n); if !n.isEmpty && !Prefs.bool("keepReady") { js("readyNote") } }; js("size", Prefs.num("boxH")); if Prefs.bool("tips") && !Prefs.bool("pointCoached") { js("pointCoach") } }
+            if b["ready"] != nil { js("autoMinimize", Prefs.bool("autoMinimize")); js("tiny", !Prefs.bool("fullFold")); pageReady = true; if panel.isVisible && !pillOn { let n = Updater.takeNotice(); js("updated", n); if !n.isEmpty && !Prefs.bool("keepReady") { js("readyNote") } }; js("size", Prefs.num("boxH")); agentsUI.send(["action":"chats"]); if Prefs.bool("tips") && !Prefs.bool("pointCoached") { js("pointCoach") } }
             if b["safe"] != nil { Prefs.set("safe", true); js("mode", true); Atticus.settings.push() }
             if let m = b["model"] as? String {   // picked in the box: the same setting Settings shows; a worker warmed on the old model goes
                 Atticus.settings.apply(Prefs.str("apiBase").isEmpty || Prefs.str("client") == "codex" ? "routing" : "apiModel", m); Atticus.settings.push()
@@ -6902,7 +6913,9 @@ final class AgentPanels: NSObject, WKScriptMessageHandler, NSWindowDelegate {
             if rows.values.contains(where:Self.lingers) { ensureShelf(preload:true) }
             js("shelf","list",sorted); js("view","list",sorted); js("view","named",named)
         } else if kind == "chats" {
-            js("view","chats",event["chats"] as? [[String:Any]] ?? [])
+            let chats = event["chats"] as? [[String:Any]] ?? []
+            js("view","chats",chats)
+            app.js("chats", ["chats": Array(chats.prefix(4)), "current": event["current"] as? String ?? ""])   // the box's chat tabs
         } else if kind == "open", let path = event["path"] as? String {
             let url = URL(fileURLWithPath:path); app.allowUntil = Date().addingTimeInterval(3); app.allowUserApp = true
             if event["reveal"] as? Bool == false { NSWorkspace.shared.open(url) } else { NSWorkspace.shared.activateFileViewerSelecting([url]) }

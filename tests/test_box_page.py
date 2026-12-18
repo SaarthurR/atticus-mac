@@ -300,6 +300,39 @@ return [r.bottom - 2, document.getElementById('comp').classList.contains('open')
         self.assertIn({'close': True}, got['posts'])
         self.assertIn('if b["close"] != nil { close(clear: true) }', (ROOT / 'Atticus.swift').read_text())
 
+    def test_chat_tabs_switch_the_thread_and_wait_for_a_running_answer(self):
+        got = self.render(r'''
+const chat = (id, title, turns) => ({id: id.repeat(32), title, turns}), tabs = () => [...document.querySelectorAll('#chats button')];
+const a = chat('a', '<img src=x onerror=alert(1)>', [{t:1, q:'Old q1', a:'Old **one**'}, {t:2, q:'Old q2', a:'Old two'}]), b = chat('b', 'Second chat', [{t:3, q:'B q', a:'B answer'}]);
+const out = {}, selected = () => tabs().map(t => t.getAttribute('aria-selected'));
+ui.chats({chats:[a], current:a.id}); out.onlyOpenHidden = document.getElementById('chats').hidden;
+ui.chats({chats:[b, a], current:''}); out.fresh = [document.getElementById('chats').hidden, selected()];
+out.literal = tabs()[1].textContent === a.title && !document.querySelector('#chats img');
+const r = tabs()[1].getBoundingClientRect(); ui.tap([r.x + r.width / 2, r.y + r.height / 2]);   // native routes box clicks through tap
+out.thread = [...document.querySelectorAll('#thread .turn')].map(t => [t.querySelector('.q').textContent, t.querySelector('.a').textContent, t.classList.contains('old')]);
+out.picked = selected(); out.grows = getComputedStyle(tabs()[1]).maxWidth; tabs()[1].click();   // the open tab again: nothing to do
+const over = tabs()[0].getBoundingClientRect(); ui.pointer([over.x + 4, over.y + 4]);
+out.hover = document.getElementById('status').textContent; ui.pointer([]); out.hoverGone = document.getElementById('status').textContent;
+document.dispatchEvent(new KeyboardEvent('keydown', {key:'[', metaKey:true, bubbles:true, cancelable:true}));
+out.left = [selected(), document.querySelector('#thread .q').textContent];
+ui.listen(true); ui.words('Busy'); ui.think(); tabs()[1].click();
+out.busy = [selected(), document.getElementById('status').textContent];
+ui.reset(); out.reset = selected();
+return out;
+''')
+        out = got['result']
+        self.assertTrue(out['onlyOpenHidden'])
+        self.assertEqual(out['fresh'], [False, ['false', 'false']])
+        self.assertTrue(out['literal'])
+        self.assertEqual(out['thread'], [['Old q1', 'Old one', True], ['Old q2', 'Old two', False]])
+        self.assertEqual(out['picked'], ['false', 'true'])
+        self.assertEqual(out['grows'], '40%')   # the open tab gets the room to be read
+        self.assertEqual([out['hover'], out['hoverGone']], ['Second chat', ''])   # its whole name, as no tooltip shows
+        self.assertEqual(out['left'], [['true', 'false'], 'B q'])
+        self.assertEqual(out['busy'], [['true', 'false'], 'Finish or stop the current answer first'])
+        self.assertEqual(out['reset'], ['false', 'false'])
+        self.assertEqual([p['chat'] for p in got['posts'] if isinstance(p, dict) and 'chat' in p], ['a' * 32, 'b' * 32])
+
     def render(self, script, windowed=False):
         harness = HARNESS.replace('cfg.userContentController.add(h, name: "agents")', 'cfg.userContentController.add(h, name: "c"); cfg.userContentController.add(h, name: "h")')
         harness = harness.replace('?["action"] as? String == "ready"', '?["ready"] != nil')
