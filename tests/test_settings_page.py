@@ -455,7 +455,7 @@ return {lines,translated,fits};
     def test_pi_client_explains_its_provider_and_hides_claude_models(self):
         out = self.page("""st.load({prefs:{client:'pi',hotkeyLabel:'⌃⌥Space'}});
             const model=document.querySelector('[data-k=model]').closest('.row');
-            return [$('brainlede').textContent,$('clientwhy').textContent,model.hidden,$('planname').textContent,$('safenote').textContent,$('agentsettings').hidden];""")
+            return [$('brainlede').textContent,$('clientwhy').textContent,model.hidden,$('planname').textContent,$('safenote').title,$('agentsettings').hidden];""")
         lede, why, hidden, plan, safety, agents_hidden = out['result']
         self.assertIn('selected in Pi', lede)
         self.assertIn('local models', why)
@@ -467,7 +467,7 @@ return {lines,translated,fits};
     def test_codex_client_explains_its_plan_and_hides_claude_models(self):
         out = self.page("""st.load({prefs:{client:'codex',hotkeyLabel:'⌃⌥Space'}});
             const model=document.querySelector('[data-k=model]').closest('.row');
-            return [$('brainlede').textContent,$('clientwhy').textContent,model.hidden,$('planname').textContent,$('safenote').textContent,$('agentsettings').hidden,$('server').hidden,
+            return [$('brainlede').textContent,$('clientwhy').textContent,model.hidden,$('planname').textContent,$('safenote').title,$('agentsettings').hidden,$('server').hidden,
                     document.querySelector('[data-k=client] [data-v=codex]').classList.contains('on')];""")
         self.assertEqual(out['result'], ['Atticus thinks with Codex, on your ChatGPT plan.', 'Your ChatGPT plan, through the Codex CLI.', True, 'Codex',
                                          'Every Codex command waits for approval. File-edit, MCP and subagent tools stay off.', True, True, True])

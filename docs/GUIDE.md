@@ -95,7 +95,7 @@ Background agents currently require Claude Code. Codex, Pi and Devin handle fore
 
 ### Chats
 
-Plain questions and answers can be saved in the Agents window: switch to **Chats** at the top. Chats keep only answers, never actions or agent tasks, stay on your Mac, can be renamed, and are never sent back to the AI. Turn saving off in Settings → Memory → Learning → Save chats.
+Click the history icon beside minimize to open **Chats**. Choose **New chat** to start fresh, or pick one of your four most recent conversations to continue it. A checkmark marks the current chat. With the box focused, ⌘[ moves to an older chat and ⌘] moves forward. With Claude, Haiku names each new chat from its first question and answer, like "React key warning"; a name you give it is never replaced, and chats saved with another AI client, or before naming arrived, keep their first words and are never sent for a name. Chats keep your questions and Atticus's answers, never the commands it ran or agent tasks, and stay on your Mac. An action on its own, like "pause music", starts no chat; in a chat, it joins it. Reopening a chat includes its recent messages with your next ask. The Agents window keeps them all: switch to **Chats** at the top to read or rename one. Turn saving off in Settings → Memory → Learning → Save chats.
 
 ## Meeting Copilot
 

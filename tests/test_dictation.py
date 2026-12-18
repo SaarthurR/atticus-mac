@@ -443,7 +443,9 @@ for (available, locales) in [(true, [Locale]()), (false, [en]), (true, [en])] {
         self.assertIn('if whisper { pcm.append(buf) } else { self?.speechInputs?.yield(AnalyzerInput(buffer: buf)) }', start)
         self.assertIn('if whisper { whisperTick(listeningID) }', start)   # live words, and long segments close on a pause
         prepare = source[source.index('    func prepareSpeech()'):source.index('    var text =')]
-        self.assertLess(prepare.index('Whisper.shared.warm(); return'), prepare.index('AssetInventory'))
+        self.assertLess(prepare.index('if Prefs.str("speechModel") == "whisper" { return }'), prepare.index('AssetInventory'))
+        self.assertNotIn('Whisper.shared.warm()', prepare)
+        self.assertLess(start.index('engine.start(device,'), start.index('Whisper.shared.warm()'))
 
     def test_whisper_results_from_an_old_listen_are_dropped(self):
         source = (ROOT / 'Atticus.swift').read_text()
@@ -454,7 +456,7 @@ for (available, locales) in [(true, [Locale]()), (false, [en]), (true, [en])] {
         self.assertIn('await prev?.value', tick)   # final passes stay in order
         stop = source[source.index('    func stop()', source.index('final class App')):source.index('    func applyReplacement(')]
         self.assertIn('engine.stop { inputs?.finishAll(); whisperFlush?(); drained.leave() }', stop)
-        self.assertIn('min(15, 4 + 0.15 * (whisperAudio.seconds + whisperQueued))', stop)
+        self.assertIn('Whisper.shared.stop(ifCurrent: loading)', stop)
         self.assertLess(stop.index('if whisperListen'), stop.index('Finalizing can hang'))
 
     def test_whisper_release_keeps_recording_before_draining_and_finalizing(self):
@@ -462,7 +464,6 @@ for (available, locales) in [(true, [Locale]()), (false, [en]), (true, [en])] {
         stop = source[source.index('    func stop()', source.index('final class App')):source.index('    func applyReplacement(')]
         self.assertIn('!whisperReleasing', stop)  # repeated key-up/timer stops cannot submit twice
         self.assertIn('whisperReleasing = whisperListen && !clickTalk && !toggleTalk', stop)
-        self.assertIn('if whisperReleasing { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: stopMic) }', stop)
         self.assertIn('else { stopMic() }', stop)  # Whisper click/toggle keep their immediate stop; Apple now has a tail
         self.assertLess(stop.index('guard let self, self.listenID == id'), stop.index('engine.stop'))
         self.assertIn('engine.stop { inputs?.finishAll(); whisperFlush?(); drained.leave() }', stop)
@@ -477,7 +478,7 @@ for (available, locales) in [(true, [Locale]()), (false, [en]), (true, [en])] {
         import shutil, subprocess, tempfile
         if not shutil.which('swift'): self.skipTest('no swift')
         source = (ROOT / 'Atticus.swift').read_text()
-        fn = source[source.index('    static func echo('):source.index('    static func wav(')]
+        fn = source[source.index('    static func echo('):source.index('    static func finalText(')]
         code = 'enum Whisper {\n' + fn + '}\n' + '''
 let p = "Atticus, Saarth, AppCleaner, App Store, Apps, Open Ledger, Safari"
 assert(Whisper.echo("App, open.", prompt: p))
@@ -747,6 +748,7 @@ if (state() !== 'finishing' || dn.textContent) fail('a new release kept the last
         # Oct 20, 2026: a dictation's hidden turn marked the box's answer old (grey) though no new ask happened
         page = self.page
         helper = page[page.index('  const dictateMode ='):page.index('\n  };', page.index('  const dictateMode =')) + 5]
+        helper += page[page.index('  const levels ='):page.index('  const pill =', page.index('  const listenWave ='))]
         methods = page[page.index('    dictate(on) {'):page.index('    locked(on)')] + page[page.index('    listen(mode) {'):page.index('    level(v) {')]
         script = r'''
 const set = () => { const s = new Set(); return { add: (...c) => c.forEach(x => s.add(x)), remove: (...c) => c.forEach(x => s.delete(x)), toggle: (c, on) => on ? s.add(c) : s.delete(c), contains: c => s.has(c) }; };
@@ -756,6 +758,7 @@ const document = { body: { classList: set() }, createElement: node }, card = { c
 const $ = id => id === 'thread' ? thread : id === 'card' ? card : { children: [], value: '', style: {} };
 let shown = [];
 const foldBox = () => {}, miniClear = () => {}, clockStop = () => {}, comp = () => {}, markShot = () => '', setState = s => shown.push(s), status = () => {}, fit = () => {}, pill = () => {};
+const closeHistory = () => {}, part = () => kids.at(-1)?.firstChild;
 let hover, listening, working, boost, atBottom, drawingThisTurn;
 ''' + helper + r'''
 const ui = {

@@ -40,3 +40,48 @@
   --key-top: rgb(var(--gray-23-rgb)); --key-bot: rgb(var(--gray-17-rgb)); --key-edge: rgba(var(--black-rgb),.55);
   --glow: rgba(var(--glow-dark-rgb),.22); --field: rgba(var(--white-rgb),.07);
 } }
+
+/* The same nine samples in the voice box, dictation pill and setup demo.
+   On release the same bars settle into one low, traveling ripple. */
+.q.empty:is(.hear, .tail) {
+  display: flex; align-items: center; justify-content: center; gap: 2.5px;
+  width: 47px; height: 22px; box-sizing: content-box;
+  background: rgba(var(--white-rgb),.105);
+  box-shadow: inset 0 0 0 .5px rgba(var(--white-rgb),.16), inset 0 1px 5px rgba(var(--white-rgb),.04);
+}
+.q.empty:is(.hear, .tail)::after { display: none; }
+:is(.q.empty, :where(#dictwave)) > i {
+  display: block; flex: none; width: 3px; height: 3px; border-radius: 4px;
+  background: currentColor; color: rgb(var(--white-rgb));
+  box-shadow: 0 0 5px rgba(var(--white-rgb),.13);
+  transition: opacity 160ms var(--ease), transform 200ms var(--ease);
+}
+/* Keep the flex row still. The compositor interpolates between audio samples. */
+#dictwave > i {
+  height: 6px; transform: scaleY(.5); transition: transform 40ms ease-out;
+}
+body.hearing #dictwave > i {
+  will-change: transform;
+}
+:is(.q.empty, :where(#dictwave)) > i:is(:nth-child(1), :nth-child(9)) { opacity: .60; }
+:is(.q.empty, :where(#dictwave)) > i:is(:nth-child(2), :nth-child(8)) { opacity: .78; }
+.q.empty.tail > i {
+  height: 6px !important; opacity: .55;
+  animation: voiceRipple 1.25s ease-in-out infinite;
+}
+.q.empty.tail > i:nth-child(2) { animation-delay: 55ms; }
+.q.empty.tail > i:nth-child(3) { animation-delay: 110ms; }
+.q.empty.tail > i:nth-child(4) { animation-delay: 165ms; }
+.q.empty.tail > i:nth-child(5) { animation-delay: 220ms; }
+.q.empty.tail > i:nth-child(6) { animation-delay: 275ms; }
+.q.empty.tail > i:nth-child(7) { animation-delay: 330ms; }
+.q.empty.tail > i:nth-child(8) { animation-delay: 385ms; }
+.q.empty.tail > i:nth-child(9) { animation-delay: 440ms; }
+@keyframes voiceRipple {
+  0%, 64%, 100% { transform: scaleY(.72); opacity: .48; }
+  32% { transform: scaleY(2.1); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.q.empty, #dictwave) > i { transition: none; }
+  .q.empty.tail > i { animation: none; }
+}

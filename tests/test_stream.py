@@ -322,6 +322,7 @@ ui.line('… '+long(6));const first=a.words(),delays=first.map(w=>w.style.animat
 check(first.length===5&&first.every(w=>w.className==='w')&&delays[0]==='0ms','the first words fade in');
 check(thread.scrollTop===0&&atBottom,'a short answer: nothing to scroll');
 glided.length=0;now=1000;ui.line('… '+long(20));const next=a.words();
+check(next.every(w=>parseFloat(w.style.animationDelay)<=180),'incoming text never queues over 180ms');
 check(first.every((w,i)=>next[i]===w&&w.style.animationDelay===delays[i]),'words on screen keep their nodes and are not animated again');
 check(next.length===19&&next[5].style.animationDelay==='0ms'&&next.slice(5).every(w=>w.className==='w'),'only the new words fade in');
 check(thread.scrollTop===100&&!atBottom,'a full box stops at the start of the answer, not the bottom');
@@ -412,7 +413,7 @@ lines.forEach((l,k)=>{now=k*25;ui.line(l);
 const all=boxes(a).map(b=>b.nodeName+'.'+b.className).join();
 check(['UL.','OL.','DIV.h','PRE.','CODE.','TD.'].every(b=>all.includes(b))&&units(a).some(u=>u.namespaceURI),'every kind of block was there: '+all);
 ''')
-        self.assertIn('.turn > .a :is(li, pre, code, th, td) { animation: word 560ms ease-out both; }', (ROOT / 'ui' / 'ui.html').read_text())   # the word fade; Reduce Motion keeps only its opacity
+        self.assertIn('.turn > .a :is(li, pre, code, th, td) { animation: word 240ms ease-out both; }', (ROOT / 'ui' / 'ui.html').read_text())   # the word fade; Reduce Motion keeps only its opacity
 
 
 if __name__ == '__main__':

@@ -41,12 +41,13 @@ class UIReviewFixTests(unittest.TestCase):
     def test_native_clicks_reach_try_again_the_agents_pill_and_pill_buttons(self):
         tap = self.box[self.box.index('    tap([x, y])'):self.box.index('    size(h)')]
         node(self, r'''let clicked = '';
+const historyList = {hidden:true};
 const make = key => { const el = { closest: s => s.split(', ').includes(key) ? el : null, click() { clicked = key; } }; return el; };
 let folded = false, dictating = false; const foldedOrFolding = () => folded;
 const document = { elementFromPoint: () => current, body: { classList: { contains: c => c === 'dictate' && dictating } } }; let current;
 const $ = () => ({ classList: { contains: () => false }, value: '' }), drop = () => { clicked = 'typing'; }, comp = () => { clicked = 'typing box'; }, post = () => {}, status = () => {}, fit = () => {};
 const ui = {''' + tap + r'''};
-for (const key of ['.redo', '#agents-pill', '.dn button']) { current = make(key); clicked = ''; ui.tap([0, 0]); if (clicked !== key) { console.error(key + ' opened the ' + clicked); process.exit(1); } }
+for (const key of ['.redo', '#agents-pill', '#history button', '.dn button']) { current = make(key); clicked = ''; ui.tap([0, 0]); if (clicked !== key) { console.error(key + ' opened the ' + clicked); process.exit(1); } }
 dictating = true; current = make('.dn'); clicked = ''; ui.tap([0, 0]); if (clicked) { console.error('a click on the dictation pill opened the ' + clicked); process.exit(1); }
 ''')
 
@@ -248,14 +249,17 @@ ui.rewrite(['Hi Dana,', 'draft', true]); if (placed !== 'above the timer') { con
         methods = self.box[self.box.index('    hold(h)'):self.box.index('    respond(text)')]
         self.assertIn('const chrome = c.offsetHeight - t.offsetHeight', methods)
         self.assertNotIn('h - 26', methods)
-        node(self, r'''const classes = new Set(), card = {offsetHeight: 246, style: {minHeight: '', getPropertyValue: () => '700'}, classList: {add: x => classes.add(x), remove: x => classes.delete(x)}};
-const thread = {offsetHeight: 120, style: {}}, nodes = {card, thread}, $ = id => nodes[id], sent = [], post = x => sent.push(x);
+        node(self, r'''const classes = new Set(), card = {offsetHeight: 246, style: {minHeight: '', getPropertyValue: () => '700', setProperty(k,v){ this[k] = v; }}, classList: {add: x => classes.add(x), remove: x => classes.delete(x)}};
+const thread = {offsetHeight: 120}, history = {hidden:true, offsetHeight:0}, nodes = {card, thread, history}, $ = id => nodes[id], sent = [], post = x => sent.push(x);
 let fitted = 0; const fit = () => fitted++;
 const ui = {''' + methods + r'''};
 ui.hold(500);
-if (!classes.has('held') || card.style.minHeight !== '500px' || thread.style.maxHeight !== '374px' || sent[0].boxH !== 374) process.exit(1);
+if (!classes.has('held') || card.style.minHeight !== '500px' || card.style['--content-height'] !== '374px' || sent[0].boxH !== 374) process.exit(1);
 ui.resizeDone();
 if (classes.has('held') || card.style.minHeight || fitted !== 2) process.exit(2);
+history.hidden = false; history.offsetHeight = 120; thread.offsetHeight = 0;
+ui.hold(500);
+if (sent[1].boxH !== 374) process.exit(3);
 ''')
         mouse_up = self.swift[self.swift.index('            default:', self.swift.index('var sizing:')):self.swift.index('            return nil', self.swift.index('            default:', self.swift.index('var sizing:')))]
         self.assertIn('js("resizeDone")', mouse_up)

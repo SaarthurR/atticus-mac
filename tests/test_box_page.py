@@ -234,6 +234,20 @@ return out;
         self.assertTrue(r['cleared'])
         self.assertEqual([p for p in got['posts'] if isinstance(p, dict) and p.get('updateBox')], [{'updateBox': True}])
 
+    def test_release_tip_follows_available_chats_and_clears_with_notice(self):
+        got = self.render(r"""
+const tip = document.getElementById('updated-tip');
+ui.updated('2.1.6'); ui.readyNote();
+const first = tip.textContent, only = !tip.hidden && document.getElementById('updated-ready').hidden;
+ui.chats({chats:[{id:'a', title:'First', turns:[]}], current:''});
+const changed = !!first && !!tip.textContent && tip.textContent !== first;
+ui.chats({chats:[],current:''});
+const restored = tip.textContent === first;
+ui.updated('');
+return [only,changed,restored,tip.hidden];
+""", width=340)
+        self.assertEqual(got['result'], [True,True,True,True])
+
     def test_ready_note_shows_only_when_asked_and_opens_general(self):
         got = self.render(r'''
 const line = document.getElementById('updated-ready'), out = {};
@@ -300,11 +314,92 @@ return [r.bottom - 2, document.getElementById('comp').classList.contains('open')
         self.assertIn({'close': True}, got['posts'])
         self.assertIn('if b["close"] != nil { close(clear: true) }', (ROOT / 'Atticus.swift').read_text())
 
-    def render(self, script, windowed=False):
-        harness = HARNESS.replace('cfg.userContentController.add(h, name: "agents")', 'cfg.userContentController.add(h, name: "c"); cfg.userContentController.add(h, name: "h")')
+    def test_history_menu_and_shortcuts_wait_for_native_context(self):
+        got = self.render(r'''
+const out = {}, history = document.getElementById('chats'), th = document.getElementById('thread');
+const a = {id:'a',title:'<img src=x> Really long conversation title',turns:[{q:'Old question',a:'Old **answer**'}]};
+const b = {id:'b',title:'Second chat',turns:[{q:'Other question',a:'Other answer'}]};
+const key = key => document.dispatchEvent(new KeyboardEvent('keydown', {key,metaKey:true,bubbles:true,cancelable:true}));
+ui.chats({chats:[],current:''}); out.hidden = history.hidden;
+const start = th.offsetTop;
+ui.chats({chats:[b,a],current:''});
+out.compact = !history.hidden && th.offsetTop === start && !document.body.textContent.includes(a.title);
+ui.agentCount(2); ui.mode(false);
+const r = history.getBoundingClientRect();
+out.fits = r.right <= document.getElementById('fold').getBoundingClientRect().left &&
+  document.getElementById('x').getBoundingClientRect().right <= document.getElementById('card').getBoundingClientRect().right;
+ui.tap([r.x+r.width/2,r.y+r.height/2]);
+const list = document.getElementById('history');
+out.labels = [...list.children].map(b=>b.textContent);
+out.safe = !list.querySelector('img') && !list.hidden;
+list.firstChild.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true,cancelable:true}));
+out.focus = document.activeElement === list.lastChild;
+list.lastChild.click(); out.pending = th.children.length;
+ui.chatOpened('a'); out.answer = th.querySelector('.a').textContent;
+key(']'); ui.chatOpened('b'); out.follow = th.querySelector('.q').textContent;
+history.click(); out.current = list.querySelector('[aria-current=true]').textContent;
+out.escaped = ui.graphShrink() && list.hidden && th.querySelector('.q').textContent === 'Other question';
+history.click(); list.firstChild.click(); ui.chatOpened(''); out.clear = th.children.length;
+ui.listen(true); ui.words('Busy'); ui.think(); history.click();
+out.busy = document.getElementById('status').textContent;
+ui.chats({chats:[],current:''}); key('[');
+return out;
+''', width=340)
+        self.assertEqual(got['result'], dict(hidden=True, compact=True, fits=True, pending=0, answer='Old answer',
+                                            labels=['New chat','Second chat','<img src=x> Really long conversation title'],
+                                            focus=True, safe=True, current='Second chat', escaped=True,
+                                            follow='Other question', clear=0, busy='Finish or stop the current answer first'))
+        self.assertEqual([p['chat'] for p in got['posts'] if isinstance(p, dict) and 'chat' in p], ['a','b',''])
+
+    def test_box_reflows_with_history_open_and_keeps_the_dragged_height(self):
+        got = self.render(r'''
+const el = id => document.getElementById(id), list = el('history'), th = el('thread'), card = el('card');
+const settle = () => document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).forEach(a => a.finish());
+const chats = Array.from({length:4},(_,i)=>({id:String(i),title: i ? 'Plan für die nächste Projektbesprechung und Rückfragen' : '長'.repeat(120),
+                                         turns:[{q:'Q',a:'A long answer. '.repeat(150)}]}));
+ui.size(420); ui.chats({chats,current:''}); ui.agentCount(3); ui.mode(false);
+ui.models({list:['balanced','cheapest','capable'],pick:'balanced'}); ui.hover(true);
+el('model').textContent = 'Sehr langer Modellname'; settle();
+const icon = el('chats').getBoundingClientRect();
+ui.tap([icon.x+12,icon.y+12]); settle();
+const results = [], check = (name,condition) => { if (!condition) results.push([name,innerWidth]); };
+check('pointer did not take focus', !list.hidden && !list.contains(document.activeElement));
+const tick = () => new Promise(resolve=>setTimeout(resolve,25));
+for (const width of [340,420,500,900,340]) {
+  webkit.messageHandlers.c.postMessage({fixtureWidth:width});
+  for(let i=0;i<40 && innerWidth!==width;i++) await tick();
+  await tick(); settle();
+  check('viewport',innerWidth===width);
+  check('header',el('head').scrollWidth<=el('head').clientWidth+1);
+  check('list',list.scrollWidth<=list.clientWidth+1 && [...list.children].every(b=>b.scrollWidth<=b.clientWidth+1));
+  check('composer',el('ask').offsetWidth>80 && el('mic').getBoundingClientRect().right<=card.getBoundingClientRect().right);
+  const chrome = card.offsetHeight-list.offsetHeight;
+  ui.hold(chrome+92); ui.resizeDone(); settle();
+  check('height',list.offsetHeight===92 && list.scrollHeight>list.clientHeight);
+  list.scrollTop=list.scrollHeight;
+  check('last reachable',list.lastChild.getBoundingClientRect().bottom<=list.getBoundingClientRect().bottom+1);
+  ui.chatOpened('0'); el('chats').click(); settle();
+  check('restored thread',th.offsetHeight===92);
+  ui.reset(); ui.chatOpened('0'); settle();
+  check('reset retains height',th.offsetHeight===92);
+  el('chats').click(); settle();
+  check('keyboard opens first row',document.activeElement===list.firstChild && list.scrollTop===0);
+  ui.size(420); settle();
+}
+return results;
+''', windowed=True)
+        self.assertEqual(got['result'], [])
+
+    def render(self, script, windowed=False, width=260):
+        harness = HARNESS.replace('width: 260,', f'width: {width},').replace('cfg.userContentController.add(h, name: "agents")', 'cfg.userContentController.add(h, name: "c"); cfg.userContentController.add(h, name: "h")')
         harness = harness.replace('?["action"] as? String == "ready"', '?["ready"] != nil')
         self.assertEqual(harness.count('name: "c"') + harness.count('["ready"] != nil'), 2)   # the shelf harness, pointed at the box's bridge
         if windowed:   # timers and smooth scrolling run only in a window on a display, so it is VM only
+            harness = harness.replace('posts.append(m.body)', '''
+        if let width = (m.body as? [String:Any])?["fixtureWidth"] as? NSNumber {
+            web.window?.setContentSize(NSSize(width: width.doubleValue, height: 640)); return
+        }
+        posts.append(m.body)''')
             anchor = 'h.web.loadHTMLString('
             harness = harness.replace(anchor, 'h.web.frame = NSRect(x: 0, y: 0, width: 380, height: 640)\n'
                                       'let win = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 380, height: 640), styleMask: .borderless, backing: .buffered, defer: false)\n'
@@ -491,19 +586,105 @@ return {quiet, timeout, gone: document.querySelectorAll('.hf').length, words: th
         self.assertEqual(got['gone'], 0)
         self.assertEqual(got['words'], 'And these words')
 
-    def test_first_partial_renders_while_still_listening(self):
+    def test_partial_speech_revises_in_place_until_confirmed_or_cancelled(self):
         got = self.render(r"""
+ui.listen(); ui.partial('find <img> a train');
+const q = document.querySelector('#thread .q'), draft = q.firstChild;
+const literal = q.textContent === 'find <img> a train' && !q.querySelector('img');
+ui.partial('find a train to Rome');
+const revised = draft === q.firstChild && q.textContent === 'find a train to Rome';
+ui.think('Transcribing…'); ui.tail(true); ui.partial('late');
+const waiting = q.textContent;
+ui.tail(false); ui.words('Find a train to Rome.'); ui.partial('too late');
+const final = [q.textContent, q.childElementCount];
+ui.finished(); ui.listen(); ui.partial('cancel this draft'); ui.stopped('Stopped listening');
+const cancelled = !document.getElementById('thread').textContent.includes('cancel this draft');
+ui.listen('dict'); ui.partial('private dictation');
+return {literal, revised, waiting, final, cancelled, private: !document.body.textContent.includes('private dictation')};
+""")
+        self.assertEqual(got['result'], dict(literal=True, revised=True, waiting='find a train to Rome',
+                                             final=['Find a train to Rome.', 0], cancelled=True, private=True))
+
+    def test_only_revising_words_shimmer_once(self):
+        got = self.render(r"""
+ui.listen(); ui.partial('take the blue');
+const q = document.querySelector('#thread .q');
+const parts = () => [q.firstChild.data, q.lastChild.textContent];
+ui.partial('take the train');
+const before = parts(), tail = q.lastChild;
+ui.partial('take the train');
+const once = tail === q.lastChild && getComputedStyle(tail).animationIterationCount === '1';
+ui.partial('take the train home');
+const longer = parts();
+ui.partial('take a cab');
+return [before, once, longer, parts(), document.getElementById('cBR').offsetWidth];
+""")
+        self.assertEqual(got['result'], [['take the', ' train'], True, ['take the train', ' home'], ['take', ' a cab'], 24])
+
+    def test_live_meter_stays_below_revising_text_and_releases_the_field(self):
+        got = self.render(r"""
+const el = id => document.getElementById(id), meter = el('dictwave'), comp = el('comp');
+const settle = () => document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).forEach(a => a.finish());
+const centered = () => {
+  const r = meter.getBoundingClientRect(), c = el('card').getBoundingClientRect();
+  return meter.offsetHeight > 0 && comp.offsetHeight === 0 && Math.abs(r.left+r.right-c.left-c.right)<1 &&
+    r.top >= el('thread').getBoundingClientRect().bottom && r.bottom <= c.bottom;
+};
+ui.size(80); ui.listen(); ui.keys(true); ui.hover(true); ui.level(.1); settle();
+const before = centered(), bar = meter.children[4], low = bar.getBoundingClientRect().height;
+ui.partial('Show my'); ui.partial('Show me ' + 'the corrected phrase '.repeat(22)); ui.level(.95); settle();
+const during = centered() && el('thread').scrollHeight > el('thread').clientHeight && bar.getBoundingClientRect().height>low;
+ui.think('Transcribing…'); ui.tail(true); settle();
+const released = meter.offsetHeight===0 && comp.offsetHeight>0;
+ui.tail(false); ui.words('Show me the corrected phrase.'); ui.finished();
+ui.listen(); ui.partial('Cancel me'); ui.stopped('Stopped listening');
+return [before,during,released,!meter.offsetHeight];
+""", width=340)
+        self.assertEqual(got['result'], [True, True, True, True])
+
+    def test_live_meter_responds_to_soft_speech_and_loud_accents(self):
+        got = self.render(r"""
+const meter = document.getElementById('dictwave'), center = meter.children[4];
+const read = v => {
+  ui.level(v);
+  document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).forEach(a => a.finish());
+  return center.getBoundingClientRect().height;
+};
 ui.listen();
+const quiet = read(.01), soft = read(.08);
+ui.partial('Testing the mic');
+const normal = read(.22);
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+await wait(160);
+const gap = read(0);
+read(2);
+await wait(120);
+const loud = read(1), accent = read(2);
+ui.listen('dict');
+const pill = read(2);
+return [soft > quiet + 9, normal > soft + 10, gap < 5, accent > loud + 8,
+        accent <= 44, pill > 15 && pill <= meter.offsetHeight];
+""")
+        self.assertEqual(got['result'], [True] * 6)
+
+    def test_voice_wave_then_confirmed_text(self):
+        got = self.render(r"""
+ui.listen(); ui.level(.65);
+const q = document.querySelector('#thread .turn:last-child .q');
+const meter = document.getElementById('dictwave'), center = meter.children[4];
 document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).forEach(a => a.finish());
-const start = performance.now(); ui.words('Please');
-const q = document.querySelector('#thread .turn:last-child .q'), rect = q.getBoundingClientRect();
-return {text:q.textContent, listening:q.classList.contains('hear'), empty:q.classList.contains('empty'),
-        visible:rect.width > 0 && rect.height > 0 && getComputedStyle(q).display !== 'none' && Number(getComputedStyle(q.closest('.turn')).opacity) > .99, ms:performance.now()-start};
+const edge = meter.firstElementChild;
+const wave = !q.offsetHeight && meter.offsetHeight > 0 && center.offsetHeight === edge.offsetHeight &&
+  center.getBoundingClientRect().height > edge.getBoundingClientRect().height;
+ui.think(); ui.tail(true);
+void q.offsetWidth;
+document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).forEach(a => a.finish());
+const waiting = [q.textContent, !meter.offsetHeight, q.offsetWidth > 0,
+  [...q.children].filter(b => Number(getComputedStyle(b).opacity) > .1).length];
+ui.tail(false); ui.words('When is lunch?');
+return {wave, waiting, text:q.textContent, visible:q.getBoundingClientRect().width > 0};
 """)['result']
-        self.assertEqual(got['text'], 'Please')
-        self.assertTrue(got['listening'] and got['visible'])
-        self.assertFalse(got['empty'])
-        print('TRANSCRIBE WebKit first-partial DOM/layout ms:', got['ms'])
+        self.assertEqual(got, {'wave': True, 'waiting': ['', True, True, 9], 'text': 'When is lunch?', 'visible': True})
 
     def test_box_on_real_webkit(self):
         got = self.render(SCRIPT)

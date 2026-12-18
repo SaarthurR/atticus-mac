@@ -1815,7 +1815,7 @@ print(json.dumps({{'type':'turn.completed','usage':{{}}}}))
 
     def test_confirmed_instant_command_skips_context_work(self):
         with patch.multiple(atticus, **{name: unittest.mock.DEFAULT for name in
-                            ['start_ai', 'licensed', 'ping', 'fast', 'remember_turn', 'say', 'front', 'stop_claude', 'allow_focus']}) as mocks, \
+                            ['start_ai', 'licensed', 'ping', 'fast', 'remember_turn', 'update_chats', 'say', 'front', 'stop_claude', 'allow_focus']}) as mocks, \
              patch.object(atticus.threading, 'Thread') as threads, patch.object(atticus.os, 'setpgrp'), \
              patch.object(atticus.signal, 'signal'), patch('sys.argv', ['atticus.py', '--wait']), \
              patch('sys.stdin', io.StringIO('Notes\topen Notes\n')), patch.dict(os.environ, {'ATTICUS_COMMIT': ''}):
@@ -1827,6 +1827,7 @@ print(json.dumps({{'type':'turn.completed','usage':{{}}}}))
             mocks['fast'].assert_called_once_with('open Notes')
             mocks['front'].assert_not_called()
             mocks['say'].assert_called_once_with('✓', 'Opened Notes.')
+            self.assertTrue(mocks['update_chats'].call_args.kwargs['join_only'])   # an instant command joins the box's chat, never starts one
             relay = next(call for call in threads.call_args_list if call.kwargs.get('target') is atticus.relay)
             self.assertIsNone(relay.kwargs['args'][0])
 

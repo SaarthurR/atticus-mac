@@ -45,9 +45,22 @@ precondition(Array(w[44...]) == [0, 0, 0xff, 0x7f, 0x01, 0x80, 0xff, 0x3f])
 precondition(Whisper.models.map(\\.id) == ["turbo", "large", "small"])
 precondition(Whisper.model("large").file == "ggml-large-v3-q5_0.bin" && Whisper.model("nope").id == "turbo" && Whisper.model("").id == "turbo")
 precondition(Whisper.dir.hasSuffix("/whisper") && Whisper.freePort()! > 1024 && Whisper.threads >= 1)
+precondition(Whisper.displayPreview(seconds: 1.2, sent: 0))
+precondition(!Whisper.displayPreview(seconds: 1.8, sent: 1.2))
+precondition(Whisper.displayPreview(seconds: 3.6, sent: 1.2))
+precondition(!Whisper.displayPreview(seconds: 22, sent: 18))
+precondition(!Whisper.needsPreview(newAudio: 8, quiet: 0, voicedSinceLast: true, first: true, handsFree: false))
+precondition(Whisper.needsPreview(newAudio: 2, quiet: 1, voicedSinceLast: true, first: false, handsFree: false))
+precondition(!Whisper.needsPreview(newAudio: 4, quiet: 3, voicedSinceLast: false, first: false, handsFree: false))
+precondition(Whisper.needsPreview(newAudio: 1, quiet: 0, voicedSinceLast: true, first: true, handsFree: true))
 let a = WhisperAudio(), f = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!
 let b = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: 8000)!; b.frameLength = 8000
-a.append(b); a.append(b)
+let samples = b.floatChannelData![0]
+samples.update(repeating: 0, count: 8000)
+precondition(!a.quietEnding())
+a.append(b); precondition(a.quietEnding())
+for i in 6400..<8000 { samples[i] = sin(Float(i) * 0.1) * 0.005 }
+a.append(b); precondition(!a.quietEnding())
 precondition(a.seconds == 1 && a.snapshot().count == 16000 && a.take().count == 16000 && a.seconds == 0)
 let sem = DispatchSemaphore(value: 0)
 Task {
@@ -116,6 +129,14 @@ Task.detached {
         _ = try await w.transcribe(audio, prompt: "reject")
         fatalError("server error counted as success")
     } catch is Whisper.Failed {} catch { fatalError("unexpected transport failure") }
+    let soft = (0..<16000).map { i -> Float in i < 8000 ? 0 : 0.004 * sin(Float(i) / 10) }
+    let recovered = try! await w.transcribe(soft, prompt: "reject", final: true)
+    precondition(recovered == "clear sky")
+    let hum = try! await w.transcribe([Float](repeating: 0.004, count: 16000), prompt: "", final: true)
+    precondition(hum.isEmpty)
+    let buzz = (0..<16000).map { i -> Float in i < 8000 ? 0 : (i.isMultiple(of: 2) ? 0.003 : -0.003) }
+    let noise = try! await w.transcribe(buzz, prompt: "", final: true)
+    precondition(noise.isEmpty)
     let blank = try! await w.transcribe(audio, prompt: "filtered")
     precondition(blank.isEmpty && Whisper.finalText(blank, live: "go left", prompt: "filtered", earlier: false, pcm: audio) == "go left")
     let text = try! await w.transcribe(audio, prompt: "")

@@ -18,11 +18,11 @@
 
   .page { position: absolute; inset: 50px 0 68px; display: flex; flex-direction: column; align-items: center; justify-content: safe center;
     box-sizing: border-box; overflow-x: hidden; overflow-y: auto; padding: 8px 56px 16px; text-align: center;
-    opacity: 0; pointer-events: none; transform: translateY(10px); filter: blur(6px);
+    opacity: 0; pointer-events: none; transform: translateY(6px); filter: blur(2px);
     transition: opacity var(--t-slow) var(--ease), transform var(--t-slow) var(--ease), filter var(--t-slow) var(--ease); }   /* Plip's step: 10 px up through a 6 px blur */
   .page > * { flex-shrink: 0; }   /* the page scrolls; a squeezed overflow:hidden list would clip its own rows */
   .page.on { opacity: 1; pointer-events: auto; transform: none; filter: none; }
-  .page.gone { transform: translateY(-8px); filter: blur(4px); transition-duration: var(--t-base); }
+  .page.gone { transform: translateY(-4px); filter: blur(2px); transition-duration: var(--t-base); }
   #welcome { inset-block: 0 56px; }
 
   h1 { font: 600 34px/1.1 system-ui; letter-spacing: -.025em; margin: 16px 0 8px; }
@@ -48,14 +48,17 @@
   button:focus-visible { outline: 3px solid rgba(var(--blue-rgb),.45); outline-offset: 2px; }
 
   /* top: thin progress dots, Skip Setup; bottom: Back and Continue */
-  #dots { position: absolute; top: 22px; left: 140px; right: 140px; display: flex; gap: 6px; justify-content: center; }
-  #dots button { flex: 0 1 auto; min-width: 4px; width: 14px; height: 6px; padding: 0; border: 0; border-radius: 3px; cursor: pointer; background: var(--fg3); opacity: .3;
+  #dots { position: absolute; top: 23px; left: min(22%, 140px); right: min(22%, 140px); display: flex; gap: 6px; justify-content: center; }
+  #dots button { flex: 0 1 auto; min-width: 4px; width: 14px; position: relative; height: 4px; padding: 0; border: 0; border-radius: 3px; cursor: pointer; background: var(--fg3); opacity: .25;
     transition: width var(--t-slow) var(--ease), opacity var(--t-slow), background var(--t-slow); }
-  #dots button:hover { opacity: .5; } #dots button.past { opacity: .6; } #dots button.on { width: 28px; opacity: 1; background: var(--accent); }
+  #dots button::before { content: ""; position: absolute; inset: -10px -3px; }
+  #dots button.past { background: var(--accent); opacity: .48; }
+  #dots button:hover, #dots button:focus-visible { opacity: .82; } #dots button.on { width: 28px; opacity: 1; background: var(--accent); }
   #skip { position: absolute; z-index: 10; top: 12px; right: 18px; height: 26px; padding: 0 10px; border: 0; border-radius: 13px; background: transparent;
     font: 500 13px system-ui; color: var(--fg2); cursor: pointer; } #skip:hover { color: var(--fg); }
   #bar { position: absolute; left: 0; right: 0; bottom: 22px; display: flex; justify-content: space-between; gap: 10px;
     width: min(480px, calc(100% - 48px)); margin: 0 auto; }
+  #bar .btn { min-width: 82px; }
   #bar .btn.quiet#next { box-shadow: inset 0 0 0 .5px var(--line); }
   #bar-go { display: flex; gap: 10px; }
 
@@ -121,12 +124,13 @@
   .mcards { width: 100%; max-width: 480px; margin-top: 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
   .mc { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 14px; border: 0; border-radius: 12px; cursor: pointer; text-align: left; font: inherit; color: var(--fg);
     background: var(--card); box-shadow: inset 0 0 0 .5px var(--line), 0 1px 3px rgba(var(--black-rgb),.04); transition: background var(--t-base), box-shadow var(--t-base); }
+  .mc:active, .opt:active { filter: brightness(.96); }
   .mc:hover { background: rgba(var(--gray-50-rgb),.06); }
   .mc[aria-checked="true"] { background: rgba(var(--blue-rgb),.08); box-shadow: inset 0 0 0 1.5px var(--accent); }
   .mc .head { display: flex; align-items: center; gap: 8px; font: 600 14px system-ui; }
   .mc .dot { flex: none; width: 16px; height: 16px; border-radius: 50%; box-sizing: border-box; box-shadow: inset 0 0 0 1.5px var(--fg3); transition: box-shadow var(--t-base); }
   .mc[aria-checked="true"] .dot { box-shadow: inset 0 0 0 5px var(--accent); }
-  .mc .why { font-size: 12px; color: var(--fg3); }
+  .mc .why { font-size: 12px; color: var(--fg2); }
   .use { height: 6px; margin-top: 4px; border-radius: 3px; background: rgba(var(--gray-50-rgb),.16); overflow: hidden; }
   .use i { display: block; height: 100%; width: var(--w); border-radius: 3px; background: var(--fg3); transition: background var(--t-base); }
   .mc[aria-checked="true"] .use i { background: var(--accent); }
@@ -141,8 +145,8 @@
 
   /* try it: the real keys, big, and one line that follows the app */
   .stage { width: 100%; max-width: 480px; margin-top: 18px; padding: 26px 20px 22px; box-sizing: border-box; border-radius: 16px;
-    background: linear-gradient(160deg, rgba(var(--glow-rgb),.12), rgba(var(--purple-rgb),.06) 60%, transparent), var(--card);
-    box-shadow: inset 0 0 0 .5px var(--line), 0 10px 30px rgba(var(--black-rgb),.08); }
+    background: var(--card);
+    box-shadow: inset 0 0 0 .5px var(--line), 0 4px 14px rgba(var(--black-rgb),.05); }
   .keys { display: flex; flex-wrap: wrap; max-width: 100%; gap: 10px; justify-content: center; }
   .key { height: 52px; min-width: 52px; padding: 0 14px; box-sizing: border-box; border-radius: 11px; display: grid; place-items: center;
     font: 500 19px system-ui; color: var(--fg2); background: linear-gradient(var(--key-top), var(--key-bot));
@@ -150,10 +154,12 @@
     transition: transform var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease), color var(--t-base); }
   .key.wide { min-width: 150px; font-size: 15px; }
   .key.lit { transform: translateY(2px); color: rgb(var(--white-rgb)); background: linear-gradient(rgb(var(--blue-light-rgb)), var(--accent));
-    box-shadow: 0 0 0 .5px rgba(var(--black-rgb),.3), 0 0 0 4px rgba(var(--blue-rgb),.18), 0 0 24px rgba(var(--blue-rgb),.45); }
+    box-shadow: 0 0 0 .5px rgba(var(--black-rgb),.3), 0 0 0 4px rgba(var(--blue-rgb),.18), 0 3px 10px rgba(var(--blue-rgb),.20); }
   .key.yes { color: rgb(var(--white-rgb)); background: linear-gradient(rgb(var(--green-top-rgb)), var(--green));
-    box-shadow: 0 0 0 .5px rgba(var(--black-rgb),.3), 0 0 0 4px rgba(var(--green-traffic-rgb),.16), 0 0 24px rgba(var(--green-traffic-rgb),.4); transition-duration: var(--t-slow); }
+    box-shadow: 0 0 0 .5px rgba(var(--black-rgb),.3), 0 0 0 4px rgba(var(--green-traffic-rgb),.16), 0 3px 10px rgba(var(--green-traffic-rgb),.18); transition-duration: var(--t-slow); }
   #live-title, #tryask, #dictate-say { font: 600 16px/1.3 system-ui; letter-spacing: -.01em; color: var(--fg); }   /* what to say is the step's main line, not a hint */
+  #voice-line { display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap; gap: 4px 10px; margin: 16px 0 0; color: var(--fg2); }
+  #voice-choice { font-weight: 500; }
   #live-title { margin-top: 22px; animation: rise var(--t-slow) var(--ease); }
   #live-said { margin-top: 4px; min-height: 18px; font-size: 13px; line-height: 1.4; color: var(--fg2);
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -167,13 +173,14 @@
   .says i { font: 12px system-ui; font-style: normal; padding: 5px 11px; border-radius: 13px; color: var(--fg2); background: var(--card); box-shadow: inset 0 0 0 .5px var(--line); }
   #tryask { margin-top: 18px; } #tryask :is(span, i) { font: inherit; color: inherit; margin: 0; padding: 0; background: none; box-shadow: none; }
   #tryask .check { width: 20px; height: 20px; } #tryask.ok .check { display: block; } #try .stage { margin-top: 18px; }
+  #dictate-field { font: 14px/1.5 system-ui; border-radius: 12px; }
   #dictate-say { margin: 24px 0 0; max-width: 420px; text-wrap: balance; }
 
   /* show me how: one held ask on a small screen, built from Atticus's own parts at their real sizes, scaled to fit (--s): the shortcut
      keys, the box in its corner (ui.html's card on the native glass tint), and TalkPen's fading trail around a photo the mouse circles.
      The photo is a photo, so it looks the same in light and dark. The script below draws each moment of the loop; Reduce Motion holds its last frame */
   .demo { position: relative; width: 480px; max-width: 100%; aspect-ratio: 640 / 300; margin-top: 22px; flex: none; text-align: left; border-radius: 12px;
-    overflow: hidden; box-shadow: inset 0 0 0 .5px var(--line), 0 10px 30px rgba(var(--black-rgb),.08); --desk: rgb(var(--slate-rgb)); --win: rgb(var(--gray-99-rgb)); --bar: rgba(var(--white-rgb),.4); }
+    overflow: hidden; box-shadow: inset 0 0 0 .5px var(--line), 0 4px 14px rgba(var(--black-rgb),.05); --desk: rgb(var(--slate-rgb)); --win: rgb(var(--gray-99-rgb)); --bar: rgba(var(--white-rgb),.4); }
   @media (prefers-color-scheme: dark) { .demo { --desk: rgb(var(--slate-dark-rgb)); --win: rgb(var(--gray-15-rgb)); --bar: rgba(var(--black-rgb),.22); } }
   .demo .scr { position: absolute; left: 0; top: 0; width: 640px; height: 300px; transform-origin: 0 0; transform: scale(var(--s, .75)); background: var(--desk); }
   .demo .scr > * { position: absolute; }
@@ -199,9 +206,6 @@
   .demo .turn { padding-top: 12px; }
   .demo .q { margin-left: auto; width: fit-content; max-width: 80%; padding: 9px 14px; border-radius: 16px 16px 5px 16px; background: rgba(var(--white-rgb),.09);
     box-shadow: inset 0 0 0 .5px rgba(var(--white-rgb),.12); font-size: 13.5px; line-height: 1.45; color: rgb(var(--gray-90-rgb)); }
-  .demo .q.live { font-size: 15px; color: rgb(var(--white-rgb)); }
-  .demo .q.live::after { content: ""; display: inline-block; width: 1.5px; height: 1em; margin-left: 2px; vertical-align: -2px; background: rgb(var(--white-rgb)); animation: blink 1s steps(1) infinite; }
-  .demo .q.hear { color: var(--fg2); } .demo .q.hear::before { content: "Listening…"; }
   .demo .a { margin-top: 16px; font-size: 15px; line-height: 1.6; }
   .demo .elapsed { margin-top: 16px; font-size: 10.5px; line-height: 16px; color: var(--fg2); }
   .demo .pen { left: 0; top: 0; width: 640px; height: 300px; }
@@ -264,11 +268,11 @@
   #orb-done { position: relative; width: 108px; height: 108px; }
   #ideas ul { margin: 0; padding: 0; list-style: none; }
   .idea { position: absolute; left: 50%; top: 147px; opacity: 0; transform: translate(-50%, -50%) scale(.4);
-    transition: left var(--t-slow) var(--ease), top var(--t-slow) var(--ease), transform var(--t-slow) var(--ease), opacity var(--t-slow) var(--ease); transition-delay: calc(.15s + var(--i) * .045s); }
+    transition: left var(--t-slow) var(--ease), top var(--t-slow) var(--ease), transform var(--t-slow) var(--ease), opacity var(--t-slow) var(--ease); transition-delay: calc(.08s + var(--i) * .025s); }
   #done.on .idea { left: var(--x); top: var(--y); opacity: 1; transform: translate(-50%, -50%); }
   .idea > span { display: flex; align-items: center; gap: 7px; height: 30px; box-sizing: border-box; padding: 0 12px 0 5px; border-radius: 15px; white-space: nowrap;
     font: 12.5px system-ui; color: var(--fg); background: var(--card); box-shadow: inset 0 0 0 .5px var(--line), 0 1px 2px rgba(var(--black-rgb),.04), 0 6px 18px rgba(var(--black-rgb),.06);
-    animation: bob 7s ease-in-out infinite; animation-delay: calc(var(--i) * -.8s); transition: box-shadow var(--t-slow) var(--ease), translate var(--t-slow) var(--ease); }
+    transition: box-shadow var(--t-slow) var(--ease), translate var(--t-slow) var(--ease); }
   .idea.left > span { border-bottom-right-radius: 5px; } .idea.right > span { border-bottom-left-radius: 5px; }   /* the corner nearest the orb, like a message sent to it */
   .idea b { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--c); transition: transform var(--t-slow) var(--spring); }
   .idea svg { width: 12px; height: 12px; fill: none; stroke: rgb(var(--white-rgb)); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
@@ -277,7 +281,7 @@
   .idea.hi > span, .idea > span:hover { translate: 0 -3px; background: var(--field); box-shadow: inset 0 0 0 .5px var(--line), 0 2px 4px rgba(var(--black-rgb),.05), 0 12px 28px rgba(var(--black-rgb),.12); }
   @media (prefers-color-scheme: dark) { .idea.hi > span, .idea > span:hover { background: rgba(var(--white-rgb),.13); box-shadow: inset 0 0 0 .5px rgba(var(--white-rgb),.14), 0 12px 28px rgba(var(--black-rgb),.35); } }
   .idea.hi b, .idea > span:hover b { transform: scale(1.12); }
-  @keyframes bob { 50% { transform: translateY(-3px); } }
+
   #done h1 { margin: 14px 0 6px; font-size: 32px; } #done h1 span { color: var(--fg3); }
   #done p.sub { max-width: 520px; } #done .btn { margin-top: 18px; }
   #done .done-note { margin-top: 10px; }
@@ -285,9 +289,9 @@
   .kicker { font: 600 11px system-ui; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin-bottom: 8px; }
   /* the tip page: one warm heart, then Leave a Tip beside Next */
   #tip-heart { width: 72px; height: 72px; margin-bottom: 20px; border-radius: 22px; display: grid; place-items: center;
-    background: linear-gradient(160deg, rgb(var(--pink-light-rgb)), rgb(var(--pink-rgb))); box-shadow: 0 10px 28px rgba(var(--pink-rgb),.32), inset 0 .5px 0 rgba(var(--white-rgb),.35); }
+    background: linear-gradient(160deg, rgb(var(--pink-light-rgb)), rgb(var(--pink-rgb))); box-shadow: 0 5px 16px rgba(var(--pink-rgb),.19), inset 0 .5px 0 rgba(var(--white-rgb),.35); }
   #tip-heart svg { width: 36px; height: 36px; fill: rgb(var(--white-rgb)); }
-  #tip.on #tip-heart { animation: beat 1.6s .5s var(--ease) 2; }
+  #tip.on #tip-heart { animation: beat 1.6s .5s var(--ease) 1; }
   @keyframes beat { 0%, 100% { transform: none; } 15% { transform: scale(1.1); } 30% { transform: none; } 45% { transform: scale(1.06); } }
   #tip p.sub { max-width: 420px; }
   #kofi { display: inline-flex; align-items: center; gap: 7px; background: rgb(var(--pink-rgb)); }
@@ -300,8 +304,8 @@
   /* each step's children rise in one after another */
   .page .r { opacity: 0; transform: translateY(8px); transition: opacity var(--t-slow) var(--ease), transform var(--t-slow) var(--ease); }
   .page.on .r { opacity: 1; transform: none; }
-  .page.on .r:nth-child(2) { transition-delay: .05s; } .page.on .r:nth-child(3) { transition-delay: .1s; } .page.on .r:nth-child(4) { transition-delay: .15s; }
-  .page.on .r:nth-child(5) { transition-delay: .2s; } .page.on .r:nth-child(6) { transition-delay: .25s; } .page.on .r:nth-child(7) { transition-delay: .3s; }
+  .page.on .r:nth-child(2) { transition-delay: .025s; } .page.on .r:nth-child(3) { transition-delay: .05s; } .page.on .r:nth-child(4) { transition-delay: .075s; }
+  .page.on .r:nth-child(5) { transition-delay: .1s; } .page.on .r:nth-child(6) { transition-delay: .125s; } .page.on .r:nth-child(7) { transition-delay: .15s; }
 
   @keyframes drift { 50% { transform: translate(6px, -4px) scale(1.06); } }
   @keyframes spin { to { transform: rotate(360deg); } }
@@ -310,6 +314,9 @@
   @keyframes rise { from { opacity: 0; transform: translateY(4px); } }
   @keyframes breathe { 50% { opacity: .55; } }
   @media (max-width: 520px) {
+    #dots { left: 14px; right: 104px; gap: 4px; }
+    #bar .btn { min-width: 0; padding: 0 10px; font-size: 12px; }
+    #bar, #bar-go { gap: 6px; }
     .page { padding: 8px 20px 16px; }
     #done { padding-inline: 20px; }
     #ideas { height: auto; } #core { display: none; }
@@ -318,6 +325,11 @@
     .idea > span { height: auto; min-height: 30px; white-space: normal; text-align: left; }
     .idea { max-width: 100%; }
     .key.wide { min-width: 110px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .page.on .r { transition-delay: 0s !important; }
+    .check path, #done-check path { stroke-dashoffset: 0; animation: none; }
+    #done.on #done-check circle { transform: none; opacity: 1; animation: none; }
   }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-iteration-count: 1 !important; transition-property: opacity, color, background-color, border-color, box-shadow !important; }   /* crossfade only; loops run once, so checks still land */
     @keyframes pop { from { opacity: 0; transform: none; } to { opacity: 1; transform: none; } } @keyframes rise { from { opacity: 0; } } @keyframes drift {} @keyframes spin {} @keyframes breathe {} @keyframes bob {} @keyframes shimmer {} @keyframes blink {} }
@@ -380,6 +392,7 @@
     <div id="live-title">Ready</div>
     <div id="live-said"></div>
   </div>
+  <p class="note r" id="voice-line"><span id="voice-name">Apple Speech</span><button id="voice-choice">Try Whisper Large v3 Turbo ↗</button></p>
 </section>
 
 <section class="page" id="model">
@@ -567,10 +580,10 @@
     document.querySelectorAll('.idea').forEach(e => e.classList.remove('hi'));
     if (cur) { $(cur).classList.remove('on'); $(cur).classList.add('gone'); const c = cur; setTimeout(() => $(c).classList.remove('gone'), 400); }
     if (cur === 'perms' && pages.indexOf(id) > pages.indexOf(cur)) post({ do: 'permissionsReady' });
-    cur = id; arrivedReady = (id === 'perms' ? !!last : id === 'ai' ? planKnown : true) ? ready(id) : null; orbWake?.(); orbWake = null; $(id).classList.add('on');
+    cur = id; arrivedReady = (id === 'perms' ? !!last : id === 'ai' ? planKnown : true) ? ready(id) : null; orbWake?.(); orbWake = null; $(id).classList.remove('gone'); $(id).classList.add('on');
     for (const page of pages) { $(page).inert = page !== id; $(page).setAttribute('aria-hidden', String(page !== id)); }
     const at = pages.indexOf(id);
-    [...$('dots').children].forEach(d => { const i = pages.indexOf(d.dataset.to); d.classList.toggle('on', i === at); d.classList.toggle('past', i < at); });
+    [...$('dots').children].forEach(d => { const i = pages.indexOf(d.dataset.to); d.classList.toggle('on', i === at); d.classList.toggle('past', i < at); if (i === at) d.setAttribute('aria-current', 'step'); else d.removeAttribute('aria-current'); });
     $('dots').hidden = $('bar').hidden = id === 'welcome';
     $('skip').hidden = false;
     if (id === 'done' && !reduced.matches) ideaTimer = setTimeout(shine, 1600);
@@ -595,7 +608,10 @@
   $('dictate-field').onfocus = () => post({ do: 'dictationFocus', v: 'true' });
   $('dictate-field').onblur = () => { practice = null; post({ do: 'dictationFocus', v: 'false' }); };
   $('dictate-field').onkeydown = e => { if (e.key === 'Escape') practice = null; };
-  document.querySelectorAll('#dots button').forEach(b => b.onclick = () => go(b.dataset.to));
+  document.querySelectorAll('#dots button').forEach(b => {
+    b.title = b.getAttribute('aria-label');
+    b.onclick = () => { if (b.dataset.to !== cur) go(b.dataset.to); };
+  });
   const improve = value => { post({ do: 'set', k: 'improve', v: String(value) }); go('tip'); };
   // Saved on tap, like the AI; Continue or Skip leaves the setting as it is.
   const paintModel = () => {
@@ -612,6 +628,7 @@
     e.preventDefault(); const other = [...document.querySelectorAll('.mc')].find(c => c !== e.target); other.click(); other.focus();
   };
   $('kofi').onclick = () => post({ do: 'kofi' });
+  $('voice-choice').onclick = () => post({ do: 'voice' });
   $('feedback-link').onclick = () => post({ do: 'feedback' });   // Settings → Report feedback, over this window
 
   // Back and Continue: Continue is the main button once the step's job is done; until then it says you can come back to it.
@@ -725,7 +742,7 @@
   // The live line follows the box: Atticus.swift mirrors each of the box's calls here while setup is open.
   let liveState = 'idle', liveSaid = '';
   const LIVE = { idle: () => 'Ready',
-    listen: () => 'Listening…',
+    listen: () => 'Listening…', transcribe: () => 'Transcribing…',
     think: () => 'Thinking…', answer: () => 'Answering…', done: () => 'Done', error: () => 'Not quite' };
   const live = (state, said = liveSaid) => {
     const changed = state !== liveState; liveState = state; liveSaid = said;
@@ -796,13 +813,14 @@
       if (call === 'stopped' && v) result('stopped');   // Esc or the shortcut cut it off; an empty one is nothing heard
       if (call === 'listen') asking = v !== 'dict';   // an ask starts; dictation isn't one
       if (call === 'listen' && v !== 'dict') live('listen', '');
-      else if (call === 'words' && ['listen', 'think'].includes(liveState)) live(liveState, String(v || ''));
+      else if (call === 'words' && ['listen', 'think', 'transcribe'].includes(liveState)) live(liveState === 'transcribe' ? 'think' : liveState, String(v || ''));
+      else if (call === 'tail' && v && asking) live('transcribe', '');
       else if (call === 'think') live('think');
       else if (tag === '…' && v.length > 2) live('answer', v.slice(2));
       else if (tag === '✓') { live('done', v.slice(2)); result('done'); }
       else if (call === 'finished' && ['think', 'answer'].includes(liveState)) { live('done'); result('done'); }   // the worker always exits: an error or a ✓ already said how it went
       else if (call === 'msg' && v) { live('error', String(v)); result('failed'); }
-      else if ((call === 'msg' || call === 'stopped') && ['listen', 'think'].includes(liveState)) { live('idle', ''); asking = false; }   // nothing heard: no ask to count
+      else if ((call === 'msg' || call === 'stopped') && ['listen', 'think', 'transcribe'].includes(liveState)) { live('idle', ''); asking = false; }   // nothing heard: no ask to count
     },
     plan(c) {   // the AI client: installed, signed in, paid plan? The row says which, the button fixes it
       if (want && c.client !== want) return; want = null;
@@ -838,6 +856,11 @@
       if ('routing' in p) routing = p.routing;
       if ('model' in p) workModel = p.model === 'opus' || p.model === 'haiku' && p.agentModel === 'opus' ? 'opus' : 'sonnet';   // as Settings shows it
       paintModel();
+      if (p.speechModel) {
+        const whisper = p.speechModel === 'whisper';
+        $('voice-name').textContent = whisper ? p.whisperName : 'Apple Speech';
+        $('voice-choice').textContent = whisper ? 'Change speech model ↗' : 'Try Whisper Large v3 Turbo ↗';
+      }
       const key = p.dictateHotkeyLabel;
       const reason = !key ? 'Choose a dictation shortcut in Settings.' : p.dictateHotkeyTaken ? 'This shortcut is in use by another app.' : p.globeTaken ? 'Set the Globe key to Do Nothing in Keyboard Settings.' : p.paused ? 'Atticus is paused.' : last && !last.ax ? 'Allow Accessibility on the Mac access page.' : '';
       $('dictate-talk').textContent = reason || 'Hold the keys and say anything.';
@@ -881,7 +904,7 @@
   const spring = p => { const x = Math.min(1, Math.max(0, p)) * (SPRING.length - 1), i = Math.min(SPRING.length - 2, Math.floor(x)); return SPRING[i] + (SPRING[i + 1] - SPRING[i]) * (x - i); };
   const span = (t, from, ms) => Math.min(1, Math.max(0, (t - from) / ms));
   // still: Reduce Motion's one frame, the ring round the cup (it snaps at 2.2 s, lit once the hand stops at 2.7 s) with the question heard
-  const D = { press: 300, box: 450, move: 700, drawn: 2700, release: 3200, answer: 3800, back: 5600, home: 6300, out: 7000, loop: 7700, still: 3100,
+  const D = { press: 300, box: 450, move: 700, drawn: 2700, release: 3200, answer: 3800, back: 5600, home: 6300, out: 7000, loop: 7700, still: 4700,
     from: [150, 268], around: [470, 204, 96, 70] };
   const demo = $('show').querySelector('.demo'), scr = demo.querySelector('.scr'), box = scr.querySelector('.box'), pen = scr.querySelector('.pen');
   const arrow = scr.querySelector('.cursor');
@@ -1243,17 +1266,22 @@
   };
   let demoOrb = null, demoStart = 0, demoFrame = 0, demoHold = null, shown = {};
   const draw = t => {
-    const out = 1 - ease(span(t, D.out, 280)), q = $('show-q').textContent, words = q.split(' ');
+    const out = 1 - ease(span(t, D.out, 280)), q = $('show-q').textContent;
     [...$('showkeys').children].forEach((k, i) => k.classList.toggle('lit', t >= D.press + i * 90 && t < D.release + i * 40));
     const pop = spring(span(t, D.box, 280));
     box.style.opacity = t < D.box ? 0 : Math.min(1, span(t, D.box, 120) * 2) * out;
     box.style.transform = `translateY(${-6 * (1 - pop)}px) scale(${.94 + .06 * pop})`;
-    const heard = t < D.release ? Math.min(words.length, Math.floor(span(t, 1500, 900) * words.length + (t >= 1500))) : words.length;
-    const state = t < D.release ? ['Listening…', true, 'listening'] : t < D.answer ? ['Thinking…', true, 'solving'] : ['Done', false, 'breathing'];
+    const listening = t < D.release, pending = t < D.release + 360;
+    const state = listening ? ['Listening…', true, 'listening'] : pending ? ['Transcribing…', true, 'solving'] : t < D.answer ? ['Thinking…', true, 'solving'] : ['Done', false, 'breathing'];
     if (shown.status !== state[0]) { const st = box.querySelector('.status'); st.className = 'status' + (state[1] ? ' live' : ''); st.innerHTML = '<span></span>'; st.firstChild.textContent = window.i18n?.t(state[0]) ?? state[0]; shown.status = state[0]; }
-    const qe = box.querySelector('.q'), text = words.slice(0, heard).join(' ');
-    qe.className = 'q' + (t < D.release ? ' live' : '') + (heard ? '' : ' hear');
-    if (qe.textContent !== text) qe.textContent = text;
+    const qe = box.querySelector('.q');
+    qe.className = pending ? (listening ? 'q empty live hear' : 'q empty tail') : 'q';
+    if (pending && !qe.childElementCount) qe.replaceChildren(...Array.from({length: 9}, () => document.createElement('i')));
+    if (listening) [...qe.children].forEach((bar, i) => {
+      const distance = Math.abs(i - 4);
+      bar.style.height = (3 + (19 - distance * 4) * (.55 + .4 * Math.sin(t / 95 - distance))) + 'px';
+    });
+    if (!pending && qe.textContent !== q) qe.textContent = q;
     const ae = box.querySelector('.a'), ap = ease(span(t, D.answer, 280));
     ae.textContent = t >= D.answer ? $('show-a').textContent : ''; ae.style.opacity = ap; ae.style.transform = `translateY(${5 * (1 - ap)}px)`;
     box.querySelector('.elapsed').style.opacity = t >= D.answer ? ap : 0; box.querySelector('.elapsed').hidden = t < D.answer;
@@ -1261,7 +1289,7 @@
     const c = pen.getContext('2d'), dpr = 2;
     if (pen.width !== 640 * dpr) { pen.width = 640 * dpr; pen.height = 300 * dpr; }
     c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, 640, 300);
-    if (t >= D.press) drawPen(c, t, t < D.release ? 1 : 1 - ease(span(t, D.release, 280)));   // released: the pen fades with its windows
+    if (t >= D.press) drawPen(c, t, reduced.matches || t < D.release ? 1 : 1 - ease(span(t, D.release, 280)));   // released: the pen fades with its windows
     const cur = scr.querySelector('.cursor'), [mx, my] = at(t);
     cur.style.transform = `translate(${mx - (+cur.dataset.x || 2)}px, ${my - (+cur.dataset.y || 2)}px)`;
   };

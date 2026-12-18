@@ -350,7 +350,7 @@ print("metadata read never activates")
              patch.object(atticus, 'osa') as osa, patch('sys.argv', ['atticus.py', '--front', 'Notes', '--asked']), patch('sys.stdout', new_callable=io.StringIO) as out:
             atticus.main()   # the model's --asked never brings an agent forward: only the user's words do
             osa.assert_not_called(); self.assertEqual(out.getvalue().strip(), 'Notes map\nScreen 1: /fake.jpg')
-            preview.assert_called_once(); mapped.assert_called_once_with('Notes', target=self.target); looked.assert_called_once_with(cleanup=False, window=self.target)
+            preview.assert_called_once(); mapped.assert_called_once_with('Notes', target=self.target); looked.assert_called_once_with(cleanup=False, pictures=None, window=self.target)
         with patch.object(atticus, 'show') as show, patch('sys.stdout', new_callable=io.StringIO), patch('sys.argv', ['atticus.py', '--show', 'Notes']):
             atticus.main(); show.assert_called_with('Notes', True)
             atticus.save_request(os.environ['ATTICUS_ASK'], 'Open Notes')
@@ -436,7 +436,7 @@ print("metadata read never activates")
                 self.assertEqual(osa.called, raised); self.assertEqual(free.called, raised); self.assertEqual(marker.exists(), raised)
                 self.assertIn('Screen 2: /fake.jpg', out.getvalue())
                 if not raised:
-                    looked.assert_called_once_with(cleanup=False, window=target)   # the window itself, painted where it sits
+                    looked.assert_called_once_with(cleanup=False, pictures=None, window=target)   # the window itself, painted where it sits
                     self.assertIn("--front 'Fixture App' Board --asked", out.getvalue())
         # Oct 30: tab words naming no window (an Orca tab) raised the app just to read it; the app's own window is pictured instead
         atticus.save_request(os.environ['ATTICUS_ASK'], 'what is it doing'); marker.unlink(missing_ok=True)
@@ -444,7 +444,7 @@ print("metadata read never activates")
              patch.object(atticus, 'free_focus'), patch.object(atticus, 'look', return_value=[('/fake.jpg', 'Screen 2')]) as looked, \
              patch('sys.stdout', new_callable=io.StringIO), patch('sys.argv', ['atticus.py', '--front', 'Fixture App', 'Board']):
             atticus.main()
-        osa.assert_not_called(); looked.assert_called_once_with(cleanup=False, window=covered)
+        osa.assert_not_called(); looked.assert_called_once_with(cleanup=False, pictures=None, window=covered)
         with patch.object(atticus.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, json.dumps(covered), '')) as run:
             self.assertEqual(atticus.window_target('Fixture App', 'Board'), covered)
             self.assertEqual(run.call_args.args[0], [atticus.APP, '--window-target', 'Fixture App', 'Board'])

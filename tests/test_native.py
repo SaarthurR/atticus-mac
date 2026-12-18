@@ -682,6 +682,7 @@ print("drawing reply input modes ok")
         stop = source[at:source.index('        let inputs = speechInputs', at)]
         swift = """import Foundation
 struct Prefs { static var paused = false, toggle = false; static func bool(_ k: String) -> Bool { paused } }
+final class Whisper { static let shared = Whisper(); func rest() {} }
 final class PenStub { func stop(fade: Bool = false) {} }
 final class MeetingStub { var running = false, focuses = 0; func focus() { focuses += 1 } }
 let meeting = MeetingStub()

@@ -68,7 +68,9 @@ Needs **macOS 26** and an AI client: Claude Code on a Claude plan, Codex on a Ch
 ## ✨ What it does
 
 - 🧠 **Learns.** Ask once and it works out the steps. Ask again and it runs in a blink, with no AI. Actions start and talk back faster than before.
-- 🧩 **Remembers you and the conversation.** Settings → Memory shows what it knows about you as a list or a Brain map: explore how details connect, edit one, or forget it. A conversation keeps its earlier turns until you close it, even if you pause or switch models.
+- 🧩 **Remembers you and the conversation.** Settings → Memory shows what it knows about you as a list or a Brain map: explore how details connect, edit one, or forget it. You can pause or switch models without losing your place.
+- 💬 **Reopen a chat.** Click the history icon beside minimize to continue one of your last four conversations or start a new chat. Find older conversations in **Agents → Chats**.
+- 🎙️ **See what Atticus hears.** As you talk, words shimmer while Atticus checks them and brighten when confirmed.
 - 👀 **Sees your screen.** Ask about anything on it. Point or circle with your mouse while you hold the shortcut, or use **Point at your screen** to mark a spot first.
 - ✏️ **Teaches and draws.** "Teach me…" points at each spot, one step at a time. "Explain this and draw it" builds a labeled sketch step by step as it talks, with Back and Next. An idea with nothing on screen (a cell, a gear) is drawn on its own card, and Play again replays it. Marks stay on what they point at when you scroll the page or move the window.
 - 🎚️ **Picks the right model.** Easy asks go to a quick model; harder ones go to a stronger one. On Codex, pick its model and how hard it thinks. Change it in Settings → Intelligence.

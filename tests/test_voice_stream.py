@@ -182,18 +182,30 @@ print("sentence made at 48 kHz: OK")
         start = source.index('        whisperReleasing = whisperListen && !clickTalk && !toggleTalk', source.index('    func dropAhead()'))
         schedule = source[start:source.index('        quietAudio.end()', start)]
         output = run_swift(self, 'import Foundation\n' + r'''
-let whisperListen = false, clickTalk = false, toggleTalk = false
+final class Audio {
+    var seconds = 0.0
+    var silent = false
+    func quietEnding() -> Bool { silent }
+}
+final class Capture {
+let whisperAudio = Audio(), id = 1, listenID = 1
+func release(_ whisperListen: Bool, _ stopMic: @escaping () -> Void) {
+let clickTalk = false, toggleTalk = false
 var whisperReleasing = false
-var samples: [Double] = []
-for _ in 0..<5 {
+''' + schedule + r'''
+}
+}
+let capture = Capture()
+for (whisper, quiet, progress, early) in [(false, false, false, true), (true, true, true, true), (true, false, true, false), (true, true, false, false)] {
+    capture.whisperAudio.silent = quiet
+    capture.whisperAudio.seconds = 1
     let began = Date()
     var elapsed: Double? = nil
-    let stopMic = { elapsed = Date().timeIntervalSince(began) }
-''' + schedule + r'''
+    capture.release(whisper) { elapsed = Date().timeIntervalSince(began) }
+    if progress { capture.whisperAudio.seconds += 0.18 }
     while elapsed == nil { RunLoop.current.run(until: Date().addingTimeInterval(0.002)) }
-    precondition(elapsed! >= 0.19 && elapsed! < 1)
-    samples.append(elapsed! * 1000)
+    precondition(elapsed! >= (early ? 0.19 : 0.49))
+    print("Release ms", whisper, quiet, progress, Int(elapsed! * 1000))
 }
-print("Apple release callback ms: " + samples.map { String(format: "%.2f", $0) }.joined(separator: ", "))
 ''')
         print(output.strip())

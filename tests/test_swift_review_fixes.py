@@ -188,7 +188,9 @@ print("hidden rewrite target kept")
 
     def test_talking_about_a_drawing_shows_the_listening_orb(self):
         self.assertIn('if replying && !drawingReply { js(picking ? "pickHear" : "draft", "") } else { js("listen")', self.swift)
-        self.assertIn('js(drawingReply ? "words" : picking ? "pickHear" : "draft", now)', self.swift)
+        partial = self.swift.split('    func heard(_ now: String)', 1)[1].split('    func showConfirmedSpeech()', 1)[0]
+        self.assertNotIn('js("words"', partial)
+        self.assertNotIn('js(drawingReply', partial)
         self.assertIn('typed(response, heard: true)', self.swift)
 
     def test_spoken_drawing_reply_keeps_the_done_card_agent(self):

@@ -67,7 +67,7 @@ $('next').click();await until(()=>on()==='perms','Continue from AI');d.querySele
 w.ob.prefs({hotkeyLabel:'⌘⇧A',improve:false});assert([...$('trykeys').children].map(k=>k.textContent).join('')==='⌘⇧A','The keys are the real shortcut');
 w.ob.keys('⌘');assert($('trykeys').children[0].classList.contains('lit')&&!$('trykeys').children[1].classList.contains('lit'),'Held keys light up');
 w.i18n.setLanguage('it');assert($('live-said').textContent==='','Waiting has no extra explanation');w.i18n.setLanguage('en');
-w.ob.app('listen');w.ob.app('words','open calculator');assert($('live').classList.contains('listen')&&$('live-said').textContent==='“open calculator”','Listening shows what you say');
+w.ob.app('listen');w.ob.app('think');w.ob.app('tail',true);assert(!$('live-said').textContent,'No guessed words during transcription');w.ob.app('tail',false);w.ob.app('words','open calculator');
 w.ob.tried();await until(()=>$('trykeys').children[2].classList.contains('yes'),'keys go green');assert($('next').textContent==='Continue'&&!$('next').classList.contains('quiet'),'The shortcut makes Continue the main button');
 w.ob.app('think');assert($('live-title').textContent==='Thinking…'&&$('live-said').textContent==='“open calculator”','Thinking keeps the words');
 for(const l of ['▸ Opening Calculator','· Looking at your screen','@ 320 240','▣ {"frame":1}'])w.ob.app('line',l);assert($('live-title').textContent==='Thinking…'&&$('live-said').textContent==='“open calculator”','Steps, points and the mini screen stay in the box');
@@ -85,9 +85,9 @@ assert($('next').textContent==='Continue'&&!$('next').classList.contains('quiet'
  w.ob.showAt(0);const home=cur();
  w.ob.showAt(200);assert(!lit()&&box.style.opacity==='0'&&inked()===0,'Before the press: no box, no trail');
  w.ob.showAt(1300);assert(lit()&&+box.style.opacity>0.9&&box.querySelector('.status').textContent==='Listening…'&&q.classList.contains('live')&&inked()>200,'Held keys: the box listens in its corner and the mouse leaves a trail');
- w.ob.showAt(2150);assert(q.textContent==='What is this?','The words arrive while the keys are held');
+ w.ob.showAt(2150);assert(!q.textContent,'No provisional words while held');
  w.ob.showAt(2500);assert([[374,110,470,204],[470,110,566,204],[374,204,470,300],[470,204,566,300]].every(r=>ink(...r)>40),'The trail goes all the way round the cup');
- w.ob.showAt(4700);assert(!lit()&&inked()===0,'Released: the keys are up and the trail is gone');
+ w.ob.showAt(4700);assert(!lit()&&inked()===0&&q.textContent==='What is this?','Released: the keys are up and the trail is gone');
  assert(box.querySelector('.status').textContent==='Done'&&box.querySelector('.a').textContent==='A flat white, with a latte-art heart on top.','The box answers');
  w.ob.showAt(7690);assert(+box.style.opacity<0.01&&cur()===home,'The loop ends with the box closed and the mouse back where it started');w.ob.showAt(null);}
 $('next').click();await until(()=>on()==='meeting','meeting');page('meeting');

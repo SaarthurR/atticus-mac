@@ -28,6 +28,7 @@ class JavaScriptTests(unittest.TestCase):
 const assert = require('node:assert/strict');
 const classes = new Set(['live', 'hear']);
 const q = {textContent: '', classList: {
+ contains(k) { return classes.has(k); },
  toggle(k, on) { on ? classes.add(k) : classes.delete(k); },
  remove(...keys) { keys.forEach(k => classes.delete(k)); }
 }};
@@ -47,7 +48,7 @@ ui.tail(false); present = false; ui.tail(false); assert(fits > 0);
         self.assertEqual(result.returncode, 0, result.stderr)
         stop = native[native.index('    func stop() {', native.index('    func dropAhead()')):native.index('    func applyReplacement()')]
         self.assertIn('if !dictating { js("tail", true) }', stop)
-        once = stop[stop.index('let once:'):stop.index('if whisperListen {')]
+        once = stop[stop.index('let once:'):stop.index('\n        if whisperListen {', stop.index('let once:'))]
         self.assertLess(once.index('g == stops'), once.index('js("tail", false)'))
         self.assertLess(once.index('js("tail", false)'), once.index('if confirmed'))
         hush = native[native.index('    func hush(keepReply:'):native.index('    func stopOfferInput()')]
@@ -83,11 +84,11 @@ if(!old.removed||button.disabled||button.textContent!=='Try again'||sent.id!=='q
         self.assertIn('<span id="dictwave" role="img" aria-label="Listening"></span>', source)
         helper = source[source.index('  const dictateMode ='):source.index('\n  };', source.index('  const dictateMode =')) + 5]
         dictate = source[source.index('    dictate(on) {'):source.index('    locked(on) {')]
-        script = '''const foldBox = () => {}; const bars=[{style:{height:'21px'}},{style:{height:'9px'}}];let gone=0,state;
+        script = '''const foldBox = () => {}; const bars=[{style:{transform:'scaleY(3.5)'}},{style:{transform:'scaleY(1.5)'}}];let gone=0,state;
 const $=id=>id==='thread'?{querySelectorAll:s=>s==='.turn.dict'?[{remove(){gone++;}}]:[]}:{children:bars},pill=s=>{state=s;};
 const document={body:{classList:{toggle(){},remove(){}}}};
 ''' + helper + '''
-const ui={''' + dictate + '''};ui.dictate(true);if(bars.some(b=>b.style.height)||gone!==1||state!=='')process.exit(1);'''
+const ui={''' + dictate + '''};ui.dictate(true);if(bars.some(b=>b.style.transform)||gone!==1||state!=='')process.exit(1);'''
         result = subprocess.run(['node', '-e', script], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, "a new dictation shows the last one's wave, state or empty turn " + result.stderr)
         self.assertIn('body.dictate.hearing #dictwave', source)

@@ -38,6 +38,7 @@ try {
   const tap = el => { const r = el.getBoundingClientRect(); ui.tap([r.x + r.width / 2, r.y + r.height / 2]); };
   ui.listen();
   assert(!d.getElementById('comp').classList.contains('open'), 'Voice starts with the typing box hidden');
+  ui.msg('');   // end voice input before testing the typing row
   ui.hover(true); assert(d.getElementById('comp').classList.contains('open'), 'Hover reveals the typing box');
   ui.hover(false); await new Promise(resolve => setTimeout(resolve, 280));
   assert(!d.getElementById('comp').classList.contains('open') && d.getElementById('comp').offsetHeight === 0, 'Leaving smoothly collapses an untouched composer');
@@ -80,9 +81,9 @@ try {
   assert(d.getElementById('model').hidden, 'No model choice for a client without one');
   d.getElementById('ask').value = ''; ui.reset(); ui.listen();
   assert(d.querySelectorAll('.turn').length === 1 && ((d.getElementById('status').textContent + d.getElementById('thread').textContent).match(/Listening…/g) || []).length === 1, 'Listening is shown once');
-  assert(w.getComputedStyle(d.querySelector('.q')).display !== 'none' && w.getComputedStyle(d.querySelector('.q'), '::before').content.includes('Listening'), 'Voice shows a Listening bubble before speech');
+  assert(w.getComputedStyle(d.querySelector('.q')).display === 'none' && d.querySelectorAll('#dictwave > i').length === 9 && d.getElementById('dictwave').offsetHeight > 0, 'Voice waits with the microphone wave');
   ui.words('');
-  assert(w.getComputedStyle(d.querySelector('.q')).display !== 'none', 'Empty speech updates keep the Listening bubble');
+  assert(d.getElementById('dictwave').offsetHeight > 0, 'Empty speech updates keep the wave');
   assert(d.getElementById('status').textContent === 'Listening…', 'Listening says just Listening, no send hint');
   ui.line('· Preparing a response');
   assert(d.getElementById('status').textContent === 'Listening…', 'Early reasoning keeps Listening');
@@ -185,8 +186,9 @@ try {
   ui.limit(280); ui.compose(true); await new Promise(resolve => setTimeout(resolve, 280)); ui.hold(1000);
   assert(d.getElementById('card').offsetHeight <= 280, 'Manual resize fits the available screen');
   assert(d.getElementById('comp').getBoundingClientRect().bottom <= 280, 'Composer remains reachable after resize');
-  ui.reset();
-  assert(d.getElementById('thread').style.maxHeight === '', 'New conversation clears stale resize constraints');
+  const draggedHeight = d.getElementById('card').style.getPropertyValue('--content-height');
+  ui.resizeDone(); ui.reset();
+  assert(draggedHeight && d.getElementById('card').style.getPropertyValue('--content-height') === draggedHeight, 'New conversation keeps the dragged height');
   ui.listen(true); ui.words('A'.repeat(400)); ui.think(); ui.line('✓ ' + 'https://example.com/' + 'a'.repeat(400));
   assert(d.getElementById('card').scrollWidth <= 460, 'Long URLs and transcripts do not overflow the card');
   { const t = d.getElementById('thread'); t.style.maxHeight = '120px'; for (let i = 0; i < 30; i++) ui.line((i % 2 ? '▸ Reading part ' : '▸ Scrolling down ') + i);
@@ -262,7 +264,7 @@ try {
   ui.mini(target); ui.line('✓ Finished'); ui.listen(true); ui.words('Next task'); ui.mini(target);
   await new Promise(resolve => setTimeout(resolve, 2500)); assert(d.querySelector('.mini.on'), 'An old completion timer cannot remove the next turn’s thumbnail');
   ui.stopped('Stopped'); assert(!d.querySelector('.mini'), 'Cancellation clears the thumbnail immediately');
-  ui.reset(); ui.listen(true); ui.words('Remember that'); ui.think(); ui.line('✓ Saved.');
+  ui.reset(); ui.size(420); ui.listen(true); ui.words('Remember that'); ui.think(); ui.line('✓ Saved.');
   ui.line('✎ ' + JSON.stringify([{c:'people', label:'People', t:'dad email: pat@example.test', add:true}, {c:'rules', label:'Rules', t:'Use Safari', add:false}]));
   const mem = d.querySelector('.mem');
   assert(mem && mem.previousElementSibling.classList.contains('a') && mem.querySelector('.mem-h').textContent.includes('Updated') && mem.querySelector('.mem-h').textContent.includes('People, Rules'), 'A receipt row sits under the answer');
@@ -302,9 +304,9 @@ try {
   ui.agentCount(2);assert(!d.getElementById('agents-pill').hidden&&d.getElementById('agents-pill').textContent==='2 agents'&&d.getElementById('agents-pill').closest('#head'),'Running agents have a quiet header badge');
   ui.agentCount({count:1,attention:true});assert(d.getElementById('agents-pill').classList.contains('attention')&&d.getElementById('agents-pill').textContent==='1 agent','The badge turns amber when an agent needs you');ui.agentCount(2);
   ui.mode(false);d.querySelector('#status span').textContent='Thinking through a detailed background result';
-  ['status','agents-pill','mode','x'].forEach(id=>d.getElementById(id).getAnimations({subtree:true}).filter(a=>a.effect.getComputedTiming().endTime<Infinity).forEach(a=>a.finish()));   // #mode.on just started its 5px rise-in; the row is checked at rest
-  {const items=['status','agents-pill','mode','x'].map(id=>d.getElementById(id).getBoundingClientRect()),centers=items.map(r=>r.y+r.height/2);
-   assert(Math.max(...centers)-Math.min(...centers)<1&&items.slice(1).every(r=>r.height===22),'Status, agent badge, Full access and close share one centered header row');
+  ['status','agents-pill','mode','fold','x'].forEach(id=>d.getElementById(id).getAnimations({subtree:true}).filter(a=>a.effect.getComputedTiming().endTime<Infinity).forEach(a=>a.finish()));   // #mode.on just started its 5px rise-in; the row is checked at rest
+  {const items=['status','agents-pill','mode','fold','x'].map(id=>d.getElementById(id).getBoundingClientRect()),centers=items.map(r=>r.y+r.height/2);
+   assert(Math.max(...centers)-Math.min(...centers)<1&&items.slice(1,3).every(r=>r.height===22)&&items.slice(3).every(r=>r.height===24),'Status, agent badge, Full access, minimize and close share one centered header row');
    const statusText=d.querySelector('#status span');assert(statusText.scrollWidth>statusText.clientWidth&&w.getComputedStyle(statusText).textOverflow==='ellipsis','Long thinking status truncates cleanly instead of sitting under a badge');}
   ui.mode(true);
   tap(d.getElementById('agents-pill'));await new Promise(r=>setTimeout(r,20));assert(messages.some(m=>m.agents),'The box pill opens the Agent view');

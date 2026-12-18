@@ -396,18 +396,23 @@ final class WhisperAudio: @unchecked Sendable {
         guard let ch = b.floatChannelData?[0] else { return }
         lock.lock(); samples.append(contentsOf: UnsafeBufferPointer(start: ch, count: Int(b.frameLength))); lock.unlock()
     }
+    // Inspect the end only. Keep the longer tail on short recordings and quiet speech.
+    func quietEnding() -> Bool {
+        lock.lock(); let tail = samples.count >= 8000 ? Array(samples.suffix(3200)) : []; lock.unlock()
+        return !tail.isEmpty && !tail.contains { abs($0) > 0.01 } && !Whisper.quietVoice(tail)
+    }
     func snapshot() -> [Float] { lock.lock(); defer { lock.unlock() }; return samples }
     var seconds: Double { lock.lock(); defer { lock.unlock() }; return Double(samples.count) / 16000 }
     func take() -> [Float] { lock.lock(); defer { samples = []; lock.unlock() }; return samples }
 }
 
 // Owns one whisper-server on a free 127.0.0.1 port. A tiny sh wrapper kills it when Atticus dies (no orphans);
-// 10 idle minutes stop it too (up to 1.6 GB), and the next key-down starts it again in ~0.4 s.
+// Load alongside capture. Keep it for a 10 s follow-up, with a 120 s fallback if a listen never ends.
 final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     static let shared = Whisper()
     struct Model { let id, name, file, sha256: String; let bytes: Int64 }
     static var models = [
-        Model(id: "turbo", name: "Turbo", file: "ggml-large-v3-turbo-q5_0.bin", sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", bytes: 574041195),
+        Model(id: "turbo", name: "Large v3 Turbo", file: "ggml-large-v3-turbo-q5_0.bin", sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", bytes: 574041195),
         Model(id: "large", name: "Large v3", file: "ggml-large-v3-q5_0.bin", sha256: "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1", bytes: 1081140203),
         Model(id: "small", name: "Small", file: "ggml-small-q5_1.bin", sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb", bytes: 190085487)]
     static var base = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/"   // tests point models and base at a local server
@@ -546,10 +551,15 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
         let t = Task.detached { await Self.waitReady(free, process: p) }
         up = t; return (t, free)
     }
-    private func touch() {   // caller holds lock
+    // A follow-up can reuse the model. Starting a new listen cancels this shorter timer.
+    func rest() {
+        lock.lock(); defer { lock.unlock() }
+        if up != nil { touch(after: 10) }
+    }
+    private func touch(after delay: Double = 120) {   // caller holds lock
         idle?.cancel()
         let w = DispatchWorkItem { [weak self] in self?.stop() }
-        idle = w; DispatchQueue.main.asyncAfter(deadline: .now() + 600, execute: w)
+        idle = w; DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: w)
     }
     static var threads: Int {   // performance cores: efficiency cores slow every step down to their pace
         var n: Int32 = 0, size = MemoryLayout<Int32>.size
@@ -575,9 +585,38 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
         return false
     }
 
-    func transcribe(_ pcm: [Float], prompt: String) async throws -> String {
+    // Invisible partials only help on a pause. Hands-free needs an early pass to wake the box.
+    static func displayPreview(seconds: Double, sent: Double) -> Bool {
+        // Full-segment decoding gets more expensive as the recording grows.
+        seconds - sent >= (sent == 0 ? 1.05 : max(2.1, sent / 3))
+    }
+    static func needsPreview(newAudio: Double, quiet: Double, voicedSinceLast: Bool, first: Bool, handsFree: Bool) -> Bool {
+        guard newAudio >= 0.4 else { return false }
+        if handsFree && first && voicedSinceLast { return true }
+        return voicedSinceLast && quiet >= 0.3
+    }
+
+    // A low-gain mic can stay below the peak cutoff for a whole sentence.
+    // Require several 20 ms frames above the recording's noise floor, not a click or steady hum.
+    static func quietVoice(_ pcm: [Float]) -> Bool {
+        var floor = Float.infinity, levels = [Float]()
+        for end in stride(from: 320, through: pcm.count, by: 320) {
+            let frame = pcm[(end - 320)..<end]
+            let power = frame.reduce(Float.zero) { $0 + $1 * $1 } / 320
+            floor = min(floor, power)
+            // Voiced samples correlate with their neighbors. A burst of hiss can fool Whisper.
+            let change = zip(frame, frame.dropFirst()).reduce(Float.zero) { $0 + ($1.0 - $1.1) * ($1.0 - $1.1) }
+            if change < power * 320 { levels.append(power) }
+        }
+        let threshold = max(0.0008 * 0.0008, floor * 16)
+        return levels.lazy.filter { $0 > threshold }.prefix(4).count == 4
+    }
+
+    func transcribe(_ pcm: [Float], prompt: String, final: Bool = false) async throws -> String {
         // under 0.3 s is a tap; silence gets an invented "Thank you." / "Terima kasih." from Whisper
-        guard pcm.count > 16000 * 3 / 10, pcm.contains(where: { abs($0) > 0.01 }) else { return "" }
+        guard pcm.count > 16000 * 3 / 10 else { return "" }
+        let quiet = !pcm.contains { abs($0) > 0.01 }
+        guard !quiet || final && Self.quietVoice(pcm) else { return "" }
         let (up, port) = try ensure()
         guard await up.value else { stop(ifCurrent: up); throw Failed("Whisper couldn’t start. Try again.") }
         try Task.checkCancellation()
@@ -587,7 +626,7 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
         var body = Data()
         func field(_ name: String, _ value: String) { body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".utf8)) }
         field("response_format", "verbose_json"); field("temperature", "0"); field("language", language)
-        if !prompt.isEmpty { field("prompt", prompt) }
+        if !quiet && !prompt.isEmpty { field("prompt", prompt) }
         body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\nContent-Type: audio/wav\r\n\r\n".utf8))
         body.append(Self.wav(pcm)); body.append(Data("\r\n--\(boundary)--\r\n".utf8))
         var r = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/inference")!)
@@ -611,7 +650,8 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
         // segments Whisper itself rates as probably not speech are its hallucinations
         let segments = json["segments"] as? [[String: Any]] ?? []
         let text = segments.isEmpty ? json["text"] as? String ?? ""
-            : segments.filter { ($0["no_speech_prob"] as? Double ?? 0) < 0.6 }.compactMap { $0["text"] as? String }.joined()
+            : segments.filter { ($0["no_speech_prob"] as? Double ?? 0) < 0.6 &&
+                (!quiet || ($0["avg_logprob"] as? Double ?? -1) > -0.7) }.compactMap { $0["text"] as? String }.joined()
         return text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
     // Whisper on short or quiet audio says its prompt back ("App, Open", an old dictated word): every word it heard is a prompt word
@@ -624,7 +664,7 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     static func finalText(_ result: String, live: String, prompt: String, earlier: Bool, pcm: [Float]) -> String? {
         if result.isEmpty || result.count * 2 < live.count || result.contains(",") && echo(result, prompt: prompt) {
             if !live.isEmpty { return live }
-            return result.isEmpty && earlier && !pcm.contains { abs($0) > 0.01 } ? "" : nil
+            return result.isEmpty && earlier && !pcm.contains { abs($0) > 0.01 } && !quietVoice(pcm) ? "" : nil
         }
         return result
     }
@@ -4366,10 +4406,10 @@ final class App: NSObject, WKScriptMessageHandler {
             onboarding.request("speech", settingsOnRefusal: settings, current: current) { _ in finish() }
         }
     }
-    // Whisper: the mic fills whisperAudio; the listen timer re-transcribes it about every 0.6 s for live words, and a segment
+    // Whisper: pause previews can start early work. Extra display previews back off as the audio grows. A segment
     // closes on a pause after 25 s (hard at 30 s) so each pass stays short. Final passes queue on whisperChain, in order.
     let whisperAudio = WhisperAudio()
-    var whisperListen = false, whisperBusy = false, whisperReleasing = false, whisperAsk = 0, whisperSent = 0.0, whisperQueued = 0.0, whisperPrompt = ""
+    var whisperListen = false, whisperBusy = false, whisperReleasing = false, whisperAsk = 0, whisperSent = 0.0, whisperDisplayed = 0.0, whisperQueued = 0.0, whisperPrompt = ""
     var whisperError: String?
     var whisperAsked = Date.distantPast, whisperVoice = Date.distantPast, whisperChain: Task<Void, Never>?
     // Settings → Speech model: Apple's SpeechTranscriber (Whisper runs outside Apple's speech service), or DictationTranscriber
@@ -4386,7 +4426,7 @@ final class App: NSObject, WKScriptMessageHandler {
             : SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
     }
     func prepareSpeech() {   // make sure the speech model is installed, and learn its audio format
-        if Prefs.str("speechModel") == "whisper" { Whisper.shared.warm(); return }   // local whisper-server: no Apple asset; start() records 16 kHz mono for it
+        if Prefs.str("speechModel") == "whisper" { return }   // load the model alongside capture on first use, not at login
         Whisper.shared.stop()
         guard !preparingSpeech else { return }
         preparingSpeech = true
@@ -4495,6 +4535,19 @@ final class App: NSObject, WKScriptMessageHandler {
         now > allowUntil || allowUserApp || now.timeIntervalSince(userSwitch) <= 0.6
     }
     let recent = (Prefs.path as NSString).deletingLastPathComponent + "/recent.jsonl"
+    // A saved chat picked: that saved chat becomes the box conversation again, in remember_turn's rows (app_chat: kept past 10 minutes).
+    // New chat (no id): a new chat, the box's conversation ended as ✕ ends it, the box still open.
+    func resumeChat(_ id: String) -> Bool {
+        if id.isEmpty { try? FileManager.default.removeItem(atPath: recent); return !FileManager.default.fileExists(atPath: recent) }
+        guard let data = FileManager.default.contents(atPath: (recent as NSString).deletingLastPathComponent + "/chats.json"),
+              let chats = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+              let turns = chats.first(where: { $0["id"] as? String == id })?["turns"] as? [[String: Any]] else { return false }
+        let rows = turns.suffix(40).compactMap { try? JSONSerialization.data(withJSONObject: $0.merging(["app_chat": true]) { $1 }) }
+        guard (try? Data(rows.joined(separator: Data([10])) + [10]).write(to: URL(fileURLWithPath: recent), options: .atomic)) != nil else { return false }
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: recent)
+        lastDone = Date()   // hidden for under 5 minutes, the box keeps it
+        return true
+    }
     // ⌘-Tab, a Space swipe and Spotlight never reach a global event monitor, so the guard took them for an app jumping forward and pulled
     // the user back. Hardware ⌘/⌥ releases, clicks and gestures in the last second mean the user switched; plain typing does not.
     // Letting go of Atticus's own ⌃⌥ shortcut is a modifier change too, so one within 0.6 s of that release is not a switch.
@@ -4530,6 +4583,7 @@ final class App: NSObject, WKScriptMessageHandler {
     func edges(_ p: NSPoint) -> (l: Bool, r: Bool, t: Bool, b: Bool)? {
         guard panel.frame.width >= 340 else { return nil }   // the dictation pill keeps its size; dragging it only moves it
         let w = panel.frame.width, h = panel.frame.height, c: CGFloat = 14
+        if p.x > w - 24 && p.y < 24 { return (false, true, false, true) }   // matches #cBR
         let l = p.x < 6 || (p.x < c && (p.y < c || p.y > h - c)), r = p.x > w - 6 || (p.x > w - c && (p.y < c || p.y > h - c))
         let b = p.y < 6 || (p.y < c && (p.x < c || p.x > w - c)), t = p.y > h - 6 || (p.y > h - c && (p.x < c || p.x > w - c))
         return l || r || t || b ? (l, r, t, b) : nil
@@ -4876,15 +4930,30 @@ final class App: NSObject, WKScriptMessageHandler {
         bg.addSubview(web)
         let tracker = Tracker(frame: web.frame)
         tracker.autoresizingMask = [.width, .height]
+        var foldField: DispatchWorkItem?
+        var enteredContent = false
         tracker.onMove = { [weak self] p in
             guard let self else { return }
-            if !hovering { js("hover", true) }
+            foldField?.cancel(); foldField = nil
+            if !hovering { enteredContent = false }
+            // Entering through a resize edge must not move it under the mouse.
+            if !enteredContent && !dragging && edges(p) == nil && !(p.x > web.frame.width - 36 && p.y < 36) {
+                enteredContent = true
+                js("hover", true)
+            }
             hovering = true
             pointer("[\(p.x),\(web.frame.height - p.y)],\(overX(p) && edges(p) == nil)")   // the × is native's corner, wider than its dot
         }
         tracker.onExit = { [weak self] in
             guard let self else { return }
-            hovering = false; js("hover", false); pointer("[]")
+            hovering = false; pointer("[]")
+            foldField?.cancel()
+            let fold = DispatchWorkItem { [weak self] in
+                guard let self, !hovering, !dragging else { return }
+                js("hover", false)
+            }
+            foldField = fold
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: fold)
             if !busy { hide(after: 3) }   // mouse gone for a few seconds = close
         }
         bg.addSubview(tracker)
@@ -4981,6 +5050,14 @@ final class App: NSObject, WKScriptMessageHandler {
                 hide(after: 3)
             } else if hadDrawing { js("notice", "The screen changed. Ask again to continue.") }
         }
+        // Pay Core Audio and AVFoundation's first device lookup off the shortcut path.
+        // No capture session, no permission prompt. Re-select the live route on every press.
+        if !Prefs.bool("paused"), AVCaptureDevice.authorizationStatus(for: .audio) == .authorized {
+            DispatchQueue.global(qos: .utility).async {
+                _ = microphones()
+                _ = AVCaptureDevice.default(for: .audio)
+            }
+        }
         prepareSpeech()
     }
 
@@ -5071,6 +5148,11 @@ final class App: NSObject, WKScriptMessageHandler {
             if let id = b["agentLater"] as? String { agentsUI.dismissPing(id) }
             if let id = b["agentConnect"] as? String { NSWorkspace.shared.open(URL(string:"https://claude.ai/settings/connectors")!); agentsUI.dismissPing(id) }
             if b["agents"] != nil { agentsUI.openView() }
+            if let id = b["chat"] as? String {
+                if busy { js("chatError", "Finish or stop the current answer first") }
+                else if Prefs.bool("saveChats") && resumeChat(id) { js("chatOpened", id) }
+                else { js("chatError", "Couldn’t switch chats."); agentsUI.send(["action":"chats"]) }
+            }
             if b["setup"] != nil { onboarding.open() }
             if b["workerRetry"] != nil, !busy { pinned = false; typed(text, keep: true) }
             if b["resume"] != nil {
@@ -5111,7 +5193,7 @@ final class App: NSObject, WKScriptMessageHandler {
             if b["pointCoached"] != nil { Prefs.set("pointCoached", true) }
             if b["mic"] != nil && (!busy || retryOffer) && (!engine.isRunning || quietFollowUp) { if quietFollowUp { hush() }; clickMicrophone() }
             if let on = b["autoMinimize"] as? Bool { Atticus.settings.apply("autoMinimize", on); Atticus.settings.push() }
-            if b["ready"] != nil { js("autoMinimize", Prefs.bool("autoMinimize")); js("tiny", !Prefs.bool("fullFold")); pageReady = true; if panel.isVisible && !pillOn { let n = Updater.takeNotice(); js("updated", n); if !n.isEmpty && !Prefs.bool("keepReady") { js("readyNote") } }; js("size", Prefs.num("boxH")); if Prefs.bool("tips") && !Prefs.bool("pointCoached") { js("pointCoach") } }
+            if b["ready"] != nil { js("autoMinimize", Prefs.bool("autoMinimize")); js("tiny", !Prefs.bool("fullFold")); pageReady = true; js("visible", panel.isVisible); if panel.isVisible && !pillOn { let n = Updater.takeNotice(); js("updated", n); if !n.isEmpty && !Prefs.bool("keepReady") { js("readyNote") } }; js("size", Prefs.num("boxH")); agentsUI.send(["action":"chats"]); if Prefs.bool("tips") && !Prefs.bool("pointCoached") { js("pointCoach") } }
             if b["safe"] != nil { Prefs.set("safe", true); js("mode", true); Atticus.settings.push() }
             if let m = b["model"] as? String {   // picked in the box: the same setting Settings shows; a worker warmed on the old model goes
                 Atticus.settings.apply(Prefs.str("apiBase").isEmpty || Prefs.str("client") == "codex" ? "routing" : "apiModel", m); Atticus.settings.push()
@@ -5199,12 +5281,12 @@ final class App: NSObject, WKScriptMessageHandler {
         f.origin = NSPoint(x: Prefs.str("corner") == "top-right" ? vf.maxX - f.width - 14 : vf.minX + 14, y: vf.maxY - f.height - 10)
         if !pillOn, let p = spot?.0 { f.origin = NSPoint(x: p.x, y: p.y - f.height) }
         frame(f, on: screen)
-        panel.alphaValue = 0
+        panel.alphaValue = 0.85
         panel.orderFrontRegardless()
         if escRef == nil {
             RegisterEventHotKey(UInt32(kVK_Escape), 0, EventHotKeyID(signature: 0x41545443, id: 2), GetApplicationEventTarget(), 0, &escRef)
         }
-        Motion.run(Motion.base) { panel.animator().alphaValue = 1 }
+        Motion.run(Motion.fast) { panel.animator().alphaValue = 1 }
     }
 
     var foldPreviewing = false, previewShowing = false, previewOverOpen = false   // any other show() ends the preview (see show)
@@ -5335,6 +5417,7 @@ final class App: NSObject, WKScriptMessageHandler {
         mini.reset()
         js("tail", false)
         engine.stop(); speechInputs?.finishAll(); reading?.cancel(); nextReading?.cancel(); pause?.cancel()
+        if whisperListen { Whisper.shared.rest() }
         if !keepWarm { unwarm() }
         quietAudio.end()
         if quietFollowUp { js("quietListen", false) }
@@ -5371,6 +5454,7 @@ final class App: NSObject, WKScriptMessageHandler {
         talkPen.stop()
         engine.stop()
         unwarm()
+        Whisper.shared.rest()
         quietAudio.end()
         speechInputs?.finishAll(); reading?.cancel(); nextReading?.cancel(); quiet?.cancel(); clickTalk = false; toggleTalk = false; listenID += 1; stops += 1
         if let old = offerText { text = old }; offerText = nil
@@ -5651,10 +5735,9 @@ final class App: NSObject, WKScriptMessageHandler {
     }
 
     func beginWhisperSegment(_ base: String) {
-        speechSegment += 1; activeSpeechSegment = speechSegment; speechText[speechSegment] = (base, "", ""); whisperSent = 0
+        speechSegment += 1; activeSpeechSegment = speechSegment; speechText[speechSegment] = (base, "", ""); whisperSent = 0; whisperDisplayed = 0
     }
-    // Every 0.15 s while Whisper listens: close a long segment on a pause, else re-transcribe it for live words about every
-    // second (sooner once the voice stops, so commands and the early AI start see the whole phrase).
+    // Keep rollover independent of the pause-based preview used by early commands and AI.
     func whisperTick(_ listeningID: Int) {
         guard !whisperBusy else { return }
         let secs = whisperAudio.seconds, quiet = Date().timeIntervalSince(whisperVoice)
@@ -5664,14 +5747,27 @@ final class App: NSObject, WKScriptMessageHandler {
                 whisperBusy = false; beginWhisperSegment(text)
             }
         }
-        guard secs - whisperSent >= 0.4, Date().timeIntervalSince(whisperAsked) >= 0.6 || quiet >= 0.3 && whisperVoice > whisperAsked else { return }
+        let pausePreview = Whisper.needsPreview(newAudio: secs - whisperSent, quiet: quiet, voicedSinceLast: whisperVoice > whisperAsked,
+                                   first: whisperSent == 0, handsFree: quietFollowUp || clickTalk)
+        guard pausePreview || (!dictating && !quietFollowUp && offerText == nil && whisperVoice > whisperAsked
+            && quiet < 0.22 && Whisper.displayPreview(seconds: secs, sent: whisperDisplayed)) else { return }
         let pcm = whisperAudio.snapshot(), segment = activeSpeechSegment, prompt = whisperPrompt
-        whisperAsk += 1; let ask = whisperAsk; whisperBusy = true; whisperAsked = Date(); whisperSent = Double(pcm.count) / 16000
+        whisperAsk += 1; let ask = whisperAsk; whisperBusy = true
+        whisperDisplayed = Double(pcm.count) / 16000
+        if pausePreview { whisperAsked = Date(); whisperSent = whisperDisplayed }
         Task { [weak self] in
             let r = try? await Whisper.shared.transcribe(pcm, prompt: prompt)   // a failed live pass only skips a beat
             await MainActor.run {
                 guard let self, self.whisperAsk == ask else { return }   // a final pass or a new listen took over
                 self.whisperBusy = false
+                if !pausePreview {
+                    // A visual estimate never enters the command, context or final fallback paths.
+                    if let r, !r.isEmpty, !Whisper.echo(r, prompt: prompt), self.engine.isRunning,
+                       !self.releasePending, self.listenID == listeningID, let part = self.speechText[segment] {
+                        self.js("partial", stitchTranscript(part.base, part.done + tidyHeard(r)))
+                    }
+                    return
+                }
                 // the audio only grows, so a pass far shorter than the words shown is Whisper echoing its prompt ("and", an app name)
                 if let r, !Whisper.echo(r, prompt: prompt), r.count * 2 >= (self.speechText[segment]?.live.count ?? 0) { self.speechPiece(r, final: false, segment: segment, listeningID: listeningID) }
             }
@@ -5679,14 +5775,16 @@ final class App: NSObject, WKScriptMessageHandler {
     }
     // The rest of the segment's audio, transcribed for good; passes run one after another so text stays in order.
     func whisperFinal(_ listeningID: Int, then: @escaping (Bool) -> Void) {
-        let pcm = whisperAudio.take(), segment = activeSpeechSegment, prompt = whisperPrompt, prev = whisperChain, secs = Double(pcm.count) / 16000
+        let pcm = whisperAudio.take(), prompt = whisperPrompt, prev = whisperChain, secs = Double(pcm.count) / 16000
         whisperAsk += 1; whisperBusy = true; whisperQueued += secs
         whisperChain = Task { @MainActor [weak self] in
             await prev?.value
             guard !Task.isCancelled, self?.listenID == listeningID else { return }
             do {
-                let decoded = try await Whisper.shared.transcribe(pcm, prompt: prompt)
+                let decoded = try await Whisper.shared.transcribe(pcm, prompt: prompt, final: true)
                 guard let self, self.listenID == listeningID else { return }
+                // A queued rollover can advance the segment while release is waiting.
+                let segment = activeSpeechSegment
                 let part = speechText[segment]
                 guard let result = Whisper.finalText(decoded, live: part?.live ?? "", prompt: prompt, earlier: !text.isEmpty, pcm: pcm) else {
                     NSLog("Whisper unconfirmed final: %ld samples, %ld characters", pcm.count, decoded.count)
@@ -5799,14 +5897,15 @@ final class App: NSObject, WKScriptMessageHandler {
             return
         }
         toggleTalk = !clickTalk && !dictate && Prefs.str("talkMode") == "toggle"   // dictation locks with a double tap instead
-        if !quiet { cue("soundStart") }
         if quiet { js("quietListen", true) }
         else {
             hovering = false
             if dictate { js("listen", "dict") }
             else if replying && !drawingReply { js(picking ? "pickHear" : "draft", "") } else { js("listen"); if let s = selection { js("selected", s.text) } }   // talking about a drawing still shows the listening orb
             show()
+            speechTrace?.mark("panel_ordered")
         }
+        if !quiet { cue("soundStart") }
         let whisper = Prefs.str("speechModel") == "whisper"   // runs on this Mac outside Apple's speech service: no Speech Recognition permission
         guard !whisper || Whisper.shared.ready else {
             if replying { stopOfferInput() } else { hush() }; js("msg", "Whisper isn’t set up yet. Open Settings → Voice & Sound to download a model."); hide(after: 6)
@@ -5837,7 +5936,8 @@ final class App: NSObject, WKScriptMessageHandler {
         let trace = speechTrace
         let pcm = whisperAudio   // Whisper takes raw samples: AnalyzerInput traps on a plain 16 kHz Float32 buffer
         var conv: AVAudioConverter?, convFrom: AVAudioFormat?
-        var n = 0
+        // Use audio time, not callback count: devices supply different buffer sizes.
+        var meterElapsed = 0.0, peak = 0.0
         let onBuffer: (AVAudioPCMBuffer) -> Void = { [weak self] buf in
             if trace?.mark("first_buffer") == true { NSLog("Speech buffer frames=%u rate=%.0f", buf.frameLength, buf.format.sampleRate) }
             if buf.format != want, convFrom != buf.format { conv = AVAudioConverter(from: buf.format, to: want); convFrom = buf.format }
@@ -5853,11 +5953,15 @@ final class App: NSObject, WKScriptMessageHandler {
             } else {
                 if whisper { pcm.append(buf) } else { self?.speechInputs?.yield(AnalyzerInput(buffer: buf)) }
             }
-            n += 1
-            guard n % 2 == 0, let ch = buf.floatChannelData?[0], buf.frameLength > 0 else { return }
+            guard let ch = buf.floatChannelData?[0], buf.frameLength > 0 else { return }
             var sum: Float = 0
             for i in 0..<Int(buf.frameLength) { sum += ch[i] * ch[i] }
-            let v = Double(min(1, sqrt(sum / Float(buf.frameLength)) * 14))
+            peak = max(peak, Double(sqrt(sum / Float(buf.frameLength)) * 14))
+            meterElapsed += Double(buf.frameLength) / buf.format.sampleRate
+            guard meterElapsed >= 1.0 / 60 else { return }
+            meterElapsed.formTruncatingRemainder(dividingBy: 1.0 / 60)
+            let v = peak
+            peak = 0
             DispatchQueue.main.async { if self?.listenID == listeningID, self?.engine.isRunning == true { if self?.quietFollowUp == false { self?.js("level", v) }; if whisper && v > 0.1 { self?.whisperVoiced() } } }
         }
         if !dictating && !clickTalk && !toggleTalk { talkPen.ringOn = Prefs.bool("circlePreview"); talkPen.start() }
@@ -5899,16 +6003,10 @@ final class App: NSObject, WKScriptMessageHandler {
         trace?.mark("first_partial")
         if dictating { scheduleDictateAhead(); return }   // cleanup starts on a pause; the pill still shows only the wave
         if offerText != nil {
-            js(drawingReply ? "words" : picking ? "pickHear" : "draft", now)
             if clickTalk && !whisperListen { quiet?.cancel(); let q = DispatchWorkItem { [weak self] in self?.stop() }; quiet = q; DispatchQueue.main.asyncAfter(deadline: .now() + 1.3, execute: q) }
             return   // card replies never enter live commands or early AI thinking
         }
-        js("words", text)
-        if let trace, trace.mark("ui_submitted") {
-            web.callAsyncJavaScript("await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))", arguments: [:], in: nil, in: .page) { result in
-                if case .success = result { trace.mark("first_frame") }
-            }
-        }
+        if engine.isRunning && !releasePending && !now.isEmpty { js("partial", now) }
         let wait = pauseWait()   // nil: Whisper still hears a voice
         if consumed > 0 && transcriptKey(words().prefix(consumed).joined(separator: " ")) != consumedText { liveRevised = true }
         if Prefs.bool("live") {   // instant commands (open, move, search, play) run mid-sentence; the AI still waits for confirmed words
@@ -5927,6 +6025,16 @@ final class App: NSObject, WKScriptMessageHandler {
         let go = DispatchWorkItem { [weak self] in self?.startAhead() }
         aheadItem = go
         DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: go)
+    }
+    // Recognition can revise every word until the release pass completes.
+    func showConfirmedSpeech() {
+        guard offerText == nil, !text.isEmpty else { return }
+        js("words", text)
+        if let trace = speechTrace, trace.mark("ui_submitted") {
+            web.callAsyncJavaScript("await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))", arguments: [:], in: nil, in: .page) { result in
+                if case .success = result { trace.mark("first_frame") }
+            }
+        }
     }
     // Whisper's live words trail the voice by about a second: wait out only what is left of the pause, and none while still talking.
     func pauseWait() -> Double? {
@@ -6007,6 +6115,7 @@ final class App: NSObject, WKScriptMessageHandler {
         releasePending = true
         sampleTalkPointer(); talkReleased = true; talkPen.stop(fade:true)
         let inputs = speechInputs
+        speechTrace?.mark("release")
         let drained = DispatchGroup(); drained.enter()
         if dictating { dictateSeconds = Date().timeIntervalSince(began); dictateReleased = Date(); startDictateAhead() }   // cleanup runs while the last words finalize
         var whisperFlush: (() -> Void)?   // Whisper's last pass waits for the mic's last buffer
@@ -6016,8 +6125,16 @@ final class App: NSObject, WKScriptMessageHandler {
             self.engine.stop { inputs?.finishAll(); whisperFlush?(); drained.leave() }
         }
         whisperReleasing = whisperListen && !clickTalk && !toggleTalk
-        // Keep the last word: Apple gets 200 ms; Whisper retains its existing 500 ms tail.
-        if whisperReleasing { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: stopMic) }
+        // Hold-to-talk: let the mic deliver the last syllable. If audio is still arriving, keep the full tail.
+        if whisperReleasing {
+            let end = DispatchTime.now() + 0.5
+            let recorded = whisperAudio.seconds
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                guard let self, self.listenID == id else { stopMic(); return }
+                if self.whisperAudio.seconds >= recorded + 0.12 && self.whisperAudio.quietEnding() { stopMic() }
+                else { DispatchQueue.main.asyncAfter(deadline: end, execute: stopMic) }
+            }
+        }
         else if !whisperListen { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: stopMic) }
         else { stopMic() }
         quietAudio.end()
@@ -6025,7 +6142,7 @@ final class App: NSObject, WKScriptMessageHandler {
         busy = true
         releaseKeys()
         if dictating { cue("soundRelease"); js("finishing", dictateCleanup ? "Cleaning up…" : "") }
-        else if offerText == nil { js("think"); js("line", "· Confirming your words…") }   // card replies keep the response clock paused
+        else if offerText == nil { js("think", "Transcribing…") }   // card replies keep the response clock paused
         if !dictating { js("tail", true) }
         let an = analyzer, rd = reading, next = nextAnalyzer
         nextReading?.cancel(); nextFeed = nil; nextAnalyzer = nil; nextReading = nil; nextSpeechInputID = nil; nextSpeechSegment = 0
@@ -6036,7 +6153,11 @@ final class App: NSObject, WKScriptMessageHandler {
             guard let self, g == stops else { return }
             js("tail", false)
             stops += 1; listenID += 1; pause?.cancel()
-            if confirmed || dictating && !whisperListen && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { dictating ? finishDictation() : finish() }
+            if whisperListen { Whisper.shared.rest() }
+            if confirmed || dictating && !whisperListen && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if dictating { finishDictation() }
+                else { showConfirmedSpeech(); finish() }
+            }
             else {
                 if let old = offerText {
                     let partial = text; text = old; offerText = nil; busy = proc?.isRunning == true
@@ -6053,13 +6174,17 @@ final class App: NSObject, WKScriptMessageHandler {
                 }
                 if let whisperError, text.isEmpty { hush(); js("msg", whisperError); return hide(after: 4) }
                 if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { hush(); js("msg", ""); return hide(after: 3) }
+                if whisperError != nil { return review("Whisper couldn’t confirm this draft. Check it and press Return.") }
                 review("Couldn’t confirm your words. Check them and press Return.")
             }
         }
         if whisperListen {   // Whisper: one last pass over the audio no final pass has taken; the wait grows with the audio left
-            let id = listenID, wait = min(15, 4 + 0.15 * (whisperAudio.seconds + whisperQueued))
+            let id = listenID
+            // A final can queue behind a pause preview already running on the same server.
+            let wait = min(30, 9 + 0.35 * (whisperAudio.seconds + whisperQueued) + (whisperBusy ? 5 : 0))
             whisperFlush = { [weak self] in
                 guard let self, self.listenID == id else { return }
+                self.speechTrace?.mark("decode_start")
                 self.whisperFinal(id) { [weak self] ok in once(ok && self?.speechFailed == false) }
             }
             Task { @MainActor [weak self] in
@@ -6074,9 +6199,9 @@ final class App: NSObject, WKScriptMessageHandler {
                         loading = current
                         continue
                     }
-                    NSLog("Whisper final timed out")
+                    NSLog("Whisper final timed out after %.1fs", wait)
                     whisperChain?.cancel()
-                    if let startup { Whisper.shared.stop(ifCurrent: startup) }
+                    if let loading { Whisper.shared.stop(ifCurrent: loading) }
                     whisperError = "Whisper timed out. Try again."
                     return once(false)
                 }
@@ -6902,7 +7027,9 @@ final class AgentPanels: NSObject, WKScriptMessageHandler, NSWindowDelegate {
             if rows.values.contains(where:Self.lingers) { ensureShelf(preload:true) }
             js("shelf","list",sorted); js("view","list",sorted); js("view","named",named)
         } else if kind == "chats" {
-            js("view","chats",event["chats"] as? [[String:Any]] ?? [])
+            let chats = event["chats"] as? [[String:Any]] ?? []
+            js("view","chats",chats)
+            app.js("chats", ["chats": Prefs.bool("saveChats") ? Array(chats.prefix(4)) : [], "current": event["current"] as? String ?? ""])   // recent conversations
         } else if kind == "open", let path = event["path"] as? String {
             let url = URL(fileURLWithPath:path); app.allowUntil = Date().addingTimeInterval(3); app.allowUserApp = true
             if event["reveal"] as? Bool == false { NSWorkspace.shared.open(url) } else { NSWorkspace.shared.activateFileViewerSelecting([url]) }
@@ -7368,7 +7495,8 @@ final class Onboarding: NSObject, WKScriptMessageHandler, NSWindowDelegate {
                 if self?.screenInitiallyGranted == false, s["screen"] == true { self?.screenGrantedDuringSetup = true }
                 self?.call("ob.set", s)
                 self?.web?.evaluateJavaScript("ob.mode(\(Prefs.str("talkMode") == "toggle"))")
-                self?.call("ob.prefs", ["hotkeyLabel": Prefs.str("hotkeyLabel"), "dictateHotkeyLabel": Prefs.str("dictateHotkeyLabel"), "dictateHotkeyTaken": !dictateHotkeyRegistered, "paused": Prefs.bool("paused"), "globeTaken": globeKeyTaken(),
+                self?.call("ob.prefs", ["speechModel": Prefs.str("speechModel"), "whisperName": "Whisper " + Whisper.model(Prefs.str("whisperModel")).name,
+                                            "hotkeyLabel": Prefs.str("hotkeyLabel"), "dictateHotkeyLabel": Prefs.str("dictateHotkeyLabel"), "dictateHotkeyTaken": !dictateHotkeyRegistered, "paused": Prefs.bool("paused"), "globeTaken": globeKeyTaken(),
                                             "model": Prefs.str("model"), "agentModel": Prefs.str("agentModel"), "routing": Prefs.str("routing")])
                 self?.call("ob.server", ["apiBase": Prefs.str("apiBase"), "apiModel": Prefs.str("apiModel")])
             }
@@ -7628,6 +7756,7 @@ final class Onboarding: NSObject, WKScriptMessageHandler, NSWindowDelegate {
             if Prefs.str("setupResult") != "done" { Prefs.set("setupTask", task); Prefs.set("setupResult", outcome) }   // setup's first task and how it went; once done, it stays done
             return
         }
+        if b["do"] == "voice" { Atticus.settings.open(tab: "voice"); return }
         if b["do"] == "feedback" { Atticus.settings.open(tab: "feedback"); return }
         if b["do"] == "provider", let c = b["client"], ["claude", "codex", "devin", "pi"].contains(c) {   // the plan row's Change provider sheet
             Atticus.settings.apply("client", c)
@@ -7865,6 +7994,7 @@ if [4, 5, 6].contains(CommandLine.arguments.count), CommandLine.arguments[1] == 
             return (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value
         }) : []
         guard var img = try? await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(display: d, excludingWindows: mine + all.windows.filter { covering.contains($0.windowID) }), configuration: cfg) else { return }
+        print("pixels \(img.width) \(img.height)")
         if let w = target, onDisplay { print("window \(Int(w.frame.minX)) \(Int(w.frame.minY)) \(Int(w.frame.width)) \(Int(w.frame.height))") }
         else if let w = target {
             let spot = MiniScreen.paintRect(w.frame, display: d.frame, pictureHeight: img.height)
@@ -8639,6 +8769,7 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
             return
         }
         guard Prefs.set(k, v) else { push(); send("notice", ["text": "Couldn’t save that change, so the old setting is back."]); return }
+        if k == "saveChats" { agentsUI.send(["action":"chats"]) }
         if k == "wakeWord" {
             if v as? Bool == true { app.enableWakeWord() }
             else {

@@ -54,6 +54,53 @@ class DoTagTests(unittest.TestCase):
         self.assertEqual(atticus.run.cmds, [shlex.join([atticus.ME, '--show', 'Safari']), shlex.join([atticus.ME, '--place', 'Safari', 'left', 'laptop'])])
         self.assertTrue(atticus.run.ok)
 
+    def test_final_look_returns_one_image_once_and_leaves_display_choice_to_read(self):
+        path = self.ask / 'frame.jpg'
+        path.write_bytes(b'frame')
+        shot = (str(path), 'Screen 1')
+        tag = '[do --look]'
+        with patch.object(atticus, 'look', side_effect=[[shot], [shot], [shot, (str(path), 'Screen 2')], [shot]]):
+            _, _, sent, _ = self.run_turns(*[(tag, tag)] * 4, ('Blue. [done]', 'Blue. [done]'))
+        first, same, many, again = [row['message']['content'] for row in sent[1:]]
+        self.assertEqual(first[-1]['source']['data'], 'ZnJhbWU=')
+        self.assertIn('screen unchanged', same[-1]['text'])
+        self.assertEqual(len(many), 1)
+        self.assertIn('Screen 2:', many[0]['text'])
+        self.assertIn('screen unchanged', again[-1]['text'])
+        self.assertTrue(json.loads(Path(atticus.step_state_path(str(self.ask))).read_text())['image_loop'])
+
+    def test_draw_mapping_uses_actual_capture_pixels_without_sips(self):
+        def capture(cmd, **kw):
+            self.assertEqual(cmd[:2], [atticus.APP, '--look'])
+            Path(cmd[3]).write_bytes(b'frame')
+            return Mock(returncode=0, stdout='pixels 1280 799\n')
+        with patch.dict(os.environ, ATTICUS_ASK=str(self.ask)), patch.object(atticus, 'draw_target', return_value={}), \
+             patch.object(atticus, 'screens', return_value=[('Desk', 0, 0, 1280, 800, False)]), \
+             patch.object(atticus.subprocess, 'run', capture):
+            atticus.look()
+        mapping = json.loads((self.ask / 'draw-screens.json').read_text())
+        self.assertEqual(mapping['screens']['1']['pixels'], [1280, 799])
+
+    def test_look_attaches_request_display_only_when_unambiguous(self):
+        displays = [('Laptop', 0, 0, 1280, 800, True), ('Desk', -1280, 0, 1280, 800, False)]
+        def capture(cmd, **kw):
+            self.assertEqual(cmd[:2], [atticus.APP, '--look'])
+            Path(cmd[3]).write_bytes(cmd[2].encode())
+            return Mock(returncode=0, stdout='')
+        with patch.dict(os.environ, ATTICUS_SCREEN='Desk'), patch.object(atticus, 'screens', return_value=displays), \
+             patch.object(atticus, 'pref', side_effect=lambda k, d: False if k == 'draw' else d), \
+             patch.object(atticus.subprocess, 'run', capture):
+            tag = '[do --look]'
+            _, _, sent, _ = self.run_turns((tag, tag), ('Done. [done]', 'Done. [done]'))
+            receipt, image = sent[1]['message']['content']
+            self.assertIn('Attached picture: Screen 2', receipt['text'])
+            self.assertIn('Screen 1:', receipt['text'])
+            self.assertEqual(image['source']['data'], 'Mg==')
+            displays[0] = ('Desk', *displays[0][1:])
+            pictures = []
+            atticus.look(pictures=pictures)
+            self.assertEqual(pictures, [])
+
     def test_follow_up_receipt_survives_tool_feedback(self):
         tags = ' '.join(f'[do --show {name}]' for name in 'ABCDEFG')
         with patch.multiple(atticus, TURN={'step_times': []}, RECENT=str(self.ask / 'recent.jsonl'),
@@ -102,7 +149,7 @@ class DoTagTests(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
     def test_cancel_during_a_tag_ends_the_ask(self):
-        def cancelled():
+        def cancelled(pictures):
             atticus.STOPPING = True   # what stop_workers does on the app's SIGTERM, then sys.exit(0)
             raise SystemExit(0)
         with patch.object(atticus, 'STOPPING', False), patch.object(atticus, 'main', side_effect=cancelled), \

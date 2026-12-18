@@ -18,10 +18,10 @@ class StallLook(unittest.TestCase):
         release_call, waiting_call = page_call(release), page_call(waiting)
         shoot_boxlook.SCENES = []
         for look in ('light', 'dark'):
-            script = "ui.listen();ui.words('Can you teach me how to use orca');ui.think();"
+            script = "ui.listen();ui.think();"
             script += release_call + 'ui.tail(true);'
-            script += "if(document.getElementById('status').textContent!=='Confirming your words…')throw Error('missing speech wait');"
-            script += 'ui.tail(false);ui.think();' + waiting_call
+            script += "if(document.getElementById('status').textContent!=='Transcribing…')throw Error('missing speech wait');"
+            script += "ui.tail(false);ui.words('What is the capital of Portugal?');ui.think();" + waiting_call
             check = "document.getElementById('status').textContent==='Waiting for the answer…' && !document.querySelector('.a').textContent.trim() ? 'ok visible wait without answer' : 'bad wait'"
             shoot_boxlook.SCENES.append(('stall-' + look, look, script, check))
         try:

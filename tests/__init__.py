@@ -54,6 +54,8 @@ if not os.environ.get('ATTICUS_VM') and not os.environ.get('ATTICUS_ALLOW_HOST_U
         name = os.path.basename(exe)
         if isinstance(args, (list, tuple)) and '--input-format' in args and not exe.startswith(_tmp) and not name.startswith('python'):
             raise AssertionError('offline tests must mock the model CLI: ' + exe)
+        if isinstance(args, (list, tuple)) and '--title-chat' in args:   # its child process has no guard: it would make a real AI call
+            raise AssertionError('offline tests must mock chat titling')
         if exe.startswith(_tmp) or name in ('osascript', 'open', 'Atticus', 'swift') or '/Atticus.app/' in exe:
             raise unittest.SkipTest(f'host guard: {name} runs only in the VM (run.sh)')
         _popen_init(self, args, *a, **k)

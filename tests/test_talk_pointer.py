@@ -262,7 +262,7 @@ for kind in ["circle","point","line","area"] {
         scratch_dir(self)
         request = json.dumps(dict(front='Notes', task='open Notes', pointerPath=stroke([(100,100),(102,101),(101,100)])))
         with patch.multiple(atticus, **{name:unittest.mock.DEFAULT for name in
-                            ['start_ai','licensed','ping','fast','remember_turn','say','front','stop_claude','allow_focus']}) as mocks, \
+                            ['start_ai','licensed','ping','fast','remember_turn','update_chats','say','front','stop_claude','allow_focus']}) as mocks, \
              patch.object(atticus,'look') as look, patch.object(atticus.threading,'Thread'), \
              patch.object(atticus.os,'setpgrp'), patch.object(atticus.signal,'signal'), \
              patch('sys.argv',['atticus.py','--wait']), patch('sys.stdin',io.StringIO(request+'\n')), \
