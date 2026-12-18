@@ -2178,7 +2178,7 @@ print(json.dumps({{'type':'turn.completed','usage':{{}}}}))
             ('HTTP 429 rate limit exceeded', 'temporarily rate-limited'),
             ('network connection timed out', 'Check your internet connection'),
             ('Traceback in /private/fixture with token abcdefghijklmnopqrstuvwxyz123456', 'stopped: Traceback in <path> with token <secret>'),
-            ('sandbox initialization failed', 'turn off Safe mode'),
+            ('sandbox initialization failed', 'turn on Full access'),
         ]
         for detail, expected in cases:
             with self.subTest(detail=detail):
@@ -2522,6 +2522,13 @@ class WatchAndBudgetTests(unittest.TestCase):
         with patch.dict(os.environ, {'ATTICUS_ASK': '/fake'}), patch.object(atticus, 'ask_user') as ask, patch('sys.stdout', new_callable=io.StringIO):
             atticus.set_switch('safe mode', 'on')
         self.assertEqual(ask.call_args.args[0], {'set': 'safe', 'value': True})
+        with patch.dict(os.environ, {'ATTICUS_ASK': '/fake'}), patch.object(atticus, 'ask_user') as ask, patch('sys.stdout', new_callable=io.StringIO):
+            atticus.set_switch('full access', 'off')
+        self.assertEqual(ask.call_args.args[0], {'set': 'safe', 'value': True})
+        with patch.dict(os.environ, {'ATTICUS_ASK': '/fake'}), patch.object(atticus, 'ask_user') as ask, \
+             patch.object(atticus.subprocess, 'run'), patch('sys.stdout', new_callable=io.StringIO):
+            atticus.set_switch('full access', 'on')
+        ask.assert_not_called()
         for words, key in [('the drawing setting', 'draw'), ('read answers aloud', 'speak'), ('voice', 'speak'), ('safe mode', None)]:
             with patch.dict(os.environ, {'ATTICUS_ASK': '/fake'}), patch.object(atticus, 'ask_user') as ask, \
                  patch.object(atticus.subprocess, 'run'), patch('sys.stdout', new_callable=io.StringIO):

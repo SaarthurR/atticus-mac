@@ -1391,16 +1391,19 @@ def set_switch(words, on):
             save_pref(k, options[o])
         return print(f'{name} is now {o}.')
     rows = switches()
+    if re.search(r'\bsafe\b', words, re.I):   # Safe mode is the Full access row turned the other way
+        words, on = 'full access', {'on': 'off', 'off': 'on'}[on]
     words = re.sub(r'\b(voice|speech|speaking|talking)\b', 'read aloud', words, flags=re.I)
     k = max(rows, key=lambda k: len(stem(words) & stem(rows[k])))
     if not stem(words) & stem(rows[k]):
         return unavailable()
-    if k == 'safe' and on == 'off':   # the AI may make Atticus safer, never less safe: a web page could ask it to
-        return unavailable('Only you can turn Safe mode off. Atticus Settings is open; change it under Account & Access → Safety.')
+    value = (on == 'on') != (k == 'safe')   # the safe pref shows as Full access, its opposite
+    if k == 'safe' and not value:   # the AI may make Atticus safer, never less safe: a web page could ask it to
+        return unavailable('Only you can turn on Full access. Atticus Settings is open; change it under Account & Access → Safety.')
     if os.environ.get('ATTICUS_ASK'):
-        ask_user({'set': k, 'value': on == 'on'}, 5)
+        ask_user({'set': k, 'value': value}, 5)
     else:
-        save_pref(k, on == 'on')
+        save_pref(k, value)
     print(f"{rows[k]} is now {on}.")
 
 
@@ -7694,7 +7697,7 @@ def run(task, p=None, shots=(), *, request=None, main_only=False, routing_retry=
         elif run.why == 'unavailable':
             reply = ('Your custom server' if custom else 'Claude') + ' is temporarily unavailable. Please try again.'
         elif run.why == 'sandbox':
-            reply = 'Claude’s sandbox could not start. Open Atticus Settings → Account & Access → Safety, turn off Safe mode, and try again.'
+            reply = 'Claude’s sandbox could not start. Open Atticus Settings → Account & Access → Safety, turn on Full access, and try again.'
         elif run.why == 'outdated':
             reply = 'Claude Code needs an update. Open Terminal, run claude update, then try again.'
         elif custom and re.search(r'\b402\b', detail):
