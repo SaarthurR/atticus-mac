@@ -3521,7 +3521,6 @@ final class TalkPen: NSView {
     var windows: [NSPanel] = []
     var ringOn = true   // Settings > Circle preview: off keeps the trail but never forms the ring
     var timer: CADisplayLink?, linked = NSRect.null   // ticks at the refresh rate of the display the cursor is on
-    var spare: [NSPanel] = []   // built empty at the press, so the first stroke never waits on window creation
     // One tapered stroke, not stepped opacity bands: white ink over a soft dark edge so it reads on any background.
     // The shapes are masks; the colour under them fades continuously along the stroke, from the cursor to the tail.
     let ink = CAShapeLayer(), edge = CAShapeLayer(), inkFill = CALayer(), edgeFill = CALayer()
@@ -3589,12 +3588,9 @@ final class TalkPen: NSView {
     }
     func start() {
         stop(); samples = []; ring = nil; trailFrom = 0
-        Self.contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast; sample(); link()
-        claimClicks(); nextTapCheck = ProcessInfo.processInfo.systemUptime + 1
-        DispatchQueue.main.async { [weak self] in   // after the press is handled: windows are ready before the first move
-            guard let self, self.timer != nil, self.windows.isEmpty, self.spare.isEmpty else { return }
-            self.spare = self.panels()
-        }
+        Self.contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        nextTapCheck = 0   // sample checks click access once, including the first frame
+        sample(); link()
     }
     // Ticking off another display's clock (the old fixed 60 Hz on the main one) shows as judder on a 100 or 120 Hz screen.
     func link() {
@@ -3631,7 +3627,6 @@ final class TalkPen: NSView {
     func stop(fade: Bool = false) {
         timer?.invalidate(); timer = nil; linked = .null
         if let tap, claimed.isEmpty { CGEvent.tapEnable(tap:tap,enable:false) }
-        spare.forEach { $0.orderOut(nil); $0.close() }; spare = []
         let old = windows; windows = []
         if fade {
             for case let v as TalkPen in old.map(\.contentView) { v.whiten() }   // pen up: the hand stopped circling
@@ -3663,11 +3658,7 @@ final class TalkPen: NSView {
         samples.append([now,p.x,p.y]); if samples.count > 4800 { samples.removeFirst(1200) }   // 40 s at 120 Hz
         if timer != nil { link() }
         guard let first = samples.first, samples.contains(where: { hypot($0[1]-first[1],$0[2]-first[2]) > 24 }) else { return }
-        if windows.isEmpty {
-            windows = spare.count == NSScreen.screens.count ? spare : panels()
-            if windows != spare { spare.forEach { $0.orderOut(nil); $0.close() } }
-            spare = []
-        }
+        if windows.isEmpty { windows = panels() }   // only a stroke needs full-screen windows
         let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if ringOn { Self.advance(&ring,samples,now:now,trailFrom:&trailFrom,still:still) }
         let stroke = Self.stroke(samples,now,after:trailFrom), frame = ring?.frame(now,still:still)
@@ -4290,6 +4281,9 @@ final class App: NSObject, WKScriptMessageHandler {
                         styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
     let web: WKWebView
     var pageReady = false
+    private var pendingPage: [(String, Any?)] = []
+    private var opening: PassView?
+    private var levelInFlight = false
     let engine = Mic()
     // Speech: Apple's SpeechAnalyzer (macOS 26+), on-device and free; punctuates and capitalizes.
     var feed: AsyncStream<AnalyzerInput>.Continuation?, analyzer: SpeechAnalyzer?, reading: Task<Void, Never>?
@@ -4630,7 +4624,21 @@ final class App: NSObject, WKScriptMessageHandler {
         if !Prefs.bool("speak") { js("quietListen", true) }   // show it with the done sound; the mic opens as the sound ends
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0, cueEnds.timeIntervalSinceNow) + 0.05) { [weak self] in self?.wakeTick() }
     }
-    func cue(_ k: String) { let n = Prefs.str(k); if n != "None" { sound(n, Float(Prefs.num("volume"))) } }   // soundStart / soundRelease / soundDone / soundStop
+    func cue(_ k: String) {
+        let name = Prefs.str(k), volume = Float(Prefs.num("volume"))
+        guard name != "None" else { return }
+        guard k == "soundStart" else { sound(name, volume); return }
+        // Opening the audio service can take hundreds of milliseconds on first use.
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let sound = NSSound(named: name)?.copy() as? NSSound else { return }
+            sound.volume = volume
+            guard sound.play() else { return }
+            DispatchQueue.main.async { [weak self] in
+                self?.cueSound = sound
+                self?.cueEnds = max(self?.cueEnds ?? .distantPast, Date().addingTimeInterval(sound.duration + 0.3))
+            }
+        }
+    }
     let drawing = ScreenDrawing()
     var drawingReply = false
     let talkPen = TalkPen()
@@ -5193,7 +5201,12 @@ final class App: NSObject, WKScriptMessageHandler {
             if b["pointCoached"] != nil { Prefs.set("pointCoached", true) }
             if b["mic"] != nil && (!busy || retryOffer) && (!engine.isRunning || quietFollowUp) { if quietFollowUp { hush() }; clickMicrophone() }
             if let on = b["autoMinimize"] as? Bool { Atticus.settings.apply("autoMinimize", on); Atticus.settings.push() }
-            if b["ready"] != nil { js("autoMinimize", Prefs.bool("autoMinimize")); js("tiny", !Prefs.bool("fullFold")); pageReady = true; js("visible", panel.isVisible); if panel.isVisible && !pillOn { let n = Updater.takeNotice(); js("updated", n); if !n.isEmpty && !Prefs.bool("keepReady") { js("readyNote") } }; js("size", Prefs.num("boxH")); agentsUI.send(["action":"chats"]); if Prefs.bool("tips") && !Prefs.bool("pointCoached") { js("pointCoach") } }
+            if b["ready"] != nil {
+                pageReady = true
+                js("autoMinimize", Prefs.bool("autoMinimize")); js("tiny", !Prefs.bool("fullFold"))
+                for (call, arg) in pendingPage { js(call, arg) }
+                pendingPage.removeAll()
+                js("visible", panel.isVisible); if panel.isVisible && !pillOn { let n = Updater.takeNotice(); js("updated", n); if !n.isEmpty && !Prefs.bool("keepReady") { js("readyNote") } }; js("size", Prefs.num("boxH")); agentsUI.send(["action":"chats"]); if Prefs.bool("tips") && !Prefs.bool("pointCoached") { js("pointCoach") } }
             if b["safe"] != nil { Prefs.set("safe", true); js("mode", true); Atticus.settings.push() }
             if let m = b["model"] as? String {   // picked in the box: the same setting Settings shows; a worker warmed on the old model goes
                 Atticus.settings.apply(Prefs.str("apiBase").isEmpty || Prefs.str("client") == "codex" ? "routing" : "apiModel", m); Atticus.settings.push()
@@ -5239,7 +5252,27 @@ final class App: NSObject, WKScriptMessageHandler {
     }
 
     func js(_ call: String, _ arg: Any? = nil) {
-        callJS(web, "ui." + call, arg.map { [$0] } ?? [])
+        if !pageReady {
+            if call != "level" { pendingPage.append((call, arg)) }
+            return
+        }
+        if call == "level", let value = arg as? Double, value.isFinite {
+            // A stalled page must never accumulate a backlog of old mic samples.
+            guard !levelInFlight else { return }
+            levelInFlight = true
+            web.evaluateJavaScript("ui.level(\(value))") { [weak self] _, error in
+                self?.levelInFlight = false
+                PageErrors.shared.evaluated("ui.level", error)
+            }
+        } else {
+            callJS(web, "ui." + call, arg.map { [$0] } ?? [])
+        }
+        if call == "visible", arg as? Bool == true, let header = opening {
+            web.callAsyncJavaScript("await ui.painted()", arguments: [:], in: nil, in: .page) { [weak self, weak header] _ in
+                guard let self, let header, opening === header else { return }
+                header.removeFromSuperview(); opening = nil
+            }
+        }
         if onboarding.win != nil { callJS(onboarding.web, "ob.app", [call] + (arg.map { [$0] } ?? [])) }   // setup's Try it step follows the box
     }
     var pointerNext: String?, pointerBusy = false, pointerHand = false
@@ -5349,6 +5382,7 @@ final class App: NSObject, WKScriptMessageHandler {
         catch { js("moveFailed") }
     }
     func gone() {
+        opening?.removeFromSuperview(); opening = nil
         defaultKey(false)
         unwarmRewrite()
         mini.reset()
@@ -5900,9 +5934,27 @@ final class App: NSObject, WKScriptMessageHandler {
         if quiet { js("quietListen", true) }
         else {
             hovering = false
+            // A hidden WebKit surface may have discarded its backing store. Draw the
+            // listening header with the panel until the page has presented a frame.
+            if !panel.isVisible && !dictate && !replying, let content = panel.contentView {
+                let header = PassView(frame: content.bounds)
+                header.wantsLayer = true
+                header.layer?.backgroundColor = NSColor(calibratedWhite: 0.10, alpha: 1).cgColor
+                header.autoresizingMask = [.width, .height]
+                let icon = NSImageView(frame: NSRect(x: 26, y: header.bounds.height - 48, width: 24, height: 24))
+                icon.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: nil)
+                icon.contentTintColor = .white
+                let label = NSTextField(labelWithString: MenuBar.localized("Listening…"))
+                label.font = .systemFont(ofSize: 13, weight: .medium)
+                label.textColor = .secondaryLabelColor
+                label.sizeToFit(); label.setFrameOrigin(NSPoint(x: 65, y: icon.frame.midY - label.frame.height / 2))
+                for view in [icon, label] as [NSView] { view.autoresizingMask = [.minYMargin]; header.addSubview(view) }
+                content.addSubview(header); opening = header
+            }
             if dictate { js("listen", "dict") }
             else if replying && !drawingReply { js(picking ? "pickHear" : "draft", "") } else { js("listen"); if let s = selection { js("selected", s.text) } }   // talking about a drawing still shows the listening orb
             show()
+            if opening != nil { panel.displayIfNeeded(); CATransaction.flush(); speechTrace?.mark("header_submitted") }
             speechTrace?.mark("panel_ordered")
         }
         if !quiet { cue("soundStart") }
@@ -5964,7 +6016,6 @@ final class App: NSObject, WKScriptMessageHandler {
             peak = 0
             DispatchQueue.main.async { if self?.listenID == listeningID, self?.engine.isRunning == true { if self?.quietFollowUp == false { self?.js("level", v) }; if whisper && v > 0.1 { self?.whisperVoiced() } } }
         }
-        if !dictating && !clickTalk && !toggleTalk { talkPen.ringOn = Prefs.bool("circlePreview"); talkPen.start() }
         trace?.mark("mic_requested")
         engine.start(device, sampleRate: want.sampleRate, onBuffer, trace: trace) { [weak self] result in
             guard let self, listenID == listeningID else { return }
@@ -5984,6 +6035,7 @@ final class App: NSObject, WKScriptMessageHandler {
                 if !toggleTalk && !clickTalk && !f.isEmpty && !NSEvent.modifierFlags.isSuperset(of: f) { if dictating { dictateShortcut(false) } else { t.invalidate(); stop() } }
             }
         }
+        if !dictating && !clickTalk && !toggleTalk { talkPen.ringOn = Prefs.bool("circlePreview"); talkPen.start() }
         // Capture starts on its own queue while workers launch; never put process startup before it.
         if whisper { Whisper.shared.warm(); whisperPrompt = String(hints.joined(separator: ", ").prefix(600)) }
         if dictate { if dictateCleanup { warmDictationCleanup() } }

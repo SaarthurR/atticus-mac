@@ -52,7 +52,7 @@ box.ready = { DispatchQueue.global().async {
             let t = Timer(timeInterval: 0.008, repeats: true) { _ in rec.rows.append([Date().timeIntervalSince(began), Double(box.panel.frame.height)]) }
             RunLoop.main.add(t, forMode: .common); return t
         }
-        js("window.rec = []; { const c = document.getElementById('card'), t0 = performance.now(); const f = () => { rec.push([(performance.now() - t0) / 1000, parseFloat(getComputedStyle(c).paddingTop)]); if (performance.now() - t0 < 700) requestAnimationFrame(f) }; f() }; " +
+        js("window.rec = []; { const c = document.getElementById('head'), t0 = performance.now(); const f = () => { rec.push([(performance.now() - t0) / 1000, c.getBoundingClientRect().top]); if (performance.now() - t0 < 700) requestAnimationFrame(f) }; f() }; " +
            (phase == "fold" ? "ui.listen(); ui.words('Motion sample'); ui.think()" : "ui.line('✓ ' + 'A visible answer with several words. '.repeat(8)); ui.finished()"))
         if shoot && phase == "unfold" {   // turns long done: their words fade in once, not again on every unfold
             out["replayed"] = eval("[...document.querySelectorAll('#thread .turn:nth-last-child(n+3), #thread .turn:nth-last-child(n+3) *')].some(e => e.getAnimations().some(a => a.playState === 'running' && isFinite(a.effect.getComputedTiming().iterations)))") as? Bool ?? true        }
@@ -146,7 +146,7 @@ class FoldLifecycleTests(unittest.TestCase):
     def test_two_native_answers_and_motion(self):
         got = self.render()
         for phase in ('fold', 'unfold'):
-            for part, what in (('panel', 'resize'), ('page', 'header padding')):
+            for part, what in (('panel', 'resize'), ('page', 'header position')):
                 moving = self.between(got[phase][part])
                 self.assertGreaterEqual(len(moving), 3, f'{phase}: {what} jumped without intermediate frames')
                 self.assertGreaterEqual(moving[-1][0] - moving[0][0], 0.08, f'{phase}: {what} moved in one blink, not over the shared timing')
