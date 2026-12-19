@@ -312,7 +312,7 @@ final class Engine { var isRunning = false }
 final class Drawing { var active = false, hasInput = false }
 final class Harness {
  let panel = Panel(), engine = Engine(), drawing = Drawing()
- var handsFree = false, voicePermissionPending = true, busy = false, stuck = false, closed = 0
+ var talkActive = false, handsFree = false, voicePermissionPending = true, busy = false, stuck = false, closed = 0
  func close(clear: Bool) { closed += 1 }
  func outsideClick() { let callback = { [weak self] in
 ''' + body + '''

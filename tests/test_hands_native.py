@@ -319,7 +319,7 @@ print("hands Quartz spies ok")
         header = header.replace('AXUIElement','TestElement')
         header = header.replace('ProcessInfo.processInfo.environment', '["ATTICUS_DIR":CommandLine.arguments[1], "ATTICUS_AX_ONLY":"1"]')
         names = ['documentIdentity','identify','read','children','array','name','capture','save','load','at','point','followWindow','picturePoint','visibleFrame','resolve','menuItem','menu','screenLease',
-                 'pixelsChanged','contentMoved','pageKeysAllowed','scrollArea','scroll','findText','scrollTo','stringValue','selectedRange','ownedEdits','saveOwnedEdits','editKey','editField','insertionTarget','insertAfter','typeText','fieldFocused',
+                 'pixelsChanged','contentMoved','pageKeysAllowed','scrollArea','scroll','findText','scrollTo','stringValue','selectedRange','ownedEdits','saveOwnedEdits','editKey','editField','insertionTarget','insertAfter','searchField','typeText','fieldFocused',
                  'settle','validate','spots','clickOptions','targets','freshIDs','checked','selftest','windowElement','root','windowNumber','userWindowLists','keepTaskWindow','targetWindow','windowAt','windowsAt','lease','unlock','submitReceipt','keysReachTask',
                  'isShortcut','menuShortcut','webFocused']
         matches = list(re.finditer(r'^    static func (\w+)\(', section, re.M))
@@ -609,6 +609,12 @@ _=try Hands.scroll("up",pages:1,all:true,a:app); precondition(offset==0)
 precondition(try! Hands.scroll("up",pages:1,all:false,a:app)=="Already at the end")
 let pushes=pagePushes; _=try Hands.scroll("down",pages:0.25,all:false,a:app); precondition(offset>0 && pagePushes==pushes)
 let field=(try Hands.capture(app)).nodes.first { $0.label=="Name" }!
+precondition(!Hands.searchField(name))
+let queryField = TestElement("AXTextField")
+queryField.attrs[kAXSubroleAttribute] = "AXSearchField" as NSString
+precondition(Hands.searchField(queryField))
+precondition(Hands.searchField(TestElement("AXComboBox","Search projects")))
+precondition(!Hands.searchField(TestElement("AXTextArea","Search notes")))
 try Hands.typeText("Sam",field,name,app,append:false); try Hands.typeText("!",field,name,app,append:true)
 precondition(name.attrs[kAXValueAttribute] as? String == "Sam!")
 name.attrs[kAXValueAttribute]="Question remains:\\nNext line remains." as NSString; caret=CFRange(location:0,length:0); name.attrs[kAXSelectedTextRangeAttribute]=AXValueCreate(.cfRange,&caret)!

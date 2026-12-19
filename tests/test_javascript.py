@@ -32,7 +32,7 @@ const q = {textContent: '', classList: {
  toggle(k, on) { on ? classes.add(k) : classes.delete(k); },
  remove(...keys) { keys.forEach(k => classes.delete(k)); }
 }};
-let present = true, fits = 0, listening, working, boost, autoMinimize = false;
+let talking = false, present = true, fits = 0, listening, working, boost, autoMinimize = false;
 const part = () => present ? q : null, fit = () => fits++;
 const clockBegin = () => {}, setState = () => {}, status = () => {};
 const document = {body: {classList: {remove() {}}}}, $ = () => ({style: {}});
@@ -93,7 +93,12 @@ const ui={''' + dictate + '''};ui.dictate(true);if(bars.some(b=>b.style.transfor
         self.assertEqual(result.returncode, 0, "a new dictation shows the last one's wave, state or empty turn " + result.stderr)
         self.assertIn('body.dictate.hearing #dictwave', source)
         self.assertIn("classList.toggle('hearing', listening)", source)
-        self.assertIn("for (let i = 0; i < 9; i++) $('dictwave').append", source)
+        bars = source[source.index('  for (let i = 0; i < 9;', source.index('  const dictateMode =')):source.index('  let atBottom =')]
+        result = subprocess.run(['node', '-e', """
+const meter = [], $ = () => ({append: bar => meter.push(bar)});
+const document = {createElement: () => ({style:{setProperty(){}}})};
+""" + bars + "if (new Set(meter).size !== 9) process.exit(1)"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('if dictating { scheduleDictateAhead(); return }', native)
 
     def test_onboarding_finish_names_only_setup_requirements(self):

@@ -392,7 +392,7 @@
     <div id="live-title">Ready</div>
     <div id="live-said"></div>
   </div>
-  <p class="note r" id="voice-line"><span id="voice-name">Apple Speech</span><button id="voice-choice">Try Whisper Large v3 Turbo ↗</button></p>
+  <p class="note r" id="voice-line"><span id="voice-name">Apple Speech</span><span id="recommended" hidden style="font-size:11.5px;padding:3px 9px;border-radius:10px;background:var(--card)">Recommended</span><button id="voice-choice">Try Parakeet v3 ↗</button></p>
 </section>
 
 <section class="page" id="model">
@@ -858,8 +858,9 @@
       paintModel();
       if (p.speechModel) {
         const whisper = p.speechModel === 'whisper';
+        $('recommended').hidden = whisper && !p.whisperName?.startsWith('Parakeet');
         $('voice-name').textContent = whisper ? p.whisperName : 'Apple Speech';
-        $('voice-choice').textContent = whisper ? 'Change speech model ↗' : 'Try Whisper Large v3 Turbo ↗';
+        $('voice-choice').textContent = whisper ? 'Change speech model ↗' : 'Try Parakeet v3 ↗';
       }
       const key = p.dictateHotkeyLabel;
       const reason = !key ? 'Choose a dictation shortcut in Settings.' : p.dictateHotkeyTaken ? 'This shortcut is in use by another app.' : p.globeTaken ? 'Set the Globe key to Do Nothing in Keyboard Settings.' : p.paused ? 'Atticus is paused.' : last && !last.ax ? 'Allow Accessibility on the Mac access page.' : '';

@@ -43,6 +43,14 @@ print("metadata read never activates")
             atticus.gate()
         return json.loads(out.getvalue())['hookSpecificOutput']['permissionDecision'] if out.getvalue() else 'allow'
 
+    def test_live_open_publishes_user_focus_before_launch(self):
+        root = os.environ['ATTICUS_ASK']
+        with patch.dict(os.environ, ATTICUS_FOCUS_GUARD='1', ATTICUS_LIVE='1'), patch.object(atticus, 'DIR', root), patch.object(atticus.subprocess, 'run'):
+            atticus.allow_focus('open fixture in the background')
+            self.assertFalse(Path(root, 'focus').exists())
+            atticus.allow_focus('open fixture')
+            self.assertTrue(Path(root, 'focus').exists())
+
     def test_instant_open_tells_the_focus_guard_it_was_asked(self):
         calls = []
         run = lambda cmd, **_: calls.append(cmd) or subprocess.CompletedProcess(cmd, 0, '', '')

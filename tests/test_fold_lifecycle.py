@@ -52,7 +52,7 @@ box.ready = { DispatchQueue.global().async {
             let t = Timer(timeInterval: 0.008, repeats: true) { _ in rec.rows.append([Date().timeIntervalSince(began), Double(box.panel.frame.height)]) }
             RunLoop.main.add(t, forMode: .common); return t
         }
-        js("window.rec = []; { const c = document.getElementById('head'), t0 = performance.now(); const f = () => { rec.push([(performance.now() - t0) / 1000, c.getBoundingClientRect().top]); if (performance.now() - t0 < 700) requestAnimationFrame(f) }; f() }; " +
+        js("window.rec = []; { const c = document.getElementById('head'), th = document.getElementById('thread'), anchor = th.lastElementChild, t0 = performance.now(); const f = () => { rec.push([(performance.now() - t0) / 1000, c.getBoundingClientRect().top, th.scrollTop - anchor.offsetTop, th.offsetParent ? 1 : 0]); if (performance.now() - t0 < 700) requestAnimationFrame(f) }; f() }; " +
            (phase == "fold" ? "ui.listen(); ui.words('Motion sample'); ui.think()" : "ui.line('✓ ' + 'A visible answer with several words. '.repeat(8)); ui.finished()"))
         if shoot && phase == "unfold" {   // turns long done: their words fade in once, not again on every unfold
             out["replayed"] = eval("[...document.querySelectorAll('#thread .turn:nth-last-child(n+3), #thread .turn:nth-last-child(n+3) *')].some(e => e.getAnimations().some(a => a.playState === 'running' && isFinite(a.effect.getComputedTiming().iterations)))") as? Bool ?? true        }
@@ -153,6 +153,10 @@ class FoldLifecycleTests(unittest.TestCase):
         self.assertTrue(got['fold']['end']['folded'])
         self.assertFalse(got['unfold']['end']['folded'])
         self.assertFalse(got['replayed'], 'unfold replayed the entrances of earlier turns')
+        for phase in ('fold', 'unfold'):   # Dec 18: measuring the folded height reset the thread to its top, so each ask flashed the first turn
+            shown = [r[2] for r in got[phase]['page'] if r[3]]
+            self.assertTrue(shown, phase)
+            self.assertLessEqual(max((a - b for a, b in zip(shown, shown[1:])), default=0), 2, f'{phase}: the thread scrolled back up {shown}')
 
     def test_reduce_motion_changes_the_frame_without_a_resize_animation(self):
         got = self.render(reduced=True)

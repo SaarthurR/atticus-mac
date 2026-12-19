@@ -27,7 +27,7 @@ class SwiftReviewFixTests(unittest.TestCase):
         self.assertIn('s?.duration ?? 0', self.swift)
         self.assertIn('if !self.quietFollowUp, let selection = self.selection', self.swift)
         start = self.swift.split('    func start(dictate: Bool, quiet: Bool = false)', 1)[1].split('    func heard(', 1)[0]
-        self.assertIn('if !quiet { cue("soundStart") }', start)
+        self.assertIn('if !quiet && !talkActive { cue("soundStart") }', start)
         self.assertIn('if quiet { js("quietListen", true) }\n        else {', start)
         self.assertIn('self?.quietFollowUp == false', start)
         self.assertIn('if quietFollowUp { hush(); fadeIdleHandsFree(); return }', start)

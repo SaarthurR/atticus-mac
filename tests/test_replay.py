@@ -235,7 +235,7 @@ class ReplayTests(unittest.TestCase):
             with patch.object(atticus,'DIR',str(self.root)),patch.object(atticus,'RECENT',str(self.root/'recent.jsonl')),patch.object(atticus,'MEMORY',str(self.root/'memory.md')),patch.object(atticus.threading,'Thread',NoThread),patch('sys.argv',['atticus.py',task]),patch.multiple(atticus,licensed=lambda:True,ping=lambda:None,fast=lambda _:None,front=lambda:('Fixture','Scratch'),osa=lambda *a:'',screens=lambda:[],describe=lambda *a:'Scratch display',selection_context=lambda:'',screen_for=lambda *a:None,run=brain,wait_commit=lambda:True,restore_focus=lambda *a:None,say=lambda *a:None,tip=tip,look=lambda:[],hands_map=lambda *a:None,cached_hands=lambda:None):
                 with patch.object(atticus,'app_id',return_value='com.example.fixture'),patch.object(atticus,'app_running',return_value=False): atticus.main()
             return tip.call_args.args[1]
-        self.assertEqual(ask('Close fixture','Fixture is closed.',[quit,check]),'Learned: Say “Close fixture” any time.')
+        self.assertEqual(ask('Close fixture','Fixture is closed.',[quit,check]),'')
         self.assertEqual(atticus.skills()['close fixture']['cmds'],[quit])
         self.assertEqual(atticus.recent()[-1]['shortcut']['key'],'close fixture')
         self.assertEqual(ask('Close fixture','Fixture is closed.',[quit,check]),'')   # already known: no pill
@@ -371,7 +371,7 @@ class ReplayTests(unittest.TestCase):
         prompt=brain.call_args.args[0]
         self.assertIn('still open',prompt);self.assertIn('failed (see its output): redo the request',prompt)
         self.assertEqual(atticus.skills()['bye fixture']['cmds'],[replacement])
-        self.assertEqual(tip.call_args.args[1],'Learned: Say “bye fixture” any time.')
+        self.assertEqual(tip.call_args.args[1], '')   # implicit repairs are saved silently
 
     def test_a_quit_that_is_still_running_is_not_learned(self):
         command='osascript -e \'tell application id "com.example.fixture" to quit\''

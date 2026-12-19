@@ -29,6 +29,8 @@ if (!rows.length || rows.some(row => row.scrollWidth > row.clientWidth + 1)) thr
 st.tab('voice');
 const whisper = document.querySelector('[data-k=whisperLanguage]');
 if (whisper.value !== 'zh' || whisper.selectedOptions[0].textContent !== '中文') throw Error('Whisper language');
+const model = document.querySelector('[data-k=whisperModel]');
+model.value = 'turbo'; model.dispatchEvent(new Event('change'));
 st.whisper({server:true, models:[{id:'turbo', progress:.42}]});
 if (document.getElementById('wtext').textContent !== '正在下载 42%…') throw Error('Whisper progress');
 choice.value = 'en'; choice.dispatchEvent(new Event('change'));

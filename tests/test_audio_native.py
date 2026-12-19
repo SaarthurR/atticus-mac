@@ -144,7 +144,11 @@ print("saved voice and fallback ok")
         run_swift(self, 
             """import Foundation
 import CoreAudio
-func audioProp<T>(_ obj: AudioObjectID, _ sel: AudioObjectPropertySelector, _ zero: T) -> [T] { [] }
+var defaultID: AudioDeviceID = 2
+class AVAudioEngine { static var opens = 0; init() { Self.opens += 1 } }
+func audioProp<T>(_ obj: AudioObjectID, _ sel: AudioObjectPropertySelector, _ zero: T) -> [T] {
+    sel == kAudioHardwarePropertyDefaultInputDevice ? [defaultID as! T] : []
+}
 func audioString(_ obj: AudioObjectID, _ sel: AudioObjectPropertySelector) -> String? { nil }
 """
             + policy
@@ -160,12 +164,16 @@ precondition(chooseMic("automatic", devices, 3)?.id == 3, "Automatic ignored a n
 precondition(chooseMic("automatic", [bluetooth], 2)?.id == 2, "Automatic lost the only available input")
 precondition(chooseMic("automatic", devices, 2, lidClosed: true)?.id == 2, "a closed lid still swapped in the built-in mic")
 precondition(chooseMic("automatic", devices, 3, lidClosed: true)?.id == 3 && chooseMic("built-in", devices, 2, lidClosed: true)?.id == 1, "a closed lid changed a non-Bluetooth default or a chosen mic")
+precondition(playbackEngine(builtIn) == nil && playbackEngine(usb) == nil && playbackEngine(bluetooth) == nil)
+precondition(AVAudioEngine.opens == 0, "playback opened the Bluetooth default")
+defaultID = 1
+precondition(playbackEngine(usb) == nil && playbackEngine(builtIn) != nil && AVAudioEngine.opens == 1)
 print("microphone policy ok")
 """
         )
         start = source[source.index("    func start()", source.index("final class App")):source.index("    func heard(", source.index("final class App"))]
         self.assertIn("AVCaptureDevice(uniqueID: $0.uid)", start)   # opens only the chosen mic
-        self.assertNotIn("AVAudioEngine()", source)   # its input node opens the default (Bluetooth) mic first
+        self.assertNotIn("AVAudioEngine()", source.replace(policy, ""))   # only the guarded factory above may open the default
         self.assertIn("cfg.microphoneCaptureDeviceID = microphoneID", source)
         self.assertIn("microphoneID: demo ? nil : listenMic()?.uid", source)
 

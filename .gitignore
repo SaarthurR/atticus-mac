@@ -38,3 +38,4 @@ docs/film-poster.png
 /test-artifacts/
 # Devbox generated artifacts
 .devbox/
+/Voice/.build/

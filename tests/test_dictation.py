@@ -684,7 +684,7 @@ enum Motion { static let fast = 0.12, base = 0.2, slow = 0.28; static func run(_
 final class Panel { var alphaValue = 1.0; func animator() -> Panel { self } }
 final class Flag { var active = false, hasInput = false, holds = false, isRunning = false }
 final class Harness {
-    var handsFree = false
+    var talkActive = false, handsFree = false
     var gen = 1, busy = false, hovering = false, pinned = false, stuck = false, composing = false, pillOn = true, dictating = false
     let engine = Flag(), mini = Flag(), drawing = Flag(), panel = Panel(); var ringGone: Int?, voice: Flag?
     var log: [String] = []
@@ -759,7 +759,8 @@ const $ = id => id === 'thread' ? thread : id === 'card' ? card : { children: []
 let shown = [];
 const foldBox = () => {}, miniClear = () => {}, clockStop = () => {}, comp = () => {}, markShot = () => '', setState = s => shown.push(s), status = () => {}, fit = () => {}, pill = () => {};
 const closeHistory = () => {}, part = () => kids.at(-1)?.firstChild;
-let hover, listening, working, boost, atBottom, drawingThisTurn;
+const threadResize = { observe() {}, disconnect() {} };
+let talking = false, hover, listening, working, boost, atBottom, drawingThisTurn;
 ''' + helper + r'''
 const ui = {
 ''' + methods + r'''};

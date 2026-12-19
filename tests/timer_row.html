@@ -80,6 +80,8 @@ try {
     ui.think();   // a later native think must keep the existing timer
     if (current.querySelectorAll('.elapsed').length !== 1) throw Error(`turn ${i}: duplicate timer`);
     ui.line('… The setting is changed and'); await tick(100);
+    // The viewport glides after the answer grows. Wait for the last row to arrive.
+    for (let n = 0; n < 40 && !visible(timer); n++) await tick(25);
     if (!visible(timer) || current.querySelector('.elapsed span')) throw Error(`turn ${i}: timer-only row lost while streaming`);
     ui.line('✓ Changed the setting.');
     if (i === 1) ui.line('i Learned: change the setting');
@@ -88,6 +90,6 @@ try {
   }
   results.className = 'pass'; results.textContent = 'Timer row regression passed';
 } catch (error) {
-  results.className = 'fail'; results.textContent = error.stack || String(error);
+  results.className = 'fail'; results.textContent = String(error) + '\n' + error.stack;
 }
 </script>

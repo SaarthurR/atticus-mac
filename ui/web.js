@@ -147,6 +147,14 @@
     return `Clicked ${n}: ${name(e)}`;
   }
   if (cmd === 'fill') {
+    // Use field metadata, never the value being typed. Don't submit a larger form around a filter.
+    const search = text.trim() && !secret(e) && (e.type === 'search' || e.getAttribute('role') === 'searchbox' ||
+      e.tagName === 'INPUT' && e.type === 'text' && [e.placeholder, e.getAttribute('aria-label'), e.title, e.name,
+        ...[...(e.labels || [])].map(l => l.innerText)].some(label => /^search\b/i.test(clean(label))));
+    const form = e.form;
+    const submit = search && (!form || form.method === 'get' &&
+      ![...form.elements].some(other => other !== e && isBox(other) && other.type !== 'hidden' && !other.disabled));
+    if (submit) e.focus();
     if (e.tagName === 'SELECT') {
       const o = [...e.options].find(o => clean(o.text).toLowerCase().includes(text.toLowerCase()));
       if (!o) return `No option "${text}" in ${n}.`;
@@ -158,6 +166,20 @@
       Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value').set.call(e, text);
     } else return `${n} is not a box.`;
     e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true }));
+    if (submit && e.isConnected && value(e) === text && e.ownerDocument.activeElement === e && identity(e) === control.identity) {
+      // Synthetic Enter runs key listeners but has no native default submit. Avoid doubling a handled submit.
+      let sent = false;
+      const mark = () => { sent = true; };
+      form?.addEventListener('submit', mark, true);
+      try {
+        const key = type => e.dispatchEvent(new KeyboardEvent(type, {key:'Enter', code:'Enter', keyCode:13, which:13, bubbles:true, cancelable:true}));
+        const proceed = key('keydown') && key('keypress');
+        key('keyup');
+        if (proceed && !sent && form && e.form === form && e.isConnected && value(e) === text && identity(e) === control.identity)
+          form.requestSubmit();
+      } finally { form?.removeEventListener('submit', mark, true); }
+      return `Filled ${n} and dispatched Enter. Read results before continuing. Do not repeat Enter.`;
+    }
     return `Filled ${n}: ${name(e)}` + (secret(e) ? '' : ` = "${(e.value ?? e.innerText).slice(0, 600)}"`);
   }
   return 'Use read, click, fill or type-after.';

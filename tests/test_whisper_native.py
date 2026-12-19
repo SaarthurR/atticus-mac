@@ -42,8 +42,8 @@ precondition(Array(w[4..<8]) == [44, 0, 0, 0])               // 36 + data bytes
 precondition(Array(w[22..<28]) == [1, 0, 0x80, 0x3e, 0, 0])   // mono, 16000 Hz
 precondition(Array(w[34..<36]) == [16, 0] && String(decoding: w[36..<40], as: UTF8.self) == "data" && Array(w[40..<44]) == [8, 0, 0, 0])
 precondition(Array(w[44...]) == [0, 0, 0xff, 0x7f, 0x01, 0x80, 0xff, 0x3f])
-precondition(Whisper.models.map(\\.id) == ["turbo", "large", "small"])
-precondition(Whisper.model("large").file == "ggml-large-v3-q5_0.bin" && Whisper.model("nope").id == "turbo" && Whisper.model("").id == "turbo")
+precondition(Whisper.models.map(\\.id) == ["parakeet", "turbo", "large", "small"])
+precondition(Whisper.model("large").file == "ggml-large-v3-q5_0.bin" && Whisper.model("nope").id == "parakeet" && Whisper.model("").id == "parakeet")
 precondition(Whisper.dir.hasSuffix("/whisper") && Whisper.freePort()! > 1024 && Whisper.threads >= 1)
 precondition(Whisper.displayPreview(seconds: 1.2, sent: 0))
 precondition(!Whisper.displayPreview(seconds: 1.8, sent: 1.2))
@@ -62,6 +62,14 @@ a.append(b); precondition(a.quietEnding())
 for i in 6400..<8000 { samples[i] = sin(Float(i) * 0.1) * 0.005 }
 a.append(b); precondition(!a.quietEnding())
 precondition(a.seconds == 1 && a.snapshot().count == 16000 && a.take().count == 16000 && a.seconds == 0)
+let silence = [Float](repeating:0,count:16000)
+var click = silence; click[7000] = 0.9
+let hum = [Float](repeating:0.05,count:16000)
+let hiss = (0..<16000).map { Float($0 % 2 == 0 ? 0.05 : -0.05) }
+precondition(![silence,click,hum,hiss].contains(where: Whisper.quietVoice))
+var phrase = silence
+for i in 2000..<10000 { phrase[i] = 0.04 * sin(Float(i) * 0.08) }
+precondition(Whisper.quietVoice(phrase))
 let sem = DispatchSemaphore(value: 0)
 Task {
     let quiet = try await Whisper.shared.transcribe([Float](repeating: 0.004, count: 32000), prompt: "")   // silence: no server
@@ -94,6 +102,36 @@ precondition(finalText("Blue", "") == "Blue")
 precondition(finalText("go right", "go left") == "go right")
 """)
 
+    def test_parakeet_preview_final_and_stop_without_whisper_server(self):
+        root = self.scratch()
+        (root / "whisper" / "parakeet-tdt-0.6b-v3-coreml").mkdir(parents=True)
+        helper = root / "Parakeet"
+        helper.write_text("#!" + sys.executable + "\n" + r"""
+import base64, sys
+print("ready", flush=True)
+for line in sys.stdin:
+    assert len(base64.b64decode(line)) == 64000
+    print(base64.b64encode(b"clear sky").decode(), flush=True)
+""")
+        helper.chmod(0o700)
+        code = engine().replace("return (fixed + path)", "return [String]()")
+        run_swift(self, code + f"""
+ParakeetWorker.binary = URL(fileURLWithPath: "{helper}")
+let w = Whisper.shared, sem = DispatchSemaphore(value: 0)
+precondition(w.ready)
+Task.detached {{
+    let audio = [Float](repeating: 0.1, count: 16000)
+    let preview = try! await w.transcribe(audio, prompt: "")
+    let soft = (0..<16000).map {{ i -> Float in i < 8000 ? 0 : 0.004 * sin(Float(i) / 10) }}
+    let final = try! await w.transcribe(soft, prompt: "", final: true)
+    precondition(preview == "clear sky" && final == "clear sky")
+    w.stop()
+    precondition(w.startup == nil)
+    sem.signal()
+}}
+sem.wait()
+""", timeout=30)
+
     def test_server_restart_and_failed_response(self):
         root = self.scratch()
         (root / "whisper").mkdir()
@@ -118,6 +156,7 @@ http.server.HTTPServer(("127.0.0.1", int(sys.argv[sys.argv.index("--port")+1])),
         run_swift(self, code + """
 let w = Whisper.shared, sem = DispatchSemaphore(value: 0)
 Task.detached {
+    Prefs.set("whisperModel", "turbo")
     w.warm()
     let old = w.startup!
     w.restart()
@@ -155,7 +194,7 @@ sem.wait()
         out = run_swift(self, engine() + f"""
 precondition(Whisper.sha256("{blob}") == "{hashlib.sha256(blob.read_bytes()).hexdigest()}")
 precondition(Whisper.sha256("/nonexistent") == nil)
-precondition(!Whisper.shared.ready)   // turbo (the default) is missing
+precondition(!Whisper.shared.ready)   // Parakeet is missing
 Prefs.set("whisperModel", "large")
 precondition(Whisper.shared.ready == (Whisper.serverPath() != nil))
 let s = Whisper.shared.status()
@@ -168,9 +207,9 @@ print(String(decoding: try! JSONSerialization.data(withJSONObject: s, options: .
         self.assertFalse(s["installing"])
         self.assertEqual((s["model"], s["running"], s["error"]), ("large", False, None))
         self.assertEqual(s["server"], shutil.which("whisper-server") is not None or os.path.exists("/opt/homebrew/bin/whisper-server"))
-        self.assertEqual([(m["id"], m["have"], m["progress"]) for m in s["models"]], [("turbo", False, None), ("large", True, None), ("small", False, None)])
-        self.assertEqual(s["models"][0]["size"], "574 MB")
-        self.assertEqual(s["models"][1]["name"], "Large v3")
+        self.assertEqual([(m["id"], m["have"], m["progress"]) for m in s["models"]], [("parakeet", False, None), ("turbo", False, None), ("large", True, None), ("small", False, None)])
+        self.assertEqual(s["models"][1]["size"], "574 MB")
+        self.assertEqual(s["models"][2]["name"], "Large v3")
 
     def test_download_verifies_sha_and_never_leaves_a_bad_file(self):
         root = self.scratch()
@@ -221,6 +260,7 @@ print("ok")
         subprocess.run(["say", "-o", str(aiff), "The quick brown fox jumps over the lazy dog."], check=True)
         subprocess.run(["afconvert", "-f", "WAVE", "-d", "LEF32@16000", "-c", "1", str(aiff), str(wav)], check=True)
         out = run_swift(self, engine() + f"""
+Prefs.set("whisperModel", "turbo")
 let file = try! AVAudioFile(forReading: URL(fileURLWithPath: "{wav}"))
 let buf = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length))!
 try! file.read(into: buf)

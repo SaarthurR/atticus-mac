@@ -267,7 +267,7 @@ return out;
         self.assertEqual([p for p in got['posts'] if isinstance(p, dict) and p.get('updateReady')], [{'updateReady': True}])
 
     @unittest.skipUnless(os.environ.get('ATTICUS_VM'), 'a real window: VM only')
-    def test_a_long_streamed_answer_glides_to_its_start_and_stays_there(self):
+    def test_a_long_streamed_answer_glides_to_the_bottom(self):
         got = self.render(windowed=True, script=r'''
 const thread = document.getElementById('thread'), wait = ms => new Promise(r => setTimeout(r, ms)), out = {};
 const para = i => `Paragraph ${i} explains one more part of the idea in a plain sentence that wraps across the box.`;
@@ -292,8 +292,8 @@ return out;
 ''')['result']
         for name, (top, scroll, end, positions, folded, back, fading, words) in got.items():
             self.assertFalse(folded, name)
-            self.assertTrue(8 <= top <= 24, f'{name}: the answer starts {top}px into the box, not at its top ({got})')
-            self.assertLess(scroll, end - 100, f'{name}: a long answer chased the bottom ({got})')
+            self.assertGreater(end, 100, name)
+            self.assertAlmostEqual(scroll, end, delta=1, msg=name)
             self.assertLessEqual(back, 1, f'{name}: the follow jumped backwards ({got})')
             self.assertGreaterEqual(fading, 5, f'{name}: words faded in one at a time, not as a band ({got})')
             self.assertGreater(words, 150, name)
@@ -733,8 +733,7 @@ ui.pointer([10, 10]); out.affordance = getComputedStyle(fold).opacity; ui.pointe
 const r = fold.getBoundingClientRect(); ui.pointer([r.x + r.width / 2, r.y + r.height / 2]); ui.tap([r.x + r.width / 2, r.y + r.height / 2]); await tick(350); settle(); out.restored = [thread.scrollTop === scroll, shown('mode'), fold.getAttribute('aria-expanded')];
 fold.click(); await tick(350); settle();
 ui.finished(); await tick(350); settle();
-const start = document.querySelector('#thread .turn:last-child .a').getBoundingClientRect().top - thread.getBoundingClientRect().top;
-out.done = [document.body.classList.contains('folded'), shown('thread'), start >= 0 && start <= 32 && thread.scrollHeight - thread.scrollTop - thread.clientHeight > 100];   // a long answer opens at its start, not its last line
+out.done = [document.body.classList.contains('folded'), shown('thread'), Math.abs(thread.scrollHeight - thread.scrollTop - thread.clientHeight) <= 1];
 fold.click(); await tick(350); settle(); ui.listen(); out.next = [document.body.classList.contains('folded'), shown('thread')];
 fold.click(); await tick(350); settle(); ui.compose(true); out.typing = !document.body.classList.contains('folded');
 return out;

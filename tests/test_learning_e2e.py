@@ -92,10 +92,16 @@ class LearningEndToEndTests(Ask):
         self.ask(words, 'Done. [shortcut start my ship]', [command])
         self.assertIn('start my ship', atticus.skills())
 
+    def test_contextual_click_does_not_bind_a_specific_result(self):
+        command = atticus.HANDS + ' click "Local weather"'
+        self.assertFalse(atticus.shortcut_grounded('open the result', [command]))
+        self.assertTrue(atticus.shortcut_grounded('open local weather', [command]))
+        self.assertTrue(atticus.shortcut_grounded('forecast', [command], explicit=True))
+
     def test_said_and_done_is_learned_and_close_wordings_replay_instantly(self):
         said, pill, model = self.ask('Open the fixture board site', 'Opened the fixture board.', [f'{atticus.SHOW} "{URL}"'])
         self.assertTrue(model)
-        self.assertEqual(pill, 'Learned: Say “Open the fixture board site” any time.')
+        self.assertEqual(pill, '')
         for words in ('open the fixture board site', 'Hey Atticus, can you open the fixture board site please?', 'open fixture board site'):
             self.show.reset_mock()
             said, pill, model = self.ask(words)
@@ -111,7 +117,7 @@ class LearningEndToEndTests(Ask):
                 self.assertEqual(atticus.shortcut_commands('open quasar tv', [command]), [command])
                 said, pill, model = self.ask('open quasar tv', 'Opened Quasar TV.', [command])
                 self.assertTrue(model)
-                self.assertIn('Learned:', pill)
+                self.assertFalse(pill)
                 self.assertEqual(atticus.skills()['open quasar tv']['cmds'], [command])
                 self.shell.reset_mock()
                 self.assertFalse(self.ask('open quasar tv')[2])
@@ -192,7 +198,7 @@ class LearningEndToEndTests(Ask):
         self.assertTrue(model)
         self.assertEqual(said, 'Opened the board home.')
         self.assertEqual(atticus.skills()['open the fixture board site']['cmds'], [fixed])
-        self.assertEqual(pill, 'Learned: Say “open the fixture board site” any time.')
+        self.assertEqual(pill, '')
         self.show.side_effect = lambda target, bg=False: f'opened {target}'
         self.show.reset_mock()
         self.assertFalse(self.ask('open the fixture board site')[2])

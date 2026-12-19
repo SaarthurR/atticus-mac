@@ -239,6 +239,7 @@ return {lines,translated,fits};
             const W=(over,models)=>({server:true,model:'turbo',running:false,error:null,models:models||[{id:'turbo',name:'Turbo',size:'574 MB',have:false,progress:null},
               {id:'large',name:'Large v3',size:'1.1 GB',have:true,progress:null},{id:'small',name:'Small',size:'190 MB',have:false,progress:.42}],...over});
             const shown=()=>[$('wtext').textContent,['winstall','wdownload','wcancel'].filter(b=>!$(b).hidden).join()];
+            P.speechModel='speech'; P.whisperModel='turbo'; paint();
             st.whisper(W({server:false}));
             const early=rows(); set('speechModel','speech'); const speech=rows(), stored=[!$('wstored').hidden,$('wstoredb').textContent];
             document.querySelector('[data-k=speechModel] [data-v=whisper]').click(); const whisper=rows();

@@ -57,7 +57,7 @@ Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { timer in
  tries += 1
  web.evaluateJavaScript("(()=>{const r=document.getElementById('results');return {status:r?.className,text:r?.className?r.textContent:r?.dataset.lastCheck||r?.textContent};})()") { result, error in
   if let result = result as? [String:String], let text = result["text"], text != lastCheck {
-   lastCheck = text; print(text.split(separator:"\\n").last ?? ""); fflush(stdout)
+   lastCheck = text; print(String(text.split(separator:"\\n").last ?? "")); fflush(stdout)
   }
   if let result = result as? [String: String], ["pass", "fail"].contains(result["status"] ?? "") {
    print(result["text"] ?? ""); exit(result["status"] == "pass" ? 0 : 1)

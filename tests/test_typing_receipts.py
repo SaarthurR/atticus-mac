@@ -44,7 +44,7 @@ precondition(Hands.submitReceipt("draft", nil, "draft", before, posted))
         # Include the shared focus check once added, keeping this fixture tied to production code.
         if '    static func fieldFocused(' in source:
             start = source.index('    static func fieldFocused(')
-            method = source[start:source.index('    static func typeText(', start)] + method
+            method = source[start:source.index('    static func searchField(', start)] + method
         self.swift('''import Foundation
 import CoreFoundation
 func CFEqual(_ a: Int, _ b: Int) -> Bool { a == b }
@@ -153,7 +153,8 @@ struct Hands {
  static func fieldFocused(_ e: Int, _ a: App) -> Bool { focus }
  static func capture(_ a: App) throws -> Map { captures += 1; if scenario == 4 || scenario == 3 && captures > 1 { throw ReadError.unavailable }; if scenario == 1 { focus = false }; return Map() }
  static func run() throws -> Int {
-  let input = ["type", "Composer", "draft", "submit"], before = Map(), a = App()
+  let check: [String:Any] = ["search":scenario == 5]
+  let input = ["type", "Composer", "draft"] + (scenario < 5 ? ["submit"] : []), before = Map(), a = App()
   var spot = 0, result = ""
   switch input[0] {
 ''' + branch + '''
@@ -162,10 +163,10 @@ struct Hands {
   print(result); _ = spot; return 0
  }
 }
-for test in 0...4 {
+for test in 0...6 {
  scenario = test; focus = true; sends = 0; types = 0; captures = 0
  _ = try Hands.run()
- precondition(types == 1 && sends == ([2,3].contains(test) ? 1 : 0), "typing or Return repeated, or Return reached an unconfirmed field")
+ precondition(types == 1 && sends == ([2,3,5].contains(test) ? 1 : 0), "typing or Return repeated, or Return reached an unconfirmed field")
 }
 ''')
 

@@ -43,7 +43,7 @@ class UIReviewFixTests(unittest.TestCase):
         node(self, r'''let clicked = '';
 const historyList = {hidden:true};
 const make = key => { const el = { closest: s => s.split(', ').includes(key) ? el : null, click() { clicked = key; } }; return el; };
-let folded = false, dictating = false; const foldedOrFolding = () => folded;
+let talking = false, folded = false, dictating = false; const foldedOrFolding = () => folded;
 const document = { elementFromPoint: () => current, body: { classList: { contains: c => c === 'dictate' && dictating } } }; let current;
 const $ = () => ({ classList: { contains: () => false }, value: '' }), drop = () => { clicked = 'typing'; }, comp = () => { clicked = 'typing box'; }, post = () => {}, status = () => {}, fit = () => {};
 const ui = {''' + tap + r'''};

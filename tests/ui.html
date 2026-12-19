@@ -211,16 +211,25 @@ try {
   const target = {pid: 123, windowID: '42', windowFrame: [50,40,1000,600], window: 'Fixture', app: 'Notes', action: 'click'};
   ui.line('▸ Clicking “Export”'); ui.line('▣ ' + JSON.stringify(target));
   assert(!d.querySelector('.mini.on'), 'The mini screen waits half a second, so quick tasks never flash it');
-  {const deadline=performance.now()+4000;while(!d.querySelector('.mini.on')||d.querySelector('.mini').getAnimations({subtree:true}).some(a=>a.playState==='running'&&Number.isFinite(a.effect.getComputedTiming().iterations))){if(performance.now()>deadline)throw Error('Mini did not settle');await new Promise(r=>setTimeout(r,30));}}
+  // The preview can finish its transition while the parent thread is still scrolling.
+  const threadView = d.getElementById('thread'), deadline = performance.now() + 4000;
+  while (!d.querySelector('.mini.on') || Math.abs(threadView.scrollHeight - threadView.clientHeight - threadView.scrollTop) >= 1 ||
+         threadView.getAnimations({subtree:true}).some(a => a.playState !== 'finished' && Number.isFinite(a.effect.getComputedTiming().iterations))) {
+    if (performance.now() > deadline) throw Error('Mini did not settle');
+    await new Promise(r => setTimeout(r, 30));
+  }
   assert(d.querySelector('.mini.on') && d.querySelector('.mini').compareDocumentPosition(d.querySelector('.steps')) & 4, 'Mini screen appears above this turn’s steps');
   assert(d.querySelector('.mini-tag span').textContent === target.app, 'Mini tag names the app; the steps show the action');
   const fixedTop=d.querySelector('.mini-view').getBoundingClientRect().top;
+  const geometry = () => JSON.stringify({fixedTop, preview:d.querySelector('.mini-view').getBoundingClientRect(),
+    thread:threadView.getBoundingClientRect(), scroll:threadView.scrollTop, end:threadView.scrollHeight-threadView.clientHeight});
   for(let i=2;i<=12;i++){
     ui.line('▸ '+['Reading','Clicking','Typing','Scrolling'][i%4]+' step '+i);
     if(i===4||i===12){const shown=()=>{const v=d.querySelector('.mini-view').getBoundingClientRect(),t=d.getElementById('thread').getBoundingClientRect();return Math.abs(v.top-fixedTop)<1&&v.top>=t.top&&v.bottom<=t.bottom};
       for(let ms=0;ms<2000&&(ms<400||!shown());ms+=50)await new Promise(r=>setTimeout(r,50));   // settled, or 2 s on a slow machine
       const rect=d.querySelector('.mini-view').getBoundingClientRect(),thread=d.getElementById('thread').getBoundingClientRect(),latest=d.querySelector('.step:last-child').getBoundingClientRect();
-      assert(Math.abs(rect.top-fixedTop)<1&&rect.top>=thread.top&&rect.bottom<=thread.bottom,'Mini remains fully visible at '+i+' steps');
+      const visible = shown();
+      assert(visible, 'Mini remains fully visible at '+i+' steps' + (visible ? '' : ' ' + geometry()));
       assert(latest.top>=rect.bottom&&latest.bottom<=thread.bottom,'Newest step remains readable at '+i+' steps');
       assert(d.querySelector('.steps').getBoundingClientRect().top>=rect.bottom,'Step stack starts below the mini at '+i+' steps');}
   }

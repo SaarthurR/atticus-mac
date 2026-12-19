@@ -19,9 +19,12 @@ STAGE=$(mktemp -d)
 # A compiler error must leave the installed app and its resources alone.
 FAILURE=61   # compile
 swiftc -O -target "$(uname -m)-apple-macos26.0" Atticus.swift -o "$STAGE/Atticus"
+swift build --package-path Voice -c release --product Parakeet
 FAILURE=64   # package
 APP="$STAGE/Atticus.app"   # stage resources and signing before replacing the installed app
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/ui"
+cp Voice/.build/release/Parakeet "$APP/Contents/MacOS/"
+cp licenses/{FluidAudio,Parakeet}.txt "$APP/Contents/Resources/"
 cp atticus.py "$APP/Contents/Resources/"
 cp ui/*.html ui/*.js ui/*.css "$APP/Contents/Resources/ui/"
 cp ui/AppIcon.icns "$APP/Contents/Resources/"
@@ -75,6 +78,7 @@ if [ -z "$ID" ]; then
     ID=$(identity "$KC")
   fi
 fi
+codesign -s "${ID:--}" --force "$APP/Contents/MacOS/Parakeet"
 codesign -s "${ID:--}" --force "$APP"
 FAILURE=63   # install
 DEST=~/Applications/Atticus.app

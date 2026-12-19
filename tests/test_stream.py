@@ -171,6 +171,11 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(shown[-1], ANSWER)
         self.assertLess(lines.index('· Checking the weather'), next(i for i, line in enumerate(lines) if line.startswith('… ')))
 
+    def test_protocol_acknowledgement_stays_out_of_chat(self):
+        final = 'Two matches.\n\nDone. [done]'
+        self.assertEqual(self.run_stream(message(final), final)[0], 'Two matches.')
+        self.assertEqual(self.run_stream(message('Done. [done]'), 'Done. [done]')[0], 'Done.')
+
     def test_a_turn_that_ends_on_a_note_after_tools_is_nudged_once_to_answer(self):
         note = 'Reading your plan file; writing it up now.'
         rows = (message('Checking files', ('t1', 'cat plan.html')) + [result('t1')] + message(note) +
@@ -285,7 +290,7 @@ const runFrames=()=>{for(let k=0;k<2000&&frames.some(Boolean);k++){const f=frame
 const reduced={matches:false},thread={scrollTop:0,clientHeight:420,get scrollHeight(){return 120+a.offsetHeight},getBoundingClientRect:()=>({top:0}),querySelectorAll:s=>s==='.a.streaming'&&a.classList.contains('streaming')?[a]:[]};
 const $=()=>thread,part=c=>c==='a'?a:null,status=()=>{},settle=()=>{},setState=()=>{},miniFinish=()=>{},clockStop=()=>{},clockBegin=()=>{},turn=()=>null;
 const drawingActive=false,drawingThisTurn=false,autoMinimize=false,unfoldToEnd=()=>{};
-let folded=false,atBottom=true,clock=null,working=true;const fit=(follow=true)=>{if(follow&&atBottom)thread.scrollTop=thread.scrollHeight};
+let talking=false,folded=false,atBottom=true,clock=null,working=true;const fit=(follow=true)=>{if(follow)followEnd()};
 ''' + unstream + reveal + 'const ui={' + line + r'''};
 const lineNow=ui.line;ui.line=l=>{lineNow.call(ui,l);runFrames()};   // each scroll eases over animation frames; let it land
 const words=()=>a.words().map(w=>w.textContent).join(' '),check=(ok,name)=>{if(!ok){console.error(name,'|',words(),'|',a.className,thread.scrollTop);process.exit(1)}};
@@ -315,7 +320,7 @@ a.dataset={};a.replaceChildren();ui.line('✓ Fresh reply');check(a.words().leng
             self.assertIn(call, page)   # a hand-off, an ask card or a choices card never leaves the provisional text
 
     @unittest.skipUnless(shutil.which('node'), 'Node runs the box handler')
-    def test_streamed_words_fade_in_once_and_the_box_keeps_the_answers_start_in_view(self):
+    def test_streamed_words_fade_in_once_and_the_box_follows_the_latest_words(self):
         self.box(r'''
 const long=n=>Array.from({length:n},(_,i)=>'w'+i).join(' ');
 ui.line('… '+long(6));const first=a.words(),delays=first.map(w=>w.style.animationDelay);
@@ -325,21 +330,15 @@ glided.length=0;now=1000;ui.line('… '+long(20));const next=a.words();
 check(next.every(w=>parseFloat(w.style.animationDelay)<=180),'incoming text never queues over 180ms');
 check(first.every((w,i)=>next[i]===w&&w.style.animationDelay===delays[i]),'words on screen keep their nodes and are not animated again');
 check(next.length===19&&next[5].style.animationDelay==='0ms'&&next.slice(5).every(w=>w.className==='w'),'only the new words fade in');
-check(thread.scrollTop===100&&!atBottom,'a full box stops at the start of the answer, not the bottom');
-check(glided.filter(y=>y>0&&y<100).length>3&&glided.every((y,i)=>!i||y>=glided[i-1]),'it eases there over many frames, never backwards: '+glided);
-check(glided.indexOf(100)<12,'it lands within 0.2 s instead of crawling its last pixels, which left the live timer row under the edge: '+glided);
-ui.line('… '+long(30));check(thread.scrollTop===100,'it stays at the start while more arrives');
-thread.scrollTop=700;atBottom=true;ui.line('… '+long(40));check(thread.scrollTop===700,'the user scrolled down: never yanked back up');
+check(thread.scrollTop===460&&atBottom,'the full box reaches the bottom');
+check(glided.filter(y=>y>0&&y<460).length>3&&glided.every((y,i)=>!i||y>=glided[i-1]),'it eases there without reversing');
+ui.line('… '+long(30));check(thread.scrollTop===860,'it follows more words');
 thread.scrollTop=40;atBottom=false;ui.line('… '+long(45));check(thread.scrollTop===40,'the user scrolled up: stays there');
 const shown=a.words();now=9000;ui.line('✓ '+long(45)+' end.');const done=a.words();
 check(shown.every((w,i)=>done[i]===w&&w.style.animationDelay===shown[i].style.animationDelay),'the final reply never re-fades words already shown');
 check(done.length===46&&done.slice(44).map(w=>w.textContent).join()==='w44,end.'&&done[44].style.animationDelay==='0ms','only its words not yet shown fade in');
 check(thread.scrollTop===40,'the final reply does not jump to the bottom');
 ''')
-        page = (ROOT / 'ui' / 'ui.html').read_text()
-        unfold = page[page.index('  const unfoldToEnd = () => {'):page.index('  const focusAnswer')]
-        self.assertIn('keepTop(answer()', unfold)   # unfolding for a long answer opens at its start, not its last line
-        self.assertNotIn('scrollHeight', unfold)
 
     @unittest.skipUnless(shutil.which('node'), 'Node runs the box handler')
     def test_a_long_streamed_answer_fades_in_reading_order_once(self):
@@ -379,7 +378,7 @@ check(moves.every(d=>d>.25*mean),'one steady glide while a line arrives every 15
         self.box(r'''
 reduced.matches=true;
 const long=n=>Array.from({length:n},(_,i)=>'w'+i).join(' ');
-ui.line('… '+long(6));now=1000;ui.line('… '+long(20));check(thread.scrollTop===100&&!frames.some(Boolean),'Reduce Motion: it is there at once');
+ui.line('… '+long(6));now=1000;ui.line('… '+long(20));check(thread.scrollTop===460&&!frames.some(Boolean),'Reduce Motion: it is there at once');
 ''')
 
     def test_closed_output_pipe_cancels_without_a_traceback(self):

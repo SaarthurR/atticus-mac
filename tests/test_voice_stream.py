@@ -70,6 +70,11 @@ final class Drawing {
     func reveal(_ step: Int) { shown.append(step) }
 }
 final class Speaker {
+    var talkActive = false
+    var talkMuted = false
+    func stopOverlap() {}
+    func watchSpeech(_ words: String) {}
+    func resumeTalk() {}
     var cueEnds = Date.distantPast, speechTrace: SpeechTrace?
     let drawing = Drawing()
     func stopWake() {}; func show() {}; func js(_ name: String, _ value: Any? = nil) {}; func hide(after s: Double) {}; func leadToDrawing() {}
@@ -144,8 +149,8 @@ _ = jumped.shush(); jumped.speechMuted = false; jumped.drawQueued = ("",0)
 jumped.streamSpeech("Follow up.",final:true)
 precondition(jumped.voice?.arguments.last == "Follow up.","An old guide blocked the next answer's narration")
 _ = jumped.shush(); SpokenSentence.started.removeAll(); SpokenSentence.made.removeAll(); Prefs.speak = false
-let silent = Speaker()   // read-aloud off: the guide's own reading time steps it, never a sentence
-silent.spokenSoFar = "Intro. "; silent.streamSpeech(silent.spokenSoFar)
+let silent = Speaker(); silent.talkActive = true   // read-aloud off: the guide's own reading time steps it, never a sentence
+silent.spokenSoFar = "Intro. "; silent.streamSpeech(silent.spokenSoFar, final:true)
 silent.drawAlong(Data("quiet".utf8),guide:"quiet",steps:1)
 silent.drawAlong(Data("quiet".utf8),guide:"quiet",steps:2)
 precondition(silent.drawing.guides == ["quiet","quiet"] && !silent.drawing.driven && silent.speechQueue.isEmpty && silent.pendingDrawings.isEmpty

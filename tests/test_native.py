@@ -664,7 +664,7 @@ print("drawing reply input modes ok")
         self.assertIn('composing = false; keysHeld = false', source[resign:resign + 300])
         self.assertIn('composing = false; keysHeld = false; js("compose", false)', source[source.index('    func gone()'):])
         # Click-away is unchanged: an idle box goes on a click elsewhere; a listening one waits for its ask.
-        self.assertIn('guard let self, !handsFree, !voicePermissionPending, panel.isVisible, !busy, !engine.isRunning, !stuck, !drawing.active, !drawing.hasInput else { return }\n            close(clear: false)', source)
+        self.assertIn('guard let self, !handsFree, !voicePermissionPending, panel.isVisible, !busy, !engine.isRunning, !stuck, !drawing.active, !drawing.hasInput, !talkActive else { return }\n            close(clear: false)', source)
 
     def test_shortcut_states_and_recording_limit(self):
         source = (ROOT / 'Atticus.swift').read_text()
@@ -699,6 +699,8 @@ final class Harness {
     var voicePermissionPending = false, voicePermissionTarget: Int?
     var voicePermissionAction: (() -> Void)?
     var quietFollowUp = false, whisperListen = false, whisperReleasing = false, releasePending = false
+    var talkActive = false
+    func endTalk(interrupt: Bool = false) {}
     var handsFree = false, followUp = false, walkthroughActive = false
     func stopWake() {}
     var drawingReply = false; let drawing = DrawingStub()

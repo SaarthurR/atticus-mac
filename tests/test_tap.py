@@ -20,7 +20,7 @@ final class Flag { var isRunning = false, holds = false, active = false, hasInpu
 final class Harness {
     static var keysUp = Date()
     var shortcutDown = true, toggleTalk = false, clickTalk = false, text = "", offerText: String?, began = Date()
-    var gen = 0, handsFree = false, busy = false, hovering = false, pinned = false, stuck = false, composing = false, pillOn = false, dictating = false, keysHeld = false
+    var gen = 0, talkActive = false, handsFree = false, busy = false, hovering = false, pinned = false, stuck = false, composing = false, pillOn = false, dictating = false, keysHeld = false
     let engine = Flag(), mini = Flag(), drawing = Flag(), panel = Panel()
     var ringGone: Int?, voice: Flag?, sent = false, visible = true
     func hush() { engine.isRunning = false; busy = false }

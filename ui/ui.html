@@ -44,6 +44,21 @@
 
   #head { display: flex; align-items: center; gap: 7px; height: 44px; flex: none; }
   canvas { width: 44px; height: 44px; flex: none; margin-left: -4px; transition: transform var(--t-slow) var(--ease); }
+  body.talk :is(#fold,#chats,#agents-pill) { display: none; }
+  #talkBar:not([hidden]) { display: flex; align-items: center; justify-content: center; gap: 12px;
+    flex: none; order: 2; padding-top: 18px; }
+  .talk-control { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0;
+    border-radius: 50%; background: rgba(var(--white-rgb),.10); color: rgb(var(--gray-96-rgb)); cursor: pointer;
+    transition: transform var(--t-fast) var(--ease); }
+  .talk-control:is(:hover,.hot) { transform: scale(1.06); }
+  .talk-control:active { transform: scale(.96); }
+  .talk-control svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.8; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .talk-control.off { background: rgb(var(--gray-96-rgb)); color: rgb(var(--gray-17-rgb)); }
+  .talk-control:not(.off) .slash, .talk-control.off .sound { display: none; }
+  #endTalk { width: auto; border-radius: 22px; padding: 0 15px; display: flex; gap: 9px;
+    font: 500 12.5px -apple-system,system-ui,sans-serif; background: rgba(var(--red-rgb),.16); color: rgb(var(--red-light-rgb)); }
+  #endTalk kbd { font: inherit; font-size: 10px; background: none; border: 1px solid currentColor;
+    padding: 1px 4px; border-radius: 5px; box-shadow: none; opacity: .8; }
   #status { flex: 1 0 64px; min-width: 64px; font-size: 12.5px; line-height: 22px; color: var(--fg2); white-space: nowrap; overflow: hidden;
     text-overflow: ellipsis; }
   .elapsed { display: flex; align-items: baseline; gap: 6px; margin-top: 16px; color: var(--fg2); font-size: 10.5px; line-height: 16px; animation: in var(--t-base) var(--ease) both; }
@@ -106,10 +121,18 @@
 
   #dictwave { display: none; }
   /* Keep the meter outside the scrolling transcript. The field still receives Type right away. */
-  body.hearing:not(.dictate,.folded) #dictwave {
+  body:is(.hearing,.talk):not(.dictate,.folded) #dictwave {
     display:flex; order:1; flex:none; align-self:center; align-items:center; justify-content:center;
     gap:3px; height:44px; width:100%; margin-top:10px; cursor:text;
   }
+  /* The next listening turn has no transcript yet. Reserve no divider or padding for it. */
+  .turn + .turn:has(> .q.empty.hear:first-child + .steps:empty + .a:empty:last-child) { margin:0; padding:0; border:0; }
+  body.talk #dictwave { cursor:default; }
+  body.talk:has(#thread .q:not(.empty)) #dictwave { height:30px; transform:scale(.8); }
+  body.talk:not(.hearing) #dictwave { opacity:.65; }
+  body.talk:has(#talkMic.off) #dictwave { opacity:.4; }
+  body.talk #dictwave > i { transform:scaleY(var(--rest)); }
+  body.talk:not(.hearing) #dictwave > i { transform:scaleY(var(--rest)) !important; }
   body.hearing:not(.dictate) .q.empty.hear { display:none; }
   body.hearing:not(.dictate) #comp {
     height:0; margin:0; padding:0; opacity:0; pointer-events:none; transition: none;
@@ -512,8 +535,13 @@
 </style></head>
 <body>
 <div id="card">
-  <div id="head"><canvas id="orb"></canvas><div id="status"></div><button id="agents-pill" hidden><i></i><span></span></button><div id="mode" role="button" tabindex="0" title="Full access is on. Click to turn it off.">Full access</div><button id="chats" title="Chats" aria-label="Chats" aria-expanded="false" aria-controls="history" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 4v4h4M3 8a7.25 7.25 0 1 1 .6 5.4M10 6v4l2.8 1.7"/></svg></button><button id="fold" title="Minimize answer" aria-label="Minimize answer" aria-expanded="true"><svg viewBox="0 0 16 16"><path d="M3.5 8h9"/></svg></button><div id="x"><svg viewBox="0 0 10 10"><path d="M1 1L9 9M9 1L1 9"/></svg></div></div>
+  <div id="head"><canvas id="orb"></canvas><div id="status" role="status"></div><button id="agents-pill" hidden><i></i><span></span></button><div id="mode" role="button" tabindex="0" title="Full access is on. Click to turn it off.">Full access</div><button id="chats" title="Chats" aria-label="Chats" aria-expanded="false" aria-controls="history" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 4v4h4M3 8a7.25 7.25 0 1 1 .6 5.4M10 6v4l2.8 1.7"/></svg></button><button id="fold" title="Minimize answer" aria-label="Minimize answer" aria-expanded="true"><svg viewBox="0 0 16 16"><path d="M3.5 8h9"/></svg></button><div id="x"><svg viewBox="0 0 10 10"><path d="M1 1L9 9M9 1L1 9"/></svg></div></div>
   <div id="updated" role="status" hidden><span></span> · <button type="button">What’s new</button><span id="updated-tip" hidden></span><button type="button" id="updated-box" hidden>Boxes now minimize to a small circle. To keep the bar, turn on More info when minimized in Settings → Box &amp; Display.</button><button type="button" id="updated-ready" hidden>Asks can start faster: turn on Keep Claude ready in Settings → General.</button></div>
+  <div id="talkBar" role="group" aria-label="Talk controls" hidden>
+    <button class="talk-control" id="talkMic" aria-label="Mute microphone" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/><path class="slash" d="M3 3l18 18"/></svg></button>
+    <button class="talk-control" id="talkVoice" aria-label="Read answers aloud"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3z"/><path class="sound" d="M16.5 9q3 3 0 6M19 6q6 6 0 12"/><path class="slash" d="M17 10l5 5m0-5-5 5"/></svg></button>
+    <button class="talk-control" id="endTalk" aria-keyshortcuts="Escape">End Talk <kbd>Esc</kbd></button>
+  </div>
   <span id="dictwave" role="img" aria-label="Listening"></span>
   <div id="history" role="group" aria-label="Chats" hidden></div>
   <div id="thread"></div>
@@ -524,7 +552,7 @@
   <div id="comp" inert><input id="ask" placeholder="Ask Atticus…" autocomplete="off" spellcheck="false" aria-label="Ask Atticus">
     <div id="models" role="menu" aria-label="Model"></div><button id="model" title="Model" aria-label="Model" hidden></button>
     <button id="point" title="Point at your screen" aria-label="Point at your screen" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M9 8l11 4.5-4.6 1.9L13.5 19z"/><path d="M5.1 11.9A5.5 5.5 0 0 1 12.9 4.1"/></svg></button>
-    <button id="mic" title="Talk instead" aria-label="Talk instead"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button></div>
+    <button id="mic" title="Start Talk" aria-label="Start Talk"><svg viewBox="0 0 24 24"><path d="M3 10v4M7.5 6v12M12 3v18M16.5 7v10M21 10v4"/></svg></button></div>
   <div id="modewhy" aria-live="polite" hidden></div>
 </div>
 <div class="e" id="eL"></div><div class="e" id="eR"></div><div class="e" id="eT"></div><div class="e" id="eB"></div>
@@ -578,7 +606,7 @@
     const bars = $('dictwave').children, amplitude = document.body.classList.contains('dictate') ? 19 : 30;
     for (let i = 0; i < bars.length; i++) {
       const distance = Math.abs(i - 4);
-      const height = 3 + levels[distance] * amplitude * (1 - distance * .18);
+      const height = 3 + Math.max(talking ? 10 : 0, levels[distance] * amplitude) * (1 - distance * .18);
       bars[i].style.transform = `scaleY(${height / 6})`;
     }
   };
@@ -587,7 +615,7 @@
     if (q?.classList.contains('provisional')) { q.replaceChildren(); q.classList.remove('provisional','tail','hear','live'); q.classList.add('empty'); }
   };
   const listenWave = q => {
-    if (!q.childElementCount) for (const bar of $('dictwave').children) q.append(bar.cloneNode(false));
+    if (!talking && !q.childElementCount) for (const bar of $('dictwave').children) q.append(bar.cloneNode(false));
   };
   const pill = (state, s = '', ok = false) => {   // the dictation pill: listening (''), finishing, done or said; its line shows only when said
     document.body.classList.remove('finishing', 'done', 'said'); if (state) document.body.classList.add(state);
@@ -599,7 +627,11 @@
     for (const b of $('dictwave').children) b.style.transform = ''; pill('');
     if (!on && listening) { listening = false; setState('breathing'); status(''); boost = 1; $('orb').style.transform = ''; }   // Esc on a dictation that heard nothing: the box under it is not listening
   };
-  for (let i = 0; i < 9; i++) $('dictwave').append(document.createElement('i'));
+  for (let i = 0; i < 9; i++) {
+    const bar = document.createElement('i');
+    bar.style.setProperty('--rest', (3 + 10 * (1 - Math.abs(i - 4) * .18)) / 6);
+    $('dictwave').append(bar);
+  }
   const post = m => webkit.messageHandlers.c.postMessage(m);
   let atBottom = true, overText = false;   // the user scrolled up to read: new steps must not yank them back down
   // only the user's own wheel/trackpad decides (our scrolls and growing steps must not): up = stay put, back to the bottom = follow again
@@ -686,21 +718,23 @@
     $('thread').inert = on; $('comp').inert = on || !$('comp').classList.contains('open');
     if (on) $('ask').blur();
   };
-  const compactHeight = () => { keepEntered(); document.body.classList.add('folded'); const h = $('card').offsetHeight; document.body.classList.remove('folded'); return h; };
+  // display: none also drops the thread's scroll to the top: put it back, or the fade-out shows the first turn (the jump up after each ask)
+  const compactHeight = () => { keepEntered(); const t = $('thread'), y = t.scrollTop; document.body.classList.add('folded'); const h = $('card').offsetHeight; document.body.classList.remove('folded'); t.scrollTop = y; return h; };
   const finishFold = on => {
     clearTimeout(foldTimer);
     document.body.classList.remove('fold-morph', 'fold-away');
     foldMotion?.cancel(); foldMotion = null;
     foldBody(on); $('card').style.width = '';
-    if (!on) $('thread').scrollTop = foldedScroll;
+    if (!on) $('thread').scrollTop = Math.max($('thread').scrollTop, foldedScroll);   // an unfold that already moved to the new answer keeps it
     fit(false);
     const done = foldDone; foldDone = null; done?.();
   };
   let foldMotion = null;
   const foldBox = (on, cb) => {
+    if (on && talking) return;
     if (folded === on && !document.body.classList.contains('fold-morph')) { cb?.(); return; }
     foldDone = cb || null;
-    if (on) { stopGlide(); foldedScroll = $('thread').scrollTop; }
+    if (on) { foldedScroll = gliding ? glideTo : $('thread').scrollTop; stopGlide(); }   // a follow still on its way counts where it was going
     else if (!foldAuto) foldBeforeQuestion = false;
     if (FOLD_MS === 0) { finishFold(on); return; }
     clearTimeout(foldTimer);
@@ -710,7 +744,7 @@
     document.body.classList.remove('fold-morph', 'fold-away');
     if (tiny) wideW = innerWidth;
     if (!on) {
-      document.body.classList.remove('folded');
+      document.body.classList.remove('folded'); $('thread').scrollTop = foldedScroll;   // shown again at its old place, not at the top
       if (innerWidth < 100 && wideW) $('card').style.width = wideW + 'px';
     }
     const h = on ? compactHeight() : $('card').offsetHeight;
@@ -737,9 +771,8 @@
   };
   const unfoldToEnd = () => {
     if (!foldedOrFolding()) return;
-    const answer = () => part('a')?.hasChildNodes() ? part('a') : null;
-    foldBox(false, () => { atBottom = true; keepTop(answer(), false); });   // the box's own unfold is the motion; a glide on top would fight its resize
-    keepTop(answer(), false);   // reveal the new answer during the resize, rather than jumping to it at the end
+    foldBox(false, () => { atBottom = true; followEnd(false); });
+    followEnd(false);
   };
   const focusAnswer = () => {
     const pk = $('thread').querySelector('.pk:not(.gone)');
@@ -749,7 +782,7 @@
   $('fold').onclick = () => manualFold(!foldedOrFolding());
   const fit = (follow = true) => {
     const card = $('card'); webkit.messageHandlers.h.postMessage(document.body.classList.contains('dictate') ? [card.offsetWidth, card.offsetHeight] : card.offsetHeight);   // the dictation pill sizes its width too
-    if (!folded && follow && atBottom) glide($('thread'), $('thread').scrollHeight - $('thread').clientHeight);
+    if (follow) followEnd();
     miniRect();
     const enabled=!!defaultButton();if(enabled!==defaultEnabled){defaultEnabled=enabled;post({agentDefault:enabled});}
     post({ comp: !folded && !document.body.classList.contains('hearing') && $('comp').classList.contains('open') ? $('card').offsetHeight - $('comp').offsetTop + 4 : 0 });   // where clicks type, not drag
@@ -758,7 +791,9 @@
   // and the text stays in the box until the app takes it (ui.listen), so nothing typed is lost.
   let listening = false, hover = false, working = false, hot = [];
   let armed = false;   // armed: Type right away gave the field the keys; it stays folded until the first key
+  let talking = false;
   const comp = (on, focus) => {
+    if (on && talking) return;
     if (folded) { if (on && focus) foldBox(false); else return; }
     $('comp').inert = !on && !armed;
     if ($('comp').classList.contains('open') !== on) {
@@ -844,7 +879,10 @@
   bar.querySelector('.rm').onclick = () => post({ pointClear: 1 });
   bar.querySelector('.gotit').onclick = coachDone;
   const markShot = () => { const img = bar.querySelector('img'); return bar.classList.contains('has') && !img.hidden && img.src; };   // the crop the next ask carries into its bubble
-  $('mic').onclick = () => { $('ask').value = ''; comp(false); post({ mic: 1 }); };
+  $('mic').onclick = () => post({ mic: 1 });
+  $('endTalk').onclick = () => post({ endTalk: true });
+  $('talkMic').onclick = () => post({ talkMute: true });
+  $('talkVoice').onclick = () => post({ talkVoice: true });
   const status = (s, live) => {
     if (s && listening) s = 'Listening…';   // early AI notes never replace it while the user talks
     $('status').className = live ? 'live' : '';
@@ -947,14 +985,16 @@
   };
   const glide = (t, y, smooth = true) => {
     if (!smooth || reduced.matches || document.visibilityState !== 'visible') { stopGlide(); if (Math.abs(y - t.scrollTop) >= 1) t.scrollTop = y; return; }
+    // Layout can clamp the old offset while a previous glide is still in flight.
+    if (gliding && Math.abs(t.scrollTop - glideY) > 2) stopGlide();
     glideTo = y;
     if (gliding || y - t.scrollTop < .5) return;
     gliding = t; glideY = t.scrollTop; glideAt = performance.now(); onFrame(frame);
   };
-  const keepTop = (a, smooth = true) => {   // the newest answer is read from its start: a long one never chases the bottom, a short one ends at it; never yanked back up
-    const t = $('thread'), end = t.scrollHeight - t.clientHeight;
-    const start = a ? a.getBoundingClientRect().top - t.getBoundingClientRect().top + t.scrollTop - 16 : end;
-    glide(t, Math.max(t.scrollTop, Math.min(end, start)), smooth); atBottom = start >= end;
+  const followEnd = (smooth = true) => {
+    if (folded || !atBottom) return;
+    const t = $('thread');
+    glide(t, t.scrollHeight - t.clientHeight, smooth);
   };
   let mini = null, miniTarget = null, miniEnd = 0, miniRemove = 0;
   const miniRect = () => {
@@ -1023,7 +1063,8 @@
   };
   $('thread').addEventListener('scroll', miniRect);
   $('thread').addEventListener('transitionend', e => { if (e.target === mini) miniRect(); });
-  new ResizeObserver(miniRect).observe($('thread'));
+  const threadResize = new ResizeObserver(() => { miniRect(); followEnd(); });
+  threadResize.observe($('thread'));
 
   let clockStart = null, clockHeld = null, clock = null, upgradeKeep = null;   // clockHeld: ms so far while a card waits for the user
   const clockPaint = () => { const t = (performance.now() - clockStart) / 1000; clock.querySelector('b').firstChild.data = t < 60 ? t.toFixed(2) + ' s' : Math.floor(t / 60) + ':' + (t % 60).toFixed(2).padStart(5, '0'); };   // past a minute, stopwatch style: 4:01.27
@@ -1172,6 +1213,28 @@
   $('updated-box').onclick = () => post({ updateBox: true });
   $('updated-ready').onclick = () => post({ updateReady: true });
   window.ui = {
+    talk(on) {
+      $('dictwave').setAttribute('aria-label', on ? 'Talk' : 'Listening');
+      talking = on; document.body.classList.toggle('talk', on);
+      $('talkBar').hidden = !on;
+      if (on) { armed = false; closeHistory(); comp(false); unfoldToEnd(); }
+      else status('');
+      fit();
+    },
+    talkControls({ muted, speak }) {
+      const mic = $('talkMic'), voice = $('talkVoice');
+      mic.classList.toggle('off', muted); mic.setAttribute('aria-pressed', muted);
+      mic.title = muted ? 'Unmute microphone' : 'Mute microphone';
+      voice.classList.toggle('off', !speak); voice.setAttribute('aria-pressed', speak);
+      voice.title = speak ? 'Turn off spoken replies' : 'Read answers aloud';
+    },
+    talkStopped(hearing) {
+      if (part('a')?.dataset.answer) return;
+      if (hearing || part('q')?.classList.contains('provisional')) {
+        discardPartial(); part('q')?.classList.add('empty');
+      }
+      window.ui.stopped(hearing ? '' : 'Interrupted');
+    },
     updated(version) { $('updated').hidden = !version; $('updated').querySelector('span').textContent = version ? copyText('Updated to {0}', version) : ''; $('updated-box').hidden = version !== '2.1.0'; $('updated-ready').hidden = true; $('updated-tip').hidden = version !== '2.1.6'; updateTip(); fit(false); },
     readyNote() { if (!$('updated-tip').hidden) return; $('updated-ready').hidden = false; fit(false); },
     autoMinimize(on) { autoMinimize = !!on; },
@@ -1347,7 +1410,9 @@
       if ($('thread').children.length) $('card').classList.add('again');
       $('thread').querySelectorAll(':scope > .turn:has(> .q.empty):not(:has(> .a:not(:empty)))').forEach(e => e.remove());   // a tap that only showed the selection: no pile of "Selected" rows
       if (!dict) [...$('thread').children].forEach(e => e.classList.add('old'));
-      while ($('thread').children.length > 5) $('thread').firstElementChild.remove();
+      const th = $('thread'), ref = th.lastElementChild, refTop = ref?.getBoundingClientRect().top;
+      while (th.children.length > 5) th.firstElementChild.remove();
+      if (ref?.isConnected) th.scrollTop += ref.getBoundingClientRect().top - refTop;   // a dropped old turn above must not shift what is on screen
       const d = document.createElement('div'); d.className = dict ? 'turn dict' : 'turn';
       d.innerHTML = '<div class="q live empty" title="Click to edit and ask again"></div><div class="steps"></div><div class="a" title="Click to copy this answer"></div>';
       if (!keep) { d.firstChild.classList.add('hear'); if (!dict) listenWave(d.firstChild); }
@@ -1358,7 +1423,10 @@
         b.onclick = e => { e.stopPropagation(); b.setAttribute('aria-expanded', b.classList.toggle('big')); fit(); };
         d.prepend(b);
       }
-      $('thread').append(d); atBottom = true;   // a new ask: back to following the newest
+      threadResize.disconnect();
+      threadResize.observe(th);
+      threadResize.observe(d);
+      th.append(d); atBottom = true;   // a new ask: back to following the newest
       setState('listening'); boost = 1; status('Listening…', true); fit();
     },
     level(v) {
@@ -1460,14 +1528,13 @@
     },
     line(l) {
       const tag = l[0], s = l.slice(2);
-      let top = null;   // a streamed answer: the box keeps its start in view and never chases the bottom
       if (tag !== '…' && tag !== '✓') unstream();
       if (tag === '…') {   // the answer as it arrives; ✓ replaces it
-        const a = part('a'); if (a && !a.dataset.answer) { clockBegin(); if (!s) unstream(); else { const source = s.replace(/\u2028/g, '\n'); reveal(a, shut(/(?:^|\n)[ \t]*```[^\n]*$/.test(source) ? source : source.replace(/\S+$/, '')), a.classList.contains('streaming'), true); a.classList.add('streaming'); top = a; } }   // its last word may still be arriving; its first line shows whole, as the turn's own entry settles and gives room back
+        const a = part('a'); if (a && !a.dataset.answer) { clockBegin(); if (!s) unstream(); else { const source = s.replace(/\u2028/g, '\n'); reveal(a, shut(/(?:^|\n)[ \t]*```[^\n]*$/.test(source) ? source : source.replace(/\S+$/, '')), a.classList.contains('streaming'), true); a.classList.add('streaming'); } }   // its last word may still be arriving; its first line shows whole, as the turn's own entry settles and gives room back
       }
       else if (tag === '▣') { try { miniUpdate(JSON.parse(s)); } catch {} }
       else if (tag === '@') miniPoint(s);
-      else if (tag === '·') status(s, true);
+      else if (tag === '·') status(talking && working ? 'Thinking…' : s, true);
       else if (tag === '▸') {
         clockBegin();   // speculative and instant work can arrive before native calls think()
         settle();
@@ -1481,13 +1548,13 @@
         while (st.children.length > 4) { st.firstChild.remove(); st.dataset.more = (+st.dataset.more || 0) + 1; }   // long tasks: a quiet count, not a wall of steps
         if (positions) for (const e of st.children) e.animate([{transform:`translateY(${positions.has(e) ? positions.get(e).top - e.getBoundingClientRect().top : 19}px)`,opacity:positions.get(e)?.opacity??0},{transform:'none',opacity:1}],{duration:280,easing:'cubic-bezier(.32,.72,0,1)'});
         }
-        status(s, true);
+        status(talking ? 'Acting…' : s, true);
         setState(/^(Searching|Reading|Looking|Taking|Checking|Finding|Waiting)/.test(s) ? 'searching' : /^(Moving|Opening|Using|Clicking|Scrolling|Pressing|Dragging|Typing)/.test(s) ? 'working' : 'connecting');
       } else if (tag === '✓') {
         miniFinish(); clockStop();
         working = false;
         settle(); part('q')?.classList.remove('live'); status('');
-        const a = part('a'); if (a) { const shown = a.classList.contains('streaming'); a.classList.remove('streaming'); a.dataset.answer = s; reveal(a, s, shown); if (shown) top = a; } setState('breathing');   // words already on screen do not fade in again
+        const a = part('a'); if (a) { const shown = a.classList.contains('streaming'); a.classList.remove('streaming'); a.dataset.answer = s; reveal(a, s, shown); } setState('breathing');   // words already on screen do not fade in again
         document.querySelectorAll('.redo').forEach(e => e.remove());   // only the latest answer offers it
         const q = part('q')?.textContent.trim();
         if (q && clock?.closest('.turn') === turn()) {   // "That's wrong" also drops a learned shortcut that did the wrong thing
@@ -1505,8 +1572,7 @@
         setTimeout(() => { d.classList.add('gone'); setTimeout(() => { d.remove(); fit(); }, 400); }, 9000);   // never sticks around
       }
       if ((tag === '…' && s || tag === '✓') && !(drawingThisTurn && autoMinimize)) unfoldToEnd();
-      fit(!top);
-      if (!folded && top && atBottom) keepTop(top);   // grow down to the answer's start, never past it or past where the user scrolled; once it is full they scroll on
+      fit();
     },
     msg(s) {
       discardPartial();
@@ -1546,7 +1612,7 @@
     },
     draft(t) { $('ask').value = t; comp(true, true); },
     tap([x, y]) {   // a click on the box, not a drag: on the answer = copy it, anywhere else = type
-      const el = document.elementFromPoint(x, y), b = el?.closest('a[href], .ok button, .ok, .pk button, .pk, .rewrite button, .picks button, .rewrite-note button, .upgrade button, .mini-view, .mem-i, .mem-h, .mem, .shot, .graph:not(.pending), #pointbar button, #updated button, .redo, .replay, #fold, #agents-pill, #chats, #history button, .dn button, .tip .support');
+      const el = document.elementFromPoint(x, y), b = el?.closest('.talk-control, a[href], .ok button, .ok, .pk button, .pk, .rewrite button, .picks button, .rewrite-note button, .upgrade button, .mini-view, .mem-i, .mem-h, .mem, .shot, .graph:not(.pending), #pointbar button, #updated button, .redo, .replay, #fold, #agents-pill, #chats, #history button, .dn button, .tip .support');
       if (!historyList.hidden && !el?.closest('#history,#chats')) closeHistory();
       if (el?.closest('#x')) return post({ close: true });   // the edge of the drawn × also closes the box
       const field = el?.closest('.ok input, .ok textarea, .pk input, .pk textarea');   // "Something else…": a text field in a card takes the cursor
@@ -1555,6 +1621,7 @@
       // The nonactivating panel forwards pointer taps here. Keep keyboard focus out of the list on a click.
       if (b?.id === 'chats') return toggleHistory(false);
       if (b) return b.click();
+      if (talking) return el?.closest('#mode') ? enableSafeMode() : undefined;
       if (foldedOrFolding()) return manualFold(false);
       if (document.body.classList.contains('dictate')) return;   // the pill has no typing box: only its buttons act
       if (el?.closest('#mode')) return enableSafeMode();

@@ -39,12 +39,16 @@ class UpdaterTests(unittest.TestCase):
 
     def build_source(self, security):
         source = self.root / 'build-source'; source.mkdir(); (source / 'ui').mkdir()
+        (source / 'licenses').mkdir()
+        for name in ['FluidAudio.txt', 'Parakeet.txt']:
+            (source / 'licenses' / name).touch()
         (source / 'build.sh').write_text((ROOT / 'build.sh').read_text())
         for name in ['Atticus.swift', 'atticus.py', 'ui/page.html', 'ui/page.js', 'ui/page.css', 'ui/AppIcon.icns']:
             (source / name).write_text('new app')
         (source / 'VERSION').write_text('1.6.1')
         commands = self.root / 'bin'; commands.mkdir()
         for name, script in {
+            'swift': 'mkdir -p Voice/.build/release && printf helper > Voice/.build/release/Parakeet',
             'swiftc': 'for arg do target="$arg"; done; printf new > "$target"',
             'security': security,
             'codesign': 'echo "$2" > "$HOME/signed-with"',

@@ -60,10 +60,18 @@ class SpokenTests(unittest.TestCase):
 
     def test_toggle_discards_the_warm_prompt_and_only_off_stops_speech(self):
         source = (Path(__file__).resolve().parents[1] / 'Atticus.swift').read_text()
-        toggle = next(line for line in source.splitlines() if 'if k == "speak"' in line)
+        toggle = source[source.index('if k == "speak"'):source.index('if k == "hideWhenSharing"', source.index('if k == "speak"'))]
         run_swift(self, 'import Foundation\n' + '\n'.join([
-            'class FakeApp { var warmStops = 0, speechStops = 0; func unwarm() { warmStops += 1 }; func shush() { speechStops += 1 } }',
+            '''enum Prefs { static var speak = false; static func bool(_ key:String) -> Bool { speak } }
+            class FakeApp {
+                var warmStops = 0, speechStops = 0, controls = [Bool]()
+                var cueEnds = Date.distantPast, talkActive = true, talkMuted = false, busy = false
+                func unwarm() { warmStops += 1 }
+                func shush() -> Bool { speechStops += 1; return true }
+                func js(_ name:String, _ value:String) {}
+                func talkControls() { controls.append(Prefs.speak) }
+            }''',
             'let app = FakeApp(), k = "speak"',
-            'for value in [true, false] { let v: Any = value', toggle, '}',
-            'precondition(app.warmStops == 2 && app.speechStops == 1)',
+            'for value in [true, false] { Prefs.speak = value', toggle, '}',
+            'precondition(app.warmStops == 2 && app.speechStops == 1 && app.controls == [true, false])',
         ]))

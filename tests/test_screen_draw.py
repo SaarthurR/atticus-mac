@@ -1295,6 +1295,7 @@ final class Host {   // the App's side of a drawing: its read-aloud state and th
     var voice: Voice?, voiceAhead: Voice?, speechQueue: [String] = [], pendingDrawings: [String:Data] = [:], speechMuted = false, speechSentences = Sentences(), led = 0
     var busy = false, shushed = 0, said: [String] = []
     func js(_ name: String, _ value: Any? = nil) { if name == "msg", let s = value as? String { said.append(s) } }
+    func stopOverlap() {}   // no playback mic in this host
     func leadToDrawing() { led += 1 }
     func shush() { shushed += 1 }   // the answer's read-aloud stops (tests/test_voice_stream.py)
     init() {

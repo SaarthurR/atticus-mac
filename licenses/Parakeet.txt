@@ -1,0 +1,6 @@
+NVIDIA Parakeet TDT 0.6B v3
+https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+Core ML conversion by FluidInference
+https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml
+Downloaded separately, without modification, under CC BY 4.0
+https://creativecommons.org/licenses/by/4.0/
