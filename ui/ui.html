@@ -553,6 +553,7 @@
   const drawOrb = now => {
     orbFrame = 0;
     if (visible) {
+      if (state === 'listening' && listening && lastLevel && !reduced.matches) drawWave(now, now - prev);
       t += Math.min(0.05, (now - prev) / 1000) * preset.speed * boost * (reduced.matches ? 0 : 1);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, S, S);
       E.p(ctx, E.M[preset.mode](S, t, preset.opts), true, null);
@@ -570,7 +571,23 @@
   const turn = () => $('thread').lastElementChild;
   const part = c => turn()?.querySelector('.' + c);
   const levels = [0, 0, 0, 0, 0];
-  let voicePeak = 0, lastLevel = 0;
+  let voicePeak = 0, lastLevel = 0, targetLevel = 0;
+  // Audio callbacks supply targets. Use the orb's display clock for attack, release and travel.
+  const drawWave = (now, dt) => {
+    const target = targetLevel * Math.exp(-Math.max(0, now - lastLevel - 60) / 85);
+    const follow = ms => 1 - Math.exp(-dt / ms);
+    for (let i = levels.length - 1; i > 0; i--)
+      levels[i] += (levels[i - 1] - levels[i]) * follow(23);
+    levels[0] += (target - levels[0]) * follow(target > levels[0] ? 24 : 55);
+    boost = .5 + levels[0] * 2.5;
+    $('orb').style.transform = `scale(${1 + levels[0] * .1})`;
+    const bars = $('dictwave').children, amplitude = document.body.classList.contains('dictate') ? 19 : 30;
+    for (let i = 0; i < bars.length; i++) {
+      const distance = Math.abs(i - 4);
+      const height = 3 + levels[distance] * amplitude * (1 - distance * .18);
+      bars[i].style.transform = `scaleY(${height / 6})`;
+    }
+  };
   const discardPartial = () => {
     const q = part('q');
     if (q?.classList.contains('provisional')) { q.replaceChildren(); q.classList.remove('provisional','tail','hear','live'); q.classList.add('empty'); }
@@ -1365,22 +1382,14 @@
       $('thread').append(d); atBottom = true;   // a new ask: back to following the newest
       setState('listening'); boost = 1; status('Listening…', true); fit();
     },
-    level(sample) {
-      const v = Math.min(1, Math.max(0, sample));
-      boost = 0.5 + v * 2.5; $('orb').style.transform = `scale(${1 + v * .1})`;
-      // Follow the speaker's recent peaks, leaving headroom for louder syllables.
-      // Time-based release keeps the same response across microphone buffer sizes.
-      const now = performance.now(), dt = now - lastLevel;
+    level(v) {
+      if (!listening) return;
+      const now = performance.now();
+      voicePeak = Math.max(.22, v, voicePeak * Math.exp((lastLevel - now) / 1500));
       lastLevel = now;
-      voicePeak = Math.max(.22, sample, voicePeak * Math.exp(-dt / 1500));
-      const level = (Math.max(0, sample - .014) / (voicePeak - .014)) ** .75;
-      levels.pop(); levels.unshift(Math.max(level, levels[0] * Math.exp(-dt / 42)));
-      const bars = $('dictwave').children, amplitude = document.body.classList.contains('dictate') ? 19 : 30;
-      for (let i = 0; i < bars.length; i++) {
-        const distance = Math.abs(i - 4);
-        const height = 3 + levels[distance] * amplitude * (1 - distance * .18);
-        bars[i].style.transform = `scaleY(${height / 6})`;
-      }
+      targetLevel = (Math.max(0, v - .014) / (voicePeak - .014)) ** .75;
+      // In reduced motion or offscreen there is no animation clock.
+      if (reduced.matches || document.hidden) drawWave(now, Infinity);
     },
     partial(w) {
       const q = part('q');

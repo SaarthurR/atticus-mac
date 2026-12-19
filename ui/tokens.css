@@ -56,9 +56,9 @@
   box-shadow: 0 0 5px rgba(var(--white-rgb),.13);
   transition: opacity 160ms var(--ease), transform 200ms var(--ease);
 }
-/* Keep the flex row still. The compositor interpolates between audio samples. */
+/* The display clock drives transforms directly. */
 #dictwave > i {
-  height: 6px; transform: scaleY(.5); transition: transform 40ms ease-out;
+  height: 6px; transform: scaleY(.5); transition: none;
 }
 body.hearing #dictwave > i {
   will-change: transform;
