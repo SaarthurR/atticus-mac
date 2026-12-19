@@ -3098,42 +3098,6 @@ def arithmetic(t):
     return f'{shown} = {answer}'
 
 
-def setting_change(t):
-    """Only a single explicit target state. Leave conditions, schedules and chains to the model."""
-    m = re.fullmatch(r'(fully )?(turn|switch|set|enable|disable) (?:(on|off) )?'
-                     r'(?:the |my )?(night shift|dark mode|sound)(?: (?:to )?(on|off))?', t)
-    if not m: return None
-    fully, verb, before, name, after = m.groups()
-    states = [s for s in (before, after, {'enable': 'on', 'disable': 'off'}.get(verb)) if s]
-    if len(states) != 1 or fully and (name, states[0]) != ('night shift', 'off'):
-        return None
-    return name, 'disable' if fully else states[0]
-
-
-def change_setting(name, state):
-    if os.environ.get('ATTICUS_LIVE') == '1':
-        return None
-    label = name.title()
-    say('▸', f'Changing {label}')
-    on = state == 'on'
-    if name == 'night shift':
-        try:
-            result = subprocess.run([APP, '--night-shift', state], capture_output=True, timeout=2)
-        except (OSError, subprocess.TimeoutExpired):
-            return None
-        if result.returncode: return None
-        if state == 'disable': return 'Night Shift and its schedule are off.'
-    elif name == 'dark mode':
-        script = (f'tell application "System Events" to tell appearance preferences\n'
-                  f'set dark mode to {str(on).lower()}\nget dark mode\nend tell')
-        if osa(script, timeout=2) != str(on).lower():
-            return None
-    else:
-        if osa('set volume ' + ('without' if on else 'with') + ' output muted\noutput muted of (get volume settings)', timeout=2) != str(not on).lower():
-            return None
-    return f'{label} is {state}.'
-
-
 def fast(text):
     """Simple commands with no AI: learned shortcuts, open <app/site/folder>, close <app>, snap/move <it/app> left/right/full/center, to laptop/monitor.
     Returns a reply, or None to hand the request to Haiku."""
@@ -3154,9 +3118,6 @@ def fast(text):
             return reply
         return None
     t = plain(text)
-    change = setting_change(t)
-    if change:
-        return change_setting(*change)
     math_reply = arithmetic(t)
     if math_reply:
         return None if os.environ.get('ATTICUS_LIVE') == '1' else math_reply   # mid-speech, "16 times 5" may still become 50
@@ -10713,8 +10674,7 @@ def main(pictures=None):
     remembered = memory_items()   # the receipt under the answer shows what this ask changed
     commit = os.environ.get('ATTICUS_COMMIT')
     allow_focus(task)
-    words = plain(remaining if remaining is not None else task)
-    if pref('instant', True) and (hands_command(plain(task)) or setting_change(words)):
+    if pref('instant', True) and hands_command(plain(task)):
         if not wait_commit(): return
     quick = not marked and not pointer and (not commit or os.path.exists(commit)) and pref('instant', True) and fast(remaining if remaining is not None else task)
     if quick:

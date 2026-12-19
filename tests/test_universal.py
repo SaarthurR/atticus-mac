@@ -296,32 +296,6 @@ class UniversalTests(unittest.TestCase):
                 self.assertIsNone(atticus.fast(ask), ask)   # one bare word may be his file or tab, not <word>.com: the AI finds it
         run.assert_not_called(); show.assert_not_called()
 
-    def test_direct_settings_require_one_confirmed_state_and_readback(self):
-        with patch.object(atticus, 'APP', 'fixture'), patch.object(atticus, 'say') as progress, \
-             patch.object(atticus, 'osa', return_value='true') as osa, \
-             patch.object(atticus.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)) as run:
-            with patch.dict(os.environ, ATTICUS_LIVE='1'):
-                self.assertIsNone(atticus.fast('turn on night shift'))
-            run.assert_not_called()
-            self.assertIsNone(atticus.setting_change('turn night shift on tomorrow'))
-            self.assertIsNone(atticus.setting_change('turn off sound and dark mode'))
-            self.assertIsNone(atticus.setting_change('turn on night shift off'))
-            def apply(*args, **kwargs):
-                self.assertTrue(progress.called)
-                return subprocess.CompletedProcess([], 0)
-            run.side_effect = apply
-            for words, action in [('turn on Night Shift', 'on'), ('switch Night Shift off', 'off'),
-                                  ('Can you fully turn off night shift please?', 'disable')]:
-                progress.reset_mock()
-                self.assertTrue(atticus.fast(words))
-                self.assertEqual(run.call_args.args[0], ['fixture', '--night-shift', action])
-            run.side_effect = subprocess.TimeoutExpired('fixture', 2)
-            self.assertIsNone(atticus.fast('enable Night Shift'))
-            self.assertTrue(atticus.fast('set dark mode to on'))
-            self.assertIsNone(atticus.fast('disable dark mode'))
-            self.assertTrue(atticus.fast('turn sound off'))
-            self.assertEqual(osa.call_count, 3)
-
     def test_video_promises_stay_on_the_same_instant_path(self):
         apps = {'chrome': 'Google Chrome', 'terminal': 'Terminal', 'notes': 'Notes', 'safari': 'Safari'}
         app_named = lambda words: apps.get(words.lower().strip(' .!?'))

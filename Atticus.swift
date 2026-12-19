@@ -11588,34 +11588,6 @@ if CommandLine.arguments.dropFirst() == ["--draw-target"] {
        let data = try? JSONSerialization.data(withJSONObject:target) { print(String(decoding:data,as:UTF8.self)) }
     exit(0)
 }
-// CoreBrightness is private. Keep it in a short-lived helper and require a readback.
-@objc protocol NightShiftClient {
-    @objc(setEnabled:) optional func enableShift(_ on: Bool) -> Bool
-    @objc(setMode:) optional func scheduleShift(_ mode: Int32) -> Bool
-    @objc(getBlueLightStatus:) optional func readShift(_ status: UnsafeMutableRawPointer) -> Bool
-}
-
-if CommandLine.arguments.dropFirst().first == "--night-shift" {
-    guard CommandLine.arguments.count == 3, let action = CommandLine.arguments.last,
-          ["on", "off", "disable"].contains(action),
-          dlopen("/System/Library/PrivateFrameworks/CoreBrightness.framework/CoreBrightness", RTLD_NOW) != nil,
-          let type = NSClassFromString("CBBlueLightClient") as? NSObject.Type else { exit(1) }
-    let client: AnyObject = type.init()
-    let on = action == "on"
-    guard client.enableShift?(on) == true,
-          action != "disable" || client.scheduleShift?(0) == true else { exit(1) }
-    // Status begins with active, enabled, sunSchedulePermitted and an aligned Int32 mode.
-    var status = [UInt8](repeating: 0, count: 256)
-    for _ in 0..<5 {
-        let verified = status.withUnsafeMutableBytes { bytes in
-            client.readShift?(bytes.baseAddress!) == true && bytes[1] == (on ? 1 : 0)
-                && (action != "disable" || bytes.load(fromByteOffset: 4, as: Int32.self) == 0)
-        }
-        if verified { exit(0) }
-        usleep(50000)
-    }
-    exit(1)
-}
 if CommandLine.arguments.count >= 3, ["--window-target","--target-app"].contains(CommandLine.arguments[1]) {
     let name = CommandLine.arguments[2]
     let url = name.contains(":") ? URL(string:name) : FileManager.default.fileExists(atPath:name) ? URL(fileURLWithPath:name) : nil
