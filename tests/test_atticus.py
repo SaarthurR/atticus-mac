@@ -99,6 +99,23 @@ class BrainTests(unittest.TestCase):
             self.assertEqual(atticus.local_servers(), [{'name': 'Fixture', 'base': f'http://localhost:{port}', 'models': ['local-model']}])
         self.assertEqual(Fake.paths, ['/v1/models'])
 
+    def test_local_server_discovery_names_a_server_by_its_owner(self):
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        class Fake(BaseHTTPRequestHandler):
+            body = b''
+            def do_GET(self):
+                self.send_response(200); self.end_headers(); self.wfile.write(self.body)
+            def log_message(self, *a): pass
+        srv = HTTPServer(('127.0.0.1', 0), Fake)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close); self.addCleanup(srv.shutdown)
+        base = f'http://127.0.0.1:{srv.server_port}'
+        with patch.object(atticus, 'LOCAL_SERVERS', (('vLLM', base, base),)):
+            Fake.body = b'{"data": [{"id": "qwen3.5-4b-4bit", "owned_by": "rapid-mlx"}]}'
+            self.assertEqual(atticus.local_servers(), [{'name': 'Rapid-MLX', 'base': base, 'models': ['qwen3.5-4b-4bit']}])
+            Fake.body = b'{"data": [{"id": "Qwen/Qwen3-8B", "owned_by": "vllm"}, {"id": "odd", "owned_by": ["x"]}]}'
+            self.assertEqual(atticus.local_servers(), [{'name': 'vLLM', 'base': base, 'models': ['Qwen/Qwen3-8B', 'odd']}])
+
     def test_local_discovery_does_not_follow_redirects(self):
         from http.server import BaseHTTPRequestHandler, HTTPServer
         class Fake(BaseHTTPRequestHandler):

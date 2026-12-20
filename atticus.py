@@ -709,7 +709,7 @@ def codex_choice(tier=None):
 
 
 def server(model=None):
-    """Settings → Custom server: env that points `claude` at another server with Claude's API (DeepSeek, Ollama, LM Studio, vLLM)."""
+    """Settings → Custom server: env that points `claude` at another server with Claude's API (DeepSeek, Ollama, LM Studio, vLLM, Rapid-MLX)."""
     base, model = str(pref('apiBase', '')).strip(), str(pref('apiModel', '') if model is None else model).strip()
     if not base: return {}
     env = {'ANTHROPIC_BASE_URL': base, 'ANTHROPIC_AUTH_TOKEN': str(pref('apiKey', '')).strip() or 'none', 'ANTHROPIC_API_KEY': ''}   # local servers take any key
@@ -751,6 +751,8 @@ LOCAL_SERVERS = (
     ('llama.cpp', 'http://localhost:8080', 'http://127.0.0.1:8080'),
     ('vLLM', 'http://localhost:8000', 'http://127.0.0.1:8000'),
 )
+# Servers that share a standard port (Rapid-MLX also defaults to 8000) are told apart by the owned_by in their model list.
+LOCAL_SERVER_OWNERS = {'rapid-mlx': 'Rapid-MLX'}
 
 
 def local_servers():
@@ -763,9 +765,11 @@ def local_servers():
                                        '--max-time', '0.5', '--max-filesize', '1048576', address + '/v1/models'],
                                       capture_output=True, timeout=1)
             if response.returncode: return None
-            found = [m['id'] for m in json.loads(response.stdout).get('data', []) if isinstance(m, dict) and isinstance(m.get('id'), str) and m['id']]
-            return {'name': name, 'base': base, 'models': found} if found else None
-        except (OSError, ValueError, AttributeError, TypeError, subprocess.TimeoutExpired):
+            listed = [m for m in json.loads(response.stdout).get('data', []) if isinstance(m, dict) and isinstance(m.get('id'), str) and m['id']]
+            owners = [LOCAL_SERVER_OWNERS.get(m.get('owned_by')) for m in listed if isinstance(m.get('owned_by'), str)]
+            found = [m['id'] for m in listed]
+            return {'name': next(filter(None, owners), name), 'base': base, 'models': found} if found else None
+        except (OSError, ValueError, RecursionError, AttributeError, TypeError, subprocess.TimeoutExpired):
             return None
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=len(LOCAL_SERVERS)) as pool:
