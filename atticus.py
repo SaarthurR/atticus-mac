@@ -769,7 +769,7 @@ def local_servers():
             owners = [LOCAL_SERVER_OWNERS.get(m.get('owned_by')) for m in listed if isinstance(m.get('owned_by'), str)]
             found = [m['id'] for m in listed]
             return {'name': next(filter(None, owners), name), 'base': base, 'models': found} if found else None
-        except (OSError, ValueError, AttributeError, TypeError, subprocess.TimeoutExpired):
+        except (OSError, ValueError, RecursionError, AttributeError, TypeError, subprocess.TimeoutExpired):
             return None
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=len(LOCAL_SERVERS)) as pool:
