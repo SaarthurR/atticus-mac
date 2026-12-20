@@ -72,9 +72,10 @@ Atticus can send Claude Code to a local server that implements the Anthropic Mes
    | LM Studio | 0.4.1+ | `http://localhost:1234` |
    | llama.cpp `llama-server` | builds after Nov 28, 2025 | `http://localhost:8080` |
    | vLLM | 0.11.1+ | `http://localhost:8000` |
+   | Rapid-MLX (Apple Silicon) | 0.6.0+ | `http://localhost:8000` |
 
-   Ollama starts with `ollama serve`; LM Studio uses `lms server start --port 1234`; llama.cpp uses `llama-server -m /path/to/model.gguf`; vLLM uses `vllm serve <model>`.
-2. Open setup's AI step → **Custom server**, or Settings → Intelligence → **Custom server**. If a server is on a default port, Atticus offers **Use Ollama**, **Use LM Studio**, **Use llama.cpp**, or **Use vLLM**.
+   Ollama starts with `ollama serve`; LM Studio uses `lms server start --port 1234`; llama.cpp uses `llama-server -m /path/to/model.gguf`; vLLM uses `vllm serve <model>`; Rapid-MLX uses `rapid-mlx serve qwen3.5-4b-4bit --port 8000` (add `--no-telemetry` before `serve` to turn off its anonymous usage statistics).
+2. Open setup's AI step → **Custom server**, or Settings → Intelligence → **Custom server**. If a server is on a default port, Atticus offers **Use Ollama**, **Use LM Studio**, **Use llama.cpp**, **Use vLLM**, or **Use Rapid-MLX**.
 3. Leave Key empty for an unauthenticated local server. Pick a model from the list Atticus reads from `GET /v1/models`, then ask normally.
 
 Small local models are usually weaker at reliable tool use and following long screen context. Screen reading also needs a vision-capable model; text-only models can still use accessible window and page text.
