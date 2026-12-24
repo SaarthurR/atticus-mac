@@ -62,6 +62,34 @@ if not os.environ.get('ATTICUS_VM') and not os.environ.get('ATTICUS_ALLOW_HOST_U
     subprocess.Popen.__init__ = _guarded
 
 
+# Several tests build the whole app from the same source. Within one tests.parallel run the first build is kept and the rest
+# copy it. The key is everything that decides the binary: flags, output name (it names the module), file names and contents.
+if os.environ.get('ATTICUS_SWIFT_CACHE'):
+    import hashlib, shutil, subprocess
+    _run = subprocess.run
+
+    def _build_once(args, *a, **k):
+        if not (isinstance(args, (list, tuple)) and args and str(args[0]) == 'swiftc' and '-o' in args[:-1]):
+            return _run(args, *a, **k)
+        words = [str(w) for w in args]; out = words[words.index('-o') + 1]; key = hashlib.sha256()
+        for w in words:
+            key.update((os.path.basename(w) if w == out or w.endswith('.swift') else w).encode() + b'\0')
+            if w.endswith('.swift') and w != out:
+                try:
+                    with open(w, 'rb') as f: key.update(hashlib.sha256(f.read()).digest())
+                except OSError: return _run(args, *a, **k)
+        kept = os.path.join(os.environ['ATTICUS_SWIFT_CACHE'], key.hexdigest())
+        if os.path.exists(kept):
+            shutil.copy2(kept, out)
+            empty = '' if k.get('text') or k.get('universal_newlines') or k.get('encoding') else b''
+            return subprocess.CompletedProcess(args, 0, empty, empty)
+        result = _run(args, *a, **k)
+        if result.returncode == 0 and os.path.exists(out):
+            shutil.copy2(out, f'{kept}.{os.getpid()}'); os.replace(f'{kept}.{os.getpid()}', kept)
+        return result
+    subprocess.run = _build_once
+
+
 # The app runs one ask per process. A test's in-process atticus.main() left its ask folder, env and relay thread behind;
 # the relay polls time.sleep until the folder goes, so a later test's fake clock or sleep mock counted its naps.
 import shutil

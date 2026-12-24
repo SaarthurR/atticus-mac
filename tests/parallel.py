@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -78,4 +79,6 @@ def main(names):
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv[1:]))
+    with tempfile.TemporaryDirectory(prefix='atticus-swift-') as cache:
+        os.environ['ATTICUS_SWIFT_CACHE'] = cache   # tests/__init__.py: identical Swift builds happen once per run
+        sys.exit(main(sys.argv[1:]))
