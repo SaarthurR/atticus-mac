@@ -30,6 +30,12 @@ jobs:
           persist-credentials: false
       - name: What this Mac has
         run: sw_vers; swiftc --version; which -a python3; python3 --version; node --version; ls -d "/Applications/Google Chrome.app"
+      - name: Turn animations on, as on a user's Mac (GitHub's images set Reduce Motion)
+        run: |
+          defaults write com.apple.universalaccess reduceMotion -bool false
+          killall cfprefsd universalaccessd 2>/dev/null || true
+          sleep 2
+          swift -e 'import AppKit; print("Reduce Motion:", NSWorkspace.shared.accessibilityDisplayShouldReduceMotion); exit(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 1 : 0)'
       - name: Every test module, split three ways by position so none can be left out
         run: python3 -m tests.parallel --serial $(ls tests/test_*.py | awk "NR % 3 == ${{ matrix.part }} - 1" | sed 's|/|.|;s|\.py$||')
   breaks:   # trial only, removed before merging: break the app on purpose and confirm the right test fails
@@ -47,4 +53,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Turn animations on, as on a user's Mac (GitHub's images set Reduce Motion)
+        run: |
+          defaults write com.apple.universalaccess reduceMotion -bool false
+          killall cfprefsd universalaccessd 2>/dev/null || true
+          sleep 2
+          swift -e 'import AppKit; print("Reduce Motion:", NSWorkspace.shared.accessibilityDisplayShouldReduceMotion); exit(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 1 : 0)'
       - run: python3 .github/break-on-purpose.py ${{ matrix.part }} 2
