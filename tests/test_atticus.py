@@ -27,6 +27,7 @@ def python_fixture_cli():
 class BrainTests(unittest.TestCase):
     def setUp(self):
         self.root = scratch_dir(self)   # never the user's real log, chat or rules (and CI has no ~/.config/atticus)
+        atticus.run.why = ''   # run() resets this before every client; a test that calls one directly must pass alone too
 
     def test_custom_server_replaces_claude_sign_in_and_models(self):
         self.assertEqual(atticus.server(), {})   # empty address: plain Claude
@@ -819,7 +820,8 @@ print(json.dumps({{"type": "result", "is_error": True, "result": "Authentication
         with patch.dict(os.environ, {'ATTICUS_UI': '1'}), patch.object(atticus, 'pref', return_value=False), patch('sys.stdout', new_callable=io.StringIO) as out:
             atticus.tip('Joined Zoom.')
         self.assertEqual(out.getvalue(), '')
-        with patch.dict(os.environ, {'ATTICUS_UI': '1'}), patch('sys.stdout', new_callable=io.StringIO) as out:
+        with patch.dict(os.environ, {'ATTICUS_UI': '1'}), patch.object(atticus.run, 'work', True, create=True), \
+             patch('sys.stdout', new_callable=io.StringIO) as out:
             atticus.tip('Could not join Zoom.')
         self.assertIn(atticus.MISS, out.getvalue())
         with patch.dict(os.environ, {'ATTICUS_UI': '1'}), patch.object(atticus, 'pref', return_value=False), \

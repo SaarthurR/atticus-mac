@@ -1,0 +1,34 @@
+name: Mac tests
+# The tests that otherwise need the VM on Saarth's Mac, on GitHub's own Macs. Each runner is a fresh machine, so they can
+# take over its screen. Not a required check until its results have matched the VM's.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:   # a newer commit on the same pull request replaces the run in progress; every commit on main finishes
+  group: mac-tests-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+jobs:
+  native:
+    name: Mac tests (${{ matrix.part }} of 3)
+    if: ${{ !github.event.repository.private }}   # Mac minutes are free only in the public repository
+    # Standard runner only: no -large or -xlarge, which bill even here. GitHub allows 5 Mac jobs at once; the Mac build uses 2.
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    env:
+      ATTICUS_VM: 1   # a machine of its own: the tests' host guard may let them open windows
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: What this Mac has
+        run: sw_vers; swiftc --version; which -a python3; python3 --version; node --version; ls -d "/Applications/Google Chrome.app"
+      - name: Every test module, split three ways by position so none can be left out
+        run: python3 -m tests.parallel --serial $(ls tests/test_*.py | awk "NR % 3 == ${{ matrix.part }} - 1" | sed 's|/|.|;s|\.py$||')

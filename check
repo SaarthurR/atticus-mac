@@ -14,7 +14,7 @@ FLAKY='test_live_worker_cancellation|test_capture_is_async_and_cancelled_or_stal
 mods_for() {   # changed paths -> host-safe test files that cover them
   for f; do
     case $f in
-      atticus.py|Atticus.swift|ui/*|tests/__init__.py) echo "$SAFE"; return;;
+      atticus.py|Atticus.swift|ui/*|tests/__init__.py|tests/parallel.py) echo "$SAFE"; return;;
       check) continue;;
     esac
     grep -qx "$f" <<<"$SAFE" && echo "$f"
@@ -71,7 +71,7 @@ run=$(sed 's|/|.|;s|\.py$||' <<<"$files")
 run+=" "$(awk '/^class /{c=$2; sub(/[(:].*/, "", c)} /^    def test_[a-z_]*budget/{m=$2; sub(/\(.*/, "", m); print FILENAME, c "." m}' $SAFE |
   while read -r f id; do grep -qx "$f" <<<"$files" || echo "$(sed 's|/|.|;s|\.py$||' <<<"$f").$id"; done)
 set -- $run; n=$#
-res=$(env -u ATTICUS_VM -u ATTICUS_ALLOW_HOST_UI ATTICUS_DIR="$tmp" python3 -m unittest -b "$@" 2>&1) || show "$(trim "$res")"
+res=$(env -u ATTICUS_VM -u ATTICUS_ALLOW_HOST_UI ATTICUS_DIR="$tmp" python3 -m tests.parallel "$@" 2>&1) || show "$(trim "$res")"
 
 if [ "$mode" = vm ] && [ $fail = 0 ]; then
   vm() { "$HOME/Projects/atticus/.agents/skills/atticus-vm-tests/run.sh" "$PWD" "$@" 2>&1; }
