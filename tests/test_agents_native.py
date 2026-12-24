@@ -193,6 +193,35 @@ guard let second=agentsUI.process,second !== first,second.isRunning,agentsUI.buf
 precondition(first.terminationStatus != 0 && fixtureTelemetry == [["error","worker_exit","python",String(first.terminationStatus)]],"Supervisor crash did not emit exactly one matching worker_exit")
 second.terminate();print("supervisor restart ok")''','supervisor restart ok')
 
+    def test_a_closed_agents_window_frees_its_page_and_reopens_in_place(self):
+        run_fixture(self,'''let nsapp=NSApplication.shared;nsapp.setActivationPolicy(.accessory)
+let agentsUI=AgentPanels();AgentPanels.viewKept=0.6
+let id=String(repeating:"e",count:32)
+agentsUI.receive(["event":"list","agents":[["id":id,"title":"Research","status":"done","seen":true,"created":Date().timeIntervalSince1970]]])
+func fail(_ text:String)->Never{print(text);fflush(stdout);agentsUI.process?.terminate();exit(1)}
+func wait(_ what:String,_ seconds:Double=15,_ done:()->Bool){let end=Date().addingTimeInterval(seconds);while !done(){if Date()>end{fail("Timed out: "+what)};RunLoop.main.run(until:Date().addingTimeInterval(0.02))}}
+func pause(_ seconds:Double){let end=Date().addingTimeInterval(seconds);while Date()<end{RunLoop.main.run(until:Date().addingTimeInterval(0.02))}}
+func memory(_ pid:Int)->Int{let p=Process(),out=Pipe();p.executableURL=URL(fileURLWithPath:"/bin/ps");p.arguments=["-o","rss=","-p",String(pid)];p.standardOutput=out;try! p.run();p.waitUntilExit()
+ return Int(String(decoding:out.fileHandleForReading.readDataToEndOfFile(),as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines)) ?? 0}
+agentsUI.openView(id);wait("first page"){agentsUI.ready.contains("view")}
+let place=agentsUI.view!.frame.offsetBy(dx:-30,dy:20).integral;agentsUI.view!.setFrame(place,display:true)
+let page=agentsUI.viewWeb?.value(forKey:"_webProcessIdentifier") as? Int ?? 0,used=memory(page)
+// Closed and opened again at once: the same page stays.
+weak var first=agentsUI.viewWeb
+_=agentsUI.windowShouldClose(agentsUI.view!);pause(0.3);agentsUI.openView(id);pause(1.2)
+guard first != nil,agentsUI.viewWeb===first,agentsUI.view!.isVisible else{fail("An open Agents window lost its page")}
+// Words typed in it keep it.
+var typed=false;agentsUI.viewWeb!.evaluateJavaScript("document.querySelector('#followup').value='draft';1"){_,_ in typed=true};wait("typing"){typed}
+_=agentsUI.windowShouldClose(agentsUI.view!);pause(1.6)
+guard agentsUI.viewWeb===first else{fail("A typed follow-up was dropped")}
+agentsUI.openView(id);typed=false;agentsUI.viewWeb!.evaluateJavaScript("document.querySelector('#followup').value='';1"){_,_ in typed=true};wait("clearing"){typed}
+_=agentsUI.windowShouldClose(agentsUI.view!);wait("the page to go"){agentsUI.view==nil&&agentsUI.viewWeb==nil}
+wait("its memory",30){memory(page)==0}
+print("Agents page held \\(used/1024) MB, now gone")
+agentsUI.openView(id);wait("second page"){agentsUI.ready.contains("view")}
+guard agentsUI.view!.frame==place,agentsUI.selected==id else{fail("Reopened elsewhere: \\(agentsUI.view!.frame) for \\(place)")}
+agentsUI.process?.terminate();print("agents window frees its page ok");exit(0)''','agents window frees its page ok')
+
     def test_card_flight_placement_and_reduced_motion(self):
         run_fixture(self,'''let nsapp=NSApplication.shared;nsapp.setActivationPolicy(.accessory)
 let agentsUI=AgentPanels()

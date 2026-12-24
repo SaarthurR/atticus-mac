@@ -14,7 +14,7 @@ import unittest
 from unittest.mock import patch
 
 import atticus
-from tests import run_swift
+from tests import posthog_bodies, run_swift
 
 
 class TelemetryTests(unittest.TestCase):
@@ -31,7 +31,8 @@ class TelemetryTests(unittest.TestCase):
             spawn = subprocess.Popen
 
             def fake_send(args, **kwargs):
-                payload = json.loads(args[4])
+                payload = json.loads(kwargs['stdin'].read()); kwargs['stdin'].seek(0)
+                self.assertNotIn('fixture-token', str(args))   # `ps` shows arguments to every account on the Mac
                 self.assertEqual(payload['event'], 'used')
                 self.assertEqual(payload['api_key'], 'fixture-token')
                 self.assertEqual(payload['properties'], {'$process_person_profile': False, '$geoip_disable': True, 'version': atticus.APP_VERSION, 'commit': atticus.APP_COMMIT,
@@ -59,8 +60,9 @@ class TelemetryTests(unittest.TestCase):
              patch.object(atticus, 'POSTHOG_KEY', 'fixture-token'), \
              patch.object(atticus, 'pref', side_effect=lambda k, d: {'improve': True}.get(k, d)), \
              patch.object(atticus.subprocess, 'Popen') as send:
+            bodies = posthog_bodies(send)
             atticus.report('Open the fixture', 'Could not open it', (), 1, 'error')
-        payload = json.loads(send.call_args.args[0][4])
+        payload = bodies[-1]
         self.assertEqual(payload['event'], 'task_failed')
         self.assertEqual(payload['properties']['version'], atticus.APP_VERSION)
         self.assertEqual(set(payload['properties']), {'$process_person_profile', '$geoip_disable', 'version', 'commit', 'task', 'reply', 'steps', 'why', 'secs', 'model', 'client', 'macos'})
@@ -77,10 +79,11 @@ class TelemetryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root, patch.object(atticus, 'DIR', root), \
              patch.object(atticus, 'POSTHOG_KEY', 'fixture-token'), patch.object(atticus, 'pref', return_value=True), \
              patch.object(atticus.subprocess, 'Popen') as send:
+            bodies = posthog_bodies(send)
             atticus.ask_done({'task': 'Private request', 'reply': 'Private answer', 'path': 'shortcut', 'model': 'instant',
                               'secs': 1.26, 'steps': ['one', 'two'], 'ran': [f'{atticus.PLACE} Notes left', f'{atticus.WEB} read secret'],
                               'status': 'completed', 'escalated': False})
-        payload = json.loads(send.call_args.args[0][4])
+        payload = bodies[-1]
         self.assertEqual(payload['event'], 'ask_done')
         self.assertEqual(payload['properties']['tools'], ['place', 'web'])
         self.assertEqual(payload['properties']['status'], 'ok')
@@ -98,12 +101,13 @@ class TelemetryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root, patch.object(atticus, 'DIR', root), \
              patch.object(atticus, 'POSTHOG_KEY', 'fixture-token'), patch.object(atticus, 'pref', return_value=True), \
              patch.object(atticus.subprocess, 'Popen') as send:
+            bodies = posthog_bodies(send)
             try:
                 raise RuntimeError('private crash detail')
             except RuntimeError as error:
                 atticus.exception_error(type(error), error.__traceback__)
             atticus.report_error('replay', shortcut='0123456789abcdef', failed_at=2)
-        crash, replay = [json.loads(call.args[0][4]) for call in send.call_args_list]
+        crash, replay = bodies
         self.assertEqual(set(crash['properties']), {'$process_person_profile', '$geoip_disable', 'version', 'commit', 'kind', 'macos', 'client',
                                                     'exception', 'file', 'line', 'function', 'at_line', 'at_function'})
         self.assertEqual(crash['properties']['exception'], 'RuntimeError')
@@ -284,8 +288,9 @@ for (p, expected) in [(Worker(terminationReason: .exit, terminationStatus: 0), 0
         with tempfile.TemporaryDirectory() as root, patch.object(atticus, 'DIR', root), \
              patch.object(atticus, 'POSTHOG_KEY', 'fixture-token'), patch.object(atticus, 'pref', return_value=True), \
              patch.object(atticus.subprocess, 'Popen') as send:
+            bodies = posthog_bodies(send)
             atticus.dictation_event('cleanup', 1.23456, True, False, False, 'no box')
-        payload = json.loads(send.call_args.args[0][4])
+        payload = bodies[-1]
         self.assertEqual(payload['event'], 'dictation')
         self.assertEqual(payload['properties']['secs'], 1.235)
         self.assertEqual(set(payload['properties']), {'$process_person_profile', '$geoip_disable', 'version', 'commit', 'macos', 'client', 'mode', 'secs',

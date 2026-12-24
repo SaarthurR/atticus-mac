@@ -2007,7 +2007,7 @@ def playlist(name):
     return hit()
 
 
-PLAYED = os.path.join(DIR, 'spotify-played.json')   # what each verified play started, as Spotify itself named it (spotify.json, before 2.1.8, also kept wrong picks)
+PLAYED = os.path.join(DIR, 'spotify-played.json')   # what each verified play started, as Spotify itself named it (the older spotify.json also kept wrong picks)
 SPOTIFY_NOW = ('tell application "Spotify"\nset now to (player state as text) & tab & ((player position < 3) as text)\ntry\n'
                'set now to now & tab & (id of current track) & tab & (name of current track) & tab & (artist of current track)\nend try\nreturn now\nend tell')
 
@@ -5022,9 +5022,11 @@ def posthog(event, props=None, stamp=()):
     try:
         body = json.dumps({'api_key': POSTHOG_KEY, 'event': event, 'distinct_id': install_id(), 'properties': {'$process_person_profile': False, '$geoip_disable': True, 'version': APP_VERSION, 'commit': APP_COMMIT,
                                                                                                             'macos': platform.mac_ver()[0], 'client': client(), **(props or {})}})
-        subprocess.Popen(['/bin/sh', '-c', 'curl -fsS -m 10 -H "Content-Type: application/json" -d "$1" https://us.i.posthog.com/i/v0/e/' + (' && printf %s "$2" > "$3"' if stamp else ''),
-                          'atticus-ping', body, *stamp],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)   # cancellation cannot kill it or slow the answer
+        with tempfile.TemporaryFile() as sent:   # not an argument: any account on this Mac can list those
+            sent.write(body.encode()); sent.seek(0)
+            subprocess.Popen(['/bin/sh', '-c', 'curl -fsS -m 10 -H "Content-Type: application/json" --data-binary @- https://us.i.posthog.com/i/v0/e/' + (' && printf %s "$1" > "$2"' if stamp else ''),
+                              'atticus-ping', *stamp],
+                             stdin=sent, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)   # cancellation cannot kill it or slow the answer
     except (OSError, ValueError):
         pass   # telemetry never breaks an ask
 

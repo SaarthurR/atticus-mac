@@ -7638,9 +7638,11 @@ final class AgentPanels: NSObject, WKScriptMessageHandler, NSWindowDelegate {
     }
     func openView(_ id:String = "") {
         start()
+        viewIdle?.cancel()
         if view == nil {
             let screen = mouseScreen
-            let f = MeetingFrame.clamp(NSRect(x:screen.visibleFrame.midX-380,y:screen.visibleFrame.midY-290,width:760,height:580),screen.visibleFrame)
+            let f = viewFrame.map { old in MeetingFrame.clamp(old,(NSScreen.screens.first { $0.frame.intersects(old) } ?? screen).visibleFrame) }
+                ?? MeetingFrame.clamp(NSRect(x:screen.visibleFrame.midX-380,y:screen.visibleFrame.midY-290,width:760,height:580),screen.visibleFrame)
             let panel = KeyPanel(contentRect:f,styleMask:[.titled,.closable,.resizable,.nonactivatingPanel,.fullSizeContentView],backing:.buffered,defer:false)
             panel.title = "Agents"; panel.titleVisibility = .hidden; panel.titlebarAppearsTransparent = true
             panel.minSize = NSSize(width:520,height:340); panel.isReleasedWhenClosed = false; panel.delegate = self   // the close button fades it like Esc
@@ -7681,8 +7683,23 @@ final class AgentPanels: NSObject, WKScriptMessageHandler, NSWindowDelegate {
     func windowShouldClose(_ w: NSWindow) -> Bool { Motion.fade(w, in: false); closeView(); return false }   // the Agent view: its close button and Esc fade it
     func closeView() {
         endPreview(); js("view","visible",false)
+        viewIdle?.cancel()
+        let idle = DispatchWorkItem { [weak self] in self?.freeView() }
+        viewIdle = idle; DispatchQueue.main.asyncAfter(deadline:.now() + Self.viewKept, execute:idle)
         guard hasChips, !quiet else { return }
         showShelf(); js("shelf","resume")
+    }
+    static var viewKept = 60.0
+    var viewIdle: DispatchWorkItem?, viewFrame: NSRect?
+    // A closed Agents window keeps a web process alive until Atticus quits. Reopening builds it again in the same place; words typed in it keep it.
+    func freeView() {
+        guard let view, !view.isVisible, let web = viewWeb else { return }
+        web.evaluateJavaScript("[...document.querySelectorAll('input,textarea')].some(e=>e.value.trim())") { [weak self] typed, _ in
+            guard let self, typed as? Bool != true, self.view === view, !view.isVisible else { return }
+            viewFrame = view.frame; ready.remove("view"); viewWeb = nil; self.view = nil
+            web.configuration.userContentController.removeScriptMessageHandler(forName:"agents")
+            view.delegate = nil; view.contentView = nil
+        }
     }
     func notify(_ row:[String:Any]) {
         let p = py(["--agent-notify", row["summary"] as? String ?? row["title"] as? String ?? "Your task is done"])
