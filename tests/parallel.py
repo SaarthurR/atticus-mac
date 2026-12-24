@@ -39,7 +39,7 @@ def batches(names, size):
 def run(ids, show=False):
     start = time.monotonic()
     try:
-        p = subprocess.run([sys.executable, '-m', 'unittest', '-b', *ids], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        p = subprocess.run([sys.executable, '-m', 'unittest', '-b', *(['-v'] if show else []), *ids], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                            stdin=subprocess.DEVNULL, text=True, errors='replace', timeout=TIMEOUT)
         code, text = p.returncode, p.stderr
     except subprocess.TimeoutExpired:
@@ -54,8 +54,10 @@ def run(ids, show=False):
             code = code or 1
             text += f'\n{"=" * 70}\nERROR: {count} of {len(ids)} tests ran in this batch: {" ".join(ids)}\n'
         else: code = 0
-    skips = int(skipped[-1]) if skipped else 0
-    if show: print(f'{time.monotonic() - start:6.1f}s  {"FAIL" if code else "skip" if skips == len(ids) or not count else "ok  "}  {len(ids)} tests, {skips} skipped  {ids[0].rsplit(".", 1)[0]}', flush=True)
+    skips = len(ids) if not count and not code else int(skipped[-1]) if skipped else 0
+    if show:
+        print(f'{time.monotonic() - start:6.1f}s  {"FAIL" if code else "skip" if skips == len(ids) or not count else "ok  "}  {len(ids)} tests, {skips} skipped  {ids[0].rsplit(".", 1)[0]}', flush=True)
+        for name, why in re.findall(r"^(\w+) .*?(?:\n.*?)?\.\.\. skipped ['\"](.*)['\"]$", text, re.M): print(f'         skipped {name}: {why}', flush=True)
     return code, len(ids), skips, text
 
 

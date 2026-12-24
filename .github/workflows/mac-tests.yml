@@ -32,3 +32,19 @@ jobs:
         run: sw_vers; swiftc --version; which -a python3; python3 --version; node --version; ls -d "/Applications/Google Chrome.app"
       - name: Every test module, split three ways by position so none can be left out
         run: python3 -m tests.parallel --serial $(ls tests/test_*.py | awk "NR % 3 == ${{ matrix.part }} - 1" | sed 's|/|.|;s|\.py$||')
+  breaks:   # trial only, removed before merging: break the app on purpose and confirm the right test fails
+    name: Broken on purpose (${{ matrix.part }} of 2)
+    if: ${{ !github.event.repository.private }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    env:
+      ATTICUS_VM: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 .github/break-on-purpose.py ${{ matrix.part }} 2
