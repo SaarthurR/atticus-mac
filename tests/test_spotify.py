@@ -77,6 +77,23 @@ class SpotifyTests(unittest.TestCase):
         self.assertIsNone(atticus.remembered('other song'))
         self.assertEqual(atticus.remembered('other song by second band'), ('spotify:track:' + 'W' * 22, 'Other Song by Second Band'))
 
+    def test_a_remembered_play_is_not_a_longer_title_with_short_words(self):
+        # GitHub #39: an earlier play answered for every ask that added only short words
+        Path(atticus.PLAYED).write_text(json.dumps({'spotify:track:' + 'S' * 22: ['Stay', 'Rihanna'], 'spotify:track:' + 'R' * 22: ['Rings', 'Fixture Band'],
+                                                    'spotify:artist:' + 'A' * 22: ['Adele', ''], 'spotify:track:' + 'D' * 22: ['Don’t Stop', 'Fixture Band']}))
+        for said in ('stay with me', '7 rings', '19 by adele'):
+            self.assertIsNone(atticus.remembered(said), said)
+        self.assertEqual(atticus.remembered('stay by rihanna')[0], 'spotify:track:' + 'S' * 22)
+        self.assertEqual(atticus.remembered('some adele')[0], 'spotify:artist:' + 'A' * 22)
+        self.assertEqual(atticus.remembered('dont stop')[0], 'spotify:track:' + 'D' * 22)
+
+    def test_web_lookup_skips_karaoke_unless_asked_for(self):
+        page = ''.join(f'<a href="https://open.spotify.com/track/{i * 22}">{t}</a>' for i, t in
+                       (('K', 'Fixture Anthem (Karaoke Version) - Sing Co'), ('T', 'Fixture Anthem - The Brightn')))
+        with patch.object(atticus, 'playlist', return_value=None), patch.object(atticus, 'get', return_value=page):
+            self.assertEqual(atticus.spotify_item('fixture anthem by the brightn')[0], 'spotify:track:' + 'T' * 22)
+            self.assertEqual(atticus.spotify_item('fixture anthem karaoke')[0], 'spotify:track:' + 'K' * 22)
+
     def test_bare_title_without_spotify_stays_with_the_ai(self):
         page = brave_result('Fixture Game - song and lyrics by Some Band | Spotify', 'track', 'G' * 22)
         reply, _, run, _ = self.fast_play('play fixture game', ['<html>challenge</html>', page])
@@ -477,6 +494,18 @@ class CatalogTests(unittest.TestCase):
         got = self.lookup('gods plan by drake', {'trackName': "God's Plan", 'artistName': 'Drake'}, wiki, rows, credited=True)
         self.assertEqual(got, ('spotify:track:' + 'D' * 22, 'Gods Plan By Drake'))
         self.assertIsNone(self.lookup('gods plan by drake', {'trackName': "God's Plan", 'artistName': 'Drake'}, wiki[:1], rows[:1], credited=True))
+
+    def test_a_bare_title_is_the_best_known_artists_song(self):
+        # GitHub #39 "it plays wrong songs": "perfect" played whichever "Perfect" Wikidata listed first
+        apple = {'trackName': 'Perfect', 'artistName': 'Ed Sheeran'}
+        wiki = [{'id': 'Q6', 'label': 'Perfect', 'description': '1988 single by Fairground Attraction'},
+                {'id': 'Q7', 'label': 'Perfect', 'description': '2017 single by Ed Sheeran'}]
+        rows = [self.row('Q6', 'track', 'F' * 22, 'Fairground Attraction'), self.row('Q7', 'track', 'E' * 22, 'Ed Sheeran')]
+        self.assertEqual(self.lookup('perfect', apple, wiki, rows), ('spotify:track:' + 'E' * 22, 'Perfect By Ed Sheeran'))
+        self.assertIsNone(self.lookup('perfect', apple, wiki[:1], rows[:1]))   # his is missing: the web search is next, not another artist's
+        duet = {'trackName': 'Sunflower', 'artistName': 'Post Malone & Swae Lee'}
+        self.assertEqual(self.lookup('sunflower', duet, [{'id': 'Q8', 'label': 'Sunflower', 'description': '2018 single'}],
+                                     [self.row('Q8', 'track', 'P' * 22, 'Post Malone')])[0], 'spotify:track:' + 'P' * 22)
 
     def test_credited_bare_name_and_unknown_song_find_nothing(self):
         self.assertIsNone(self.lookup('minecraft', {}, [{'id': 'Q4', 'label': 'Minecraft'}], [self.row('Q4', 'album', 'M' * 22)], credited=True))

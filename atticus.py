@@ -2011,12 +2011,16 @@ SPOTIFY_NOW = ('tell application "Spotify"\nset now to (player state as text) & 
                'set now to now & tab & (id of current track) & tab & (name of current track) & tab & (artist of current track)\nend try\nreturn now\nend tell')
 
 
+GLUE = {'a', 'an', 'the', 'by', 'of', 'and', 'some', 'song', 'songs', 'music', 'track'}   # says nothing about which song; "me" and "7" do
+
+
 def heard(said, title, name=None):
     """Every spoken word is in the title, a misheard spelling counting ("weekend" for Weeknd); with name, every word of the name was said too."""
-    spoken = re.findall(r'\w+', said.casefold())
-    like = lambda w, words: any(w == x or min(len(w), len(x)) >= 4 and difflib.SequenceMatcher(None, w, x).ratio() >= .8 for x in words)
-    content, words = [w for w in spoken if len(w) > 2 and w not in STOP], re.findall(r'\w+', title.casefold())
-    return bool(content) and all(like(w, words) for w in content) and (name is None or all(like(w, spoken) for w in re.findall(r'\w+', name.casefold())))
+    words = lambda t: re.findall(r'\w+', re.sub(r"['’]", '', t.casefold()))
+    like = lambda w, among: any(w == x or min(len(w), len(x)) >= 4 and difflib.SequenceMatcher(None, w, x).ratio() >= .8 for x in among)
+    spoken, titled = words(said), words(title)
+    content = [w for w in spoken if w not in GLUE]   # short words count: "stay with me" is not "Stay", "7 rings" is not "Rings"
+    return bool(content) and all(like(w, titled) for w in content) and (name is None or all(like(w, spoken) for w in words(name)))
 
 
 def remembered(name):
@@ -2044,14 +2048,16 @@ def catalog_item(name, credited=False):
             hit = (json.loads(get('https://itunes.apple.com/search?' + urllib.parse.urlencode({'term': name, 'entity': entity, 'limit': 1}), 5)).get('results') or [{}])[0]
         except (OSError, ValueError, AttributeError, IndexError):
             hit = {}
-        return [f if within(f := plain(str(hit.get(k) or '')), said) else '' for k in keys]
-    song, artist = apple('song', 'trackName', 'artistName')
+        names = [plain(str(hit.get(k) or '')) for k in keys]
+        return [n if within(n, said) else '' for n in names] + names[1:]
+    song, artist, famous = apple('song', 'trackName', 'artistName')
     artist = artist or apple('musicArtist', 'artistName')[0]
+    if artist or not song: famous = ''   # only a bare title needs to know whose song it is
     # what is left once the artist is taken out names the song ("gods plan by drake"); only filler left means the artist
     rest = ' '.join(w for w in re.sub(rf'(?<!\w){re.escape(artist)}(?!\w)', ' ', said).split() if w not in ('by', 'some', 'from', 'songs', 'music')) if artist else said
     song = song or (rest if artist else '')
     tries = ([(artist, '')] if artist and not rest and not credited else []) + ([(song, artist)] if song and artist else [])
-    if not credited: tries += ([(song, '')] if song else []) + [(said, '')]
+    if not credited: tries += ([(song, famous)] if famous else []) + ([(song, '')] if song else []) + [(said, '')]
     for want, by in dict.fromkeys(tries):
         try:
             found = json.loads(get('https://www.wikidata.org/w/api.php?' + urllib.parse.urlencode(
@@ -2068,11 +2074,17 @@ def catalog_item(name, credited=False):
         for ident, about in hits.items():   # Wikidata's own order: the best-known thing by that name first
             mine = [r for r in rows if str((r.get('item') or {}).get('value', '')).rsplit('/', 1)[-1] == ident]
             # a same-named song by someone else: the artist must be its performer or in its description ("2019 single by The Weeknd")
-            if by and not within(by, about) and not any(plain(str((r.get('by') or {}).get('value', ''))) == by for r in mine): continue
+            players = {plain(str((r.get('by') or {}).get('value', ''))) for r in mine} - {''}
+            if by and not within(by, about) and by not in players and not (by == famous and any(within(p, by) for p in players)): continue
+            # "perfect" is Ed Sheeran's: with his not in Wikidata, no other artist's "Perfect"; the web search knows more songs
+            if famous and not by and players and not any(within(p, famous) or within(famous, p) for p in players): continue
             for kind in ('track', 'album', 'artist'):
                 uri = next((str(r[kind]['value']) for r in mine if re.fullmatch(r'[A-Za-z0-9]{22}', str((r.get(kind) or {}).get('value', '')))), '')
                 if uri: return f'spotify:{kind}:{uri}', (f'{want} by {by}' if by and kind != 'artist' else want).title()
     return None
+
+
+NOT_THE_SONG = re.compile(r'\b(?:karaoke|tribute|instrumental|nightcore|slowed|sped up|originally performed|made famous)\b', re.I)   # never played unless asked for
 
 
 def spotify_item(name, anything=True, exact=False, credited=False):
@@ -2119,6 +2131,7 @@ def spotify_item(name, anything=True, exact=False, credited=False):
                     except (OSError, ValueError, KeyError, TypeError) as e:
                         errors.append(f'HTTP {e.code}' if isinstance(e, urllib.error.HTTPError) else 'could not read Spotify result metadata')
                         continue
+                if (fake := NOT_THE_SONG.search(title)) and fake[0].casefold() not in name.casefold(): continue
                 work = re.split(r'\s+[-–|]\s+', title, maxsplit=1)[0]
                 asked, found = norm(name), norm(work)
                 same = asked == found or (len(asked) >= 5 and difflib.SequenceMatcher(None, asked, found).ratio() >= .9)
