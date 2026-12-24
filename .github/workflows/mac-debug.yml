@@ -26,3 +26,5 @@ jobs:
       - run: |
           export ATTICUS_SWIFT_CACHE=$(mktemp -d)
           python3 .github/mac-trace.py ${{ matrix.tests }}
+      - if: always()
+        run: cat "${TMPDIR:-/tmp}/allow.log"; ls ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports 2>/dev/null

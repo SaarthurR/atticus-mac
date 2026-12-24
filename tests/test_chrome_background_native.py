@@ -216,7 +216,7 @@ default: p = CGPoint(x: Double(a[4])!, y: Double(a[5])!); exit(AXUIElementSetAtt
                 webjs = Path(atticus.WEB_JS).read_text()
                 read = osa(tell + json.dumps(f'({webjs})("read", "", "")'))
                 self.assertIn(marker,read); self.assertIn('1 button: Change text',read)
-                (root / 'web.json').write_text(json.dumps({'app':'Google Chrome','window':window,'tab':tab}))
+                (root / 'web.json').write_text(json.dumps({'app':'Google Chrome','adapter':'chromium','window':window,'tab':tab}))
                 # Another scratch Chrome window becomes browser window 1; the mapped page must remain the action target.
                 other = root / 'other.html'; other.write_text('<title>ATTICUS scratch cover</title><p>Second fixture window</p>')
                 osa(f'tell application "Google Chrome"\nset w to make new window\nset URL of active tab of w to "{other.as_uri()}"\nend tell')
@@ -392,6 +392,8 @@ signal(SIGTERM) { _ in exit(0) }; app.run()
             origin = f'http://127.0.0.1:{server.server_port}'
             process = subprocess.Popen([str(CHROME), f'--user-data-dir={profile}', '--no-first-run', '--no-default-browser-check', '--disable-sync',
                                         '--disable-background-networking', '--use-mock-keychain', '--disable-popup-blocking',
+                                        # else Chrome builds its page tree at first contact, maybe between the check and the click
+                                        '--force-renderer-accessibility',
                                         '--window-position=520,60', '--window-size=480,460', origin + '/canvas.html'],
                                        env=env, stdout=log, stderr=log, start_new_session=True)
             foreground, lost = None, []
@@ -515,7 +517,9 @@ signal(SIGTERM) { _ in exit(0) }; app.run()
             log = open(root / 'chrome.log', 'w')
             origin = f'http://127.0.0.1:{port}'
             process = subprocess.Popen([str(CHROME), f'--user-data-dir={profile}', '--no-first-run', '--no-default-browser-check', '--disable-sync',
-                                        '--disable-background-networking', '--use-mock-keychain', '--disable-popup-blocking', '--start-fullscreen', origin + '/top.html'],
+                                        '--disable-background-networking', '--use-mock-keychain', '--disable-popup-blocking',
+                                        # else Chrome builds its page tree at first contact, maybe between the check and the click
+                                        '--force-renderer-accessibility', '--start-fullscreen', origin + '/top.html'],
                                        env=env, stdout=log, stderr=log, start_new_session=True)
             foreground, lost = None, []
             try:

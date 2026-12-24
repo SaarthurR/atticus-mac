@@ -14,6 +14,24 @@ for db in "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "/Library/App
 done
 killall tccd 2>/dev/null || true
 sudo killall tccd 2>/dev/null || true
+# macOS asks once per program whether it may look at the local network, on top of whatever a test is showing. Nobody is there
+# to answer, so for as long as this Mac runs, allow it and say so.
+cat >"${TMPDIR:-/tmp}/allow.applescript" <<'S'
+repeat
+  try
+    tell application "System Events" to tell process "UserNotificationCenter"
+      repeat with w in windows
+        if (value of static texts of w as text) contains "local network" then
+          log (value of static texts of w as text)
+          click button "Allow" of w
+        end if
+      end repeat
+    end tell
+  end try
+  delay 2
+end repeat
+S
+nohup osascript "${TMPDIR:-/tmp}/allow.applescript" >"${TMPDIR:-/tmp}/allow.log" 2>&1 &
 if [ "$ATTICUS_DISPLAY" = virtual ]; then
   clang -fobjc-arc -framework AppKit "$(dirname "$0")/mac-display.m" -o "${TMPDIR:-/tmp}/mac-display" -Wl,-undefined,dynamic_lookup
   nohup "${TMPDIR:-/tmp}/mac-display" >"${TMPDIR:-/tmp}/mac-display.log" 2>&1 &
