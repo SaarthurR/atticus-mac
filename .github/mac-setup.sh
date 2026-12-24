@@ -3,6 +3,8 @@
 set -e
 # GitHub's images turn on Reduce Motion, so tests of animations would see none.
 defaults write com.apple.universalaccess reduceMotion -bool false
+# A fixture that fails can crash, and "Atticus quit unexpectedly" would then sit in front of every later test's windows.
+defaults write com.apple.CrashReporter DialogType none
 killall cfprefsd universalaccessd 2>/dev/null || true
 # Nobody is there to click "Atticus wants to control Google Chrome": allow Chrome for whatever GitHub already allows to control Finder.
 for db in "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "/Library/Application Support/com.apple.TCC/TCC.db"; do
