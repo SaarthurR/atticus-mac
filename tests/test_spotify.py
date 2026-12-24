@@ -471,10 +471,11 @@ if __name__ == '__main__':
 
 class CatalogTests(unittest.TestCase):
     """Nov 21, 2026: DuckDuckGo's bot check and Brave's 429 stopped every play; Wikidata keeps Spotify's ids, Apple spells the names."""
-    def lookup(self, said, apple, wiki, rows, credited=False):
+    def lookup(self, said, apple, wiki, rows, credited=False, band=None):
         def get(url, timeout=10, agent=''):
-            if 'itunes' in url: return json.dumps({'results': [apple] if 'entity=song' in url else []})
+            if 'itunes' in url: return json.dumps({'results': [apple] if 'entity=song' in url else [band] if band else []})
             self.assertIn('Atticus/', agent)   # Wikimedia rate-limits clients posing as a browser
+            self.searched = url
             return json.dumps({'search': wiki} if 'wbsearchentities' in url else {'results': {'bindings': rows}})
         with patch.object(atticus, 'get', side_effect=get):
             return atticus.catalog_item(said, credited)
@@ -493,6 +494,8 @@ class CatalogTests(unittest.TestCase):
         rows = [self.row('Q2', 'album', 'F' * 22), self.row('Q3', 'track', 'D' * 22)]
         got = self.lookup('gods plan by drake', {'trackName': "God's Plan", 'artistName': 'Drake'}, wiki, rows, credited=True)
         self.assertEqual(got, ('spotify:track:' + 'D' * 22, 'Gods Plan By Drake'))
+        self.assertIsNone(self.lookup('gods plan by drake', {'trackName': "God's Plan", 'artistName': 'Drake'}, [], [], credited=True))
+        self.assertIn('search=God%27s+Plan&', self.searched)   # Wikidata finds nothing for "gods plan"
         self.assertIsNone(self.lookup('gods plan by drake', {'trackName': "God's Plan", 'artistName': 'Drake'}, wiki[:1], rows[:1], credited=True))
 
     def test_a_bare_title_is_the_best_known_artists_song(self):
@@ -501,7 +504,7 @@ class CatalogTests(unittest.TestCase):
         wiki = [{'id': 'Q6', 'label': 'Perfect', 'description': '1988 single by Fairground Attraction'},
                 {'id': 'Q7', 'label': 'Perfect', 'description': '2017 single by Ed Sheeran'}]
         rows = [self.row('Q6', 'track', 'F' * 22, 'Fairground Attraction'), self.row('Q7', 'track', 'E' * 22, 'Ed Sheeran')]
-        self.assertEqual(self.lookup('perfect', apple, wiki, rows), ('spotify:track:' + 'E' * 22, 'Perfect By Ed Sheeran'))
+        self.assertEqual(self.lookup('perfect', apple, wiki, rows, band={'artistName': 'Perfect'}), ('spotify:track:' + 'E' * 22, 'Perfect By Ed Sheeran'))
         self.assertIsNone(self.lookup('perfect', apple, wiki[:1], rows[:1]))   # his is missing: the web search is next, not another artist's
         duet = {'trackName': 'Sunflower', 'artistName': 'Post Malone & Swae Lee'}
         self.assertEqual(self.lookup('sunflower', duet, [{'id': 'Q8', 'label': 'Sunflower', 'description': '2018 single'}],

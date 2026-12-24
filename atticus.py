@@ -2007,7 +2007,7 @@ def playlist(name):
     return hit()
 
 
-PLAYED = os.path.join(DIR, 'spotify.json')   # what each verified play started, as Spotify itself named it
+PLAYED = os.path.join(DIR, 'spotify-played.json')   # what each verified play started, as Spotify itself named it (spotify.json, before 2.1.8, also kept wrong picks)
 SPOTIFY_NOW = ('tell application "Spotify"\nset now to (player state as text) & tab & ((player position < 3) as text)\ntry\n'
                'set now to now & tab & (id of current track) & tab & (name of current track) & tab & (artist of current track)\nend try\nreturn now\nend tell')
 
@@ -2044,15 +2044,18 @@ def catalog_item(name, credited=False):
     plain = lambda t: ' '.join(re.findall(r'\w+', re.sub(r"['’]", '', t.casefold())))
     said = plain(name)
     within = lambda part, whole: bool(part) and re.search(rf'(?<!\w){re.escape(part)}(?!\w)', whole) is not None
+    spelled = {}   # Wikidata finds "God's Plan", not "gods plan"
     def apple(entity, *keys):   # Apple's names in its top hit, each kept only if it was said
         try:
             hit = (json.loads(get('https://itunes.apple.com/search?' + urllib.parse.urlencode({'term': name, 'entity': entity, 'limit': 1}), 5)).get('results') or [{}])[0]
         except (OSError, ValueError, AttributeError, IndexError):
             hit = {}
         names = [plain(str(hit.get(k) or '')) for k in keys]
+        spelled.update(zip(names, (str(hit.get(k) or '') for k in keys)))
         return [n if within(n, said) else '' for n in names] + names[1:]
     song, artist, famous = apple('song', 'trackName', 'artistName')
-    artist = artist or apple('musicArtist', 'artistName')[0]
+    if not artist and not (famous and song == said):   # Apple also knows a band called "Perfect": a bare title whose top song is someone else's means the song
+        artist = apple('musicArtist', 'artistName')[0]
     if artist or not song: famous = ''   # only a bare title needs to know whose song it is
     # what is left once the artist is taken out names the song ("gods plan by drake"); only filler left means the artist
     rest = ' '.join(w for w in re.sub(rf'(?<!\w){re.escape(artist)}(?!\w)', ' ', said).split() if w not in ('by', 'some', 'from', 'songs', 'music')) if artist else said
@@ -2062,7 +2065,7 @@ def catalog_item(name, credited=False):
     for want, by in dict.fromkeys(tries):
         try:
             found = json.loads(get('https://www.wikidata.org/w/api.php?' + urllib.parse.urlencode(
-                {'action': 'wbsearchentities', 'search': want, 'language': 'en', 'format': 'json', 'limit': 7, 'type': 'item'}), 5, WIKI_AGENT))
+                {'action': 'wbsearchentities', 'search': spelled.get(want) or want, 'language': 'en', 'format': 'json', 'limit': 50 if by else 7, 'type': 'item'}), 5, WIKI_AGENT))   # a common title is on dozens of items; only a known artist can pick from them
             hits = {h['id']: plain(h.get('description') or '') for h in found.get('search', []) if re.fullmatch(r'Q\d+', str(h.get('id')))
                     and want in (plain(h.get('label') or ''), plain((h.get('match') or {}).get('text') or ''))}
             if not hits: continue
