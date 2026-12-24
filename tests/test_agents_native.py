@@ -199,8 +199,8 @@ let agentsUI=AgentPanels();AgentPanels.viewKept=0.6
 let id=String(repeating:"e",count:32)
 agentsUI.receive(["event":"list","agents":[["id":id,"title":"Research","status":"done","seen":true,"created":Date().timeIntervalSince1970]]])
 func fail(_ text:String)->Never{print(text);fflush(stdout);agentsUI.process?.terminate();exit(1)}
-func wait(_ what:String,_ seconds:Double=15,_ done:()->Bool){let end=Date().addingTimeInterval(seconds);while !done(){if Date()>end{fail("Timed out: "+what)};RunLoop.main.run(until:Date().addingTimeInterval(0.02))}}
-func pause(_ seconds:Double){let end=Date().addingTimeInterval(seconds);while Date()<end{RunLoop.main.run(until:Date().addingTimeInterval(0.02))}}
+func wait(_ what:String,_ seconds:Double=15,_ done:()->Bool){let end=Date().addingTimeInterval(seconds);while !done(){if Date()>end{fail("Timed out: "+what)};autoreleasepool{_=RunLoop.main.run(until:Date().addingTimeInterval(0.02))}}}
+func pause(_ seconds:Double){let end=Date().addingTimeInterval(seconds);while Date()<end{autoreleasepool{_=RunLoop.main.run(until:Date().addingTimeInterval(0.02))}}}
 func memory(_ pid:Int)->Int{let p=Process(),out=Pipe();p.executableURL=URL(fileURLWithPath:"/bin/ps");p.arguments=["-o","rss=","-p",String(pid)];p.standardOutput=out;try! p.run();p.waitUntilExit()
  return Int(String(decoding:out.fileHandleForReading.readDataToEndOfFile(),as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines)) ?? 0}
 agentsUI.openView(id);wait("first page"){agentsUI.ready.contains("view")}
@@ -216,6 +216,7 @@ _=agentsUI.windowShouldClose(agentsUI.view!);pause(1.6)
 guard agentsUI.viewWeb===first else{fail("A typed follow-up was dropped")}
 agentsUI.openView(id);typed=false;agentsUI.viewWeb!.evaluateJavaScript("document.querySelector('#followup').value='';1"){_,_ in typed=true};wait("clearing"){typed}
 _=agentsUI.windowShouldClose(agentsUI.view!);wait("the page to go"){agentsUI.view==nil&&agentsUI.viewWeb==nil}
+wait("the page object"){first==nil}
 wait("its memory",30){memory(page)==0}
 print("Agents page held \\(used/1024) MB, now gone")
 agentsUI.openView(id);wait("second page"){agentsUI.ready.contains("view")}

@@ -7698,7 +7698,7 @@ final class AgentPanels: NSObject, WKScriptMessageHandler, NSWindowDelegate {
             guard let self, typed as? Bool != true, self.view === view, !view.isVisible else { return }
             viewFrame = view.frame; ready.remove("view"); viewWeb = nil; self.view = nil
             web.configuration.userContentController.removeScriptMessageHandler(forName:"agents")
-            view.delegate = nil; view.contentView = nil
+            view.delegate = nil; view.makeFirstResponder(nil); view.contentView = nil; view.close()   // the app's window list would keep it
         }
     }
     func notify(_ row:[String:Any]) {
