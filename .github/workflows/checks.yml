@@ -12,6 +12,11 @@ jobs:
   mac-build:
     name: Mac build (${{ matrix.mac }})   # keep these names fixed, so a branch rule can require them
     # Standard runners only: free on a public repository. Larger ones (-large, -xlarge) bill even here.
+    # The private source repository shares this file, and Mac minutes cost money there, so the job skips itself.
+    # A pull request from a branch here was already built by its push, so only forks build on pull_request.
+    if: >-
+      ${{ !github.event.repository.private &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
     # No artifacts or caches: they use billable storage, and a cache would hide a broken clean build.
     strategy:
       fail-fast: false
