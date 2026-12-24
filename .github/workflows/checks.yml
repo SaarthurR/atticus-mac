@@ -9,3 +9,19 @@ jobs:
       - uses: actions/checkout@v4
       - name: The one gate, same host-safe list as local ./check (Swift typecheck runs only on macOS)
         run: ./check --all
+  mac-build:
+    name: Mac build (${{ matrix.runner }})
+    # Standard runners only: free on a public repository. Larger ones (-large, -xlarge) bill even here.
+    # No artifacts or caches: they use billable storage, and a cache would hide a broken clean build.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-26-intel]   # the app needs macOS 26; build.sh targets the Mac's own chip
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the app the way an update does
+        run: .github/build-mac.sh
