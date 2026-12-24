@@ -26,6 +26,7 @@ import shlex
 import platform
 import fcntl
 import ast, atexit, base64, difflib, fractions, hashlib, html, json, math, plistlib, shutil, threading, os, re, select, signal, stat, subprocess, sys, tempfile, time, urllib.parse, urllib.request
+import itertools
 import unicodedata
 import uuid
 import io
@@ -5059,6 +5060,11 @@ def telemetry_model(model):
     return 'codex' if client() == 'codex' else model if model in ('haiku', 'sonnet', 'opus') else 'custom'
 
 
+def telemetry_ask_model(model):
+    """The model an ask ran on, as a fixed word; any other name comes from the user's own server or client."""
+    return model if model in ('haiku', 'sonnet', 'opus', 'instant', 'unknown') or model in CODEX_TIERS else 'custom'
+
+
 def report_error(kind, **props):
     """Privacy-safe failures only: callers pass enums, indexes and code locations, never user text."""
     if telemetry_enabled():
@@ -5122,11 +5128,20 @@ def report_crashes():
             thread = next((t for t in body.get('threads') or [] if t.get('triggered')), {})
         except (OSError, ValueError, AttributeError): continue
         if head.get('bug_type') != '309': continue   # 309 is a crash; hangs and resource reports are other types
-        frame = next((f for f in thread.get('frames') or [] if isinstance(f.get('imageIndex'), int) and f['imageIndex'] < len(images)
-                      and images[f['imageIndex']].get('name') == head.get('app_name')), {})
+        # An uncaught NSException aborts from a handler: only lastExceptionBacktrace shows the code that raised it.
+        frames = [f for f in body.get('lastExceptionBacktrace') or thread.get('frames') or [] if isinstance(f.get('imageIndex'), int) and f['imageIndex'] < len(images)]
+        image = lambda f: images[f['imageIndex']]
+        frame = next((f for f in frames if image(f).get('name') == head.get('app_name')), {})
+        def place(f):   # code names only: Atticus or a macOS library, never the name of something else loaded into the app
+            ours = image(f).get('name') == head.get('app_name')
+            if not ours and not str(image(f).get('path', '')).startswith(('/System/', '/usr/lib/')): return 'other'
+            at = f['imageOffset'] if isinstance(f.get('imageOffset'), int) else 0
+            return f'{str(image(f).get("name", ""))[:40]}:{str(f.get("symbol") or hex(at))[:80]}'
+        queue = str(thread.get('queue') or '')
         report_error('native_crash', exception=str(exception.get('type', ''))[:40], signal=str(exception.get('signal', ''))[:20],
                      symbol=str(frame.get('symbol', ''))[:160], offset=frame.get('imageOffset', 0) if isinstance(frame.get('imageOffset'), int) else 0,
-                     crashed=str(head.get('app_version', ''))[:20])
+                     crashed=str(head.get('app_version', ''))[:20], frames=[place(f) for f in frames[:12]],
+                     queue=queue if queue.startswith(('com.apple.', 'atticus.')) else 'other' if queue else '')
 
 
 def exception_error(exc_type, tb, value=None, *, kind='exception', **props):
@@ -5178,6 +5193,12 @@ def dictation_event(mode, secs, cleanup, fallback, timed_out, insert):
                           'insert': insert if insert in ('ok', 'no box', 'failed') else 'failed'})
 
 
+# The programs worth counting. Any other name can be the user's own script ("client-acme.sh") and is sent as "other".
+COMMON_PROGRAMS = set('open osascript curl python3 python node ls cat cd echo find grep rg sed awk head tail sort wc mkdir cp mv rm touch chmod sleep date defaults '
+                      'mdfind mdls pbcopy pbpaste screencapture shortcuts say pmset networksetup system_profiler sw_vers ps kill killall pkill pgrep git gh brew npm npx pip pip3 uv '
+                      'jq sqlite3 plutil textutil sips qlmanage unzip zip tar ditto rsync ssh which test true for if while Read Write Edit Glob Grep WebSearch WebFetch Bash'.split())
+
+
 def tool_kinds(commands):
     """Command classes only, never their arguments."""
     kinds = []
@@ -5188,7 +5209,9 @@ def tool_kinds(commands):
         else:
             try: tokens = shlex.split(str(command).split('=>', 1)[0])
             except ValueError: tokens = []
-            found = [os.path.basename(tokens[0])] if tokens else []
+            tokens = list(itertools.dropwhile(lambda t: re.match(r'[A-Za-z_]\w*=', t), tokens))   # NAME=value first: the value can be a key
+            program = os.path.basename(tokens[0]).rstrip(';') if tokens else ''
+            found = [program if program in COMMON_PROGRAMS else 'other'] if program else []
         for kind in found:
             if kind and kind not in kinds: kinds.append(kind)
     return kinds[:20]
@@ -5253,7 +5276,7 @@ def ask_done(row, *, final=False):
     status = 'ok' if status in ('completed', 'handed_off') else 'failed' if status in ('failed', 'crashed') else 'cancelled'
     steps = row.get('steps', 0)
     posthog('ask_done', {'path': row.get('path', 'instant' if row.get('model') == 'instant' else 'model'),
-                         'model': row.get('model', 'unknown'), 'secs': round(max(0, float(row.get('secs', 0))), 1),
+                         'model': telemetry_ask_model(row.get('model', 'unknown')), 'secs': round(max(0, float(row.get('secs', 0))), 1),
                          'steps': len(steps) if isinstance(steps, (list, tuple)) else max(0, int(steps or 0)),
                          'tools': tool_kinds(row.get('ran', [])), 'status': status,
                          'escalated': bool(row.get('escalated')), 'outcome': turn_outcome(row),

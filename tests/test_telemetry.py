@@ -405,7 +405,32 @@ NSApplication.shared.run()
             with patch.object(atticus, 'HOME', root), patch.object(atticus, 'DIR', str(Path(root, 'data'))), patch.object(atticus, 'report_error') as sent:
                 atticus.report_crashes()
                 atticus.report_crashes()   # the stamp: each crash once
-        sent.assert_called_once_with('native_crash', exception='EXC_BREAKPOINT', signal='SIGTRAP', symbol='App.run(_:)', offset=4096, crashed='2.0.0')
+        sent.assert_called_once_with('native_crash', exception='EXC_BREAKPOINT', signal='SIGTRAP', symbol='App.run(_:)', offset=4096, crashed='2.0.0',
+                                     frames=['libswiftCore.dylib:swift_fatal', 'Atticus:App.run(_:)'], queue='')
+
+    def test_an_uncaught_exception_is_reported_from_where_it_was_raised(self):
+        with tempfile.TemporaryDirectory() as root:
+            logs = Path(root, 'Library/Logs/DiagnosticReports'); logs.mkdir(parents=True)
+            images = [{'name': 'libsystem_c.dylib', 'path': '/usr/lib/system/libsystem_c.dylib'}, {'name': 'Atticus', 'path': '/Users/someone/Atticus.app'},
+                      {'name': 'AppKit', 'path': '/System/Library/Frameworks/AppKit.framework/AppKit'}, {'name': 'private-plugin', 'path': '/Users/someone/private-plugin.dylib'}]
+            body = {'exception': {'type': 'EXC_CRASH', 'signal': 'SIGABRT'}, 'usedImages': images,
+                    'asi': {'CoreFoundation': ['private words']},
+                    'lastExceptionBacktrace': [{'imageIndex': 2, 'symbol': '-[NSWindow setFrame:]'}, {'imageIndex': 3, 'symbol': 'private'}, {'imageIndex': 1, 'imageOffset': 4096}],
+                    'threads': [{'triggered': True, 'queue': 'com.apple.main-thread', 'frames': [{'imageIndex': 0, 'symbol': 'abort'}, {'imageIndex': 1, 'symbol': 'main'}]}]}
+            Path(logs, 'Atticus-2026-01-01-000000.ips').write_text(json.dumps({'app_name': 'Atticus', 'app_version': '2.1.7', 'bug_type': '309'}) + '\n' + json.dumps(body))
+            with patch.object(atticus, 'HOME', root), patch.object(atticus, 'DIR', str(Path(root, 'data'))), patch.object(atticus, 'report_error') as sent:
+                atticus.report_crashes()
+        self.assertEqual(sent.call_args.kwargs['frames'], ['AppKit:-[NSWindow setFrame:]', 'other', 'Atticus:0x1000'])
+        self.assertEqual((sent.call_args.kwargs['offset'], sent.call_args.kwargs['queue']), (4096, 'com.apple.main-thread'))
+        self.assertNotIn('private', str(sent.call_args)); self.assertNotIn('someone', str(sent.call_args))
+
+    def test_ask_done_never_names_a_users_key_script_or_model(self):
+        kinds = atticus.tool_kinds(['API_KEY=sk-secret123 curl https://x', '/Users/someone/bin/client-acme.sh --all', 'open -a Notes', f'{atticus.LOOK}'])
+        self.assertEqual(kinds, ['curl', 'other', 'open', 'look'])
+        self.assertEqual(atticus.tool_kinds(['TOKEN=sk-secret123']), [])
+        with patch.object(atticus, 'posthog') as sent:
+            for model in ('acme-internal-70b', 'haiku', 'codex-work', 'instant'): atticus.ask_done({'status': 'completed', 'model': model})
+        self.assertEqual([call.args[1]['model'] for call in sent.call_args_list], ['custom', 'haiku', 'codex-work', 'instant'])
 
     def test_a_failed_tool_names_the_tool_helper_and_exit_code_only(self):
         detail = atticus.failed_tool('Bash', '"$ATTICUS" --look "private words" ~/private/file', 'Exit code 2\nprivate output')
