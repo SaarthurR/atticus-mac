@@ -58,7 +58,7 @@ def run(ids, show=False):
     skips = len(ids) if not count and not code else int(skipped[-1]) if skipped else 0
     if show:
         print(f'{time.monotonic() - start:6.1f}s  {"FAIL" if code else "skip" if skips == len(ids) or not count else "ok  "}  {len(ids)} tests, {skips} skipped  {ids[0].rsplit(".", 1)[0]}', flush=True)
-        for name, why in re.findall(r"^(\w+) .*?(?:\n.*?)?\.\.\. skipped ['\"](.*)['\"]$", text, re.M): print(f'         skipped {name}: {why}', flush=True)
+        for name, why in re.findall(r"^(\w+) \([\w.]+\)(?:\n.*)? \.\.\. skipped ['\"](.*)['\"]$", text, re.M): print(f'         skipped {name}: {why}', flush=True)
     return code, len(ids), skips, text
 
 
