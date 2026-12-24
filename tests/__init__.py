@@ -67,6 +67,7 @@ if not os.environ.get('ATTICUS_VM') and not os.environ.get('ATTICUS_ALLOW_HOST_U
 if os.environ.get('ATTICUS_SWIFT_CACHE'):
     import hashlib, shutil, subprocess
     _run = subprocess.run
+    _kept = os.environ['ATTICUS_SWIFT_CACHE']   # read now: some tests clear the environment
 
     def _build_once(args, *a, **k):
         if not (isinstance(args, (list, tuple)) and args and str(args[0]) == 'swiftc' and '-o' in args[:-1]):
@@ -78,7 +79,7 @@ if os.environ.get('ATTICUS_SWIFT_CACHE'):
                 try:
                     with open(w, 'rb') as f: key.update(hashlib.sha256(f.read()).digest())
                 except OSError: return _run(args, *a, **k)
-        kept = os.path.join(os.environ['ATTICUS_SWIFT_CACHE'], key.hexdigest())
+        kept = os.path.join(_kept, key.hexdigest())
         if os.path.exists(kept):
             shutil.copy2(kept, out)
             empty = '' if k.get('text') or k.get('universal_newlines') or k.get('encoding') else b''
