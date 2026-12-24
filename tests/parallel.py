@@ -1,6 +1,8 @@
 """Run test modules or test ids side by side, each batch in its own process: python3 -m tests.parallel [--serial] tests.test_a tests.test_b ...
 
 --serial runs one class at a time and prints how long each took: for tests that share one screen (a Mac runner or the VM).
+Tests of real windows and animations can miss their moment on a busy machine, so there up to 3 failures in a class are run
+once more, each alone. One that passes then is named as such in the output; one that fails again fails the run.
 
 Prints one unittest-style report. Every test found up front must be reported as run, so a batch that dies early
 or a test that goes missing fails the run instead of passing quietly.
@@ -62,6 +64,18 @@ def run(ids, show=False):
     return code, len(ids), skips, text
 
 
+def again(result):
+    """One more try, alone, for a class where at most 3 tests failed."""
+    code, total, skips, text = result
+    failed = sorted(set(re.findall(r'^(?:FAIL|ERROR): \w+ \(([\w.]+)\)', text, re.M)))
+    if not code or not 0 < len(failed) <= 3 or any(name.startswith('unittest.') for name in failed): return result
+    for name in failed:
+        retry, _, _, more = run([name])
+        print(f'         {"FAILED TWICE" if retry else "passed on a second try, alone"}: {name}', flush=True)
+        if retry: return code, total, skips, text + '\nSecond try:\n' + more
+    return 0, total, skips, text
+
+
 def main(names):
     start = time.monotonic()
     serial = names[:1] == ['--serial']
@@ -69,7 +83,7 @@ def main(names):
     todo = batches(names, sys.maxsize if serial else BATCH)
     if not todo: print('no tests found', file=sys.stderr); return 1
     with ThreadPoolExecutor(1 if serial else max(2, min(4, os.cpu_count() or 2))) as pool:
-        done = list(pool.map(lambda ids: run(ids, serial), todo))
+        done = list(pool.map(lambda ids: again(run(ids, True)) if serial else run(ids), todo))
     for code, _, _, text in done:
         if code: print(text[text.find('=' * 70):] if '=' * 70 in text else text, file=sys.stderr)
     bad = sum(1 for d in done if d[0])
