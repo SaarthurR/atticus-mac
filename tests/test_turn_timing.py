@@ -173,7 +173,7 @@ class TurnTimingTests(unittest.TestCase):
 
     def test_supervisor_preserves_links_when_another_turn_steers_same_worker(self):
         manager = atticus.Agents.__new__(atticus.Agents)
-        manager.lock, manager.rows, manager.offers = threading.RLock(), {}, set()
+        manager.lock, manager.rows, manager.offers, manager.logged = threading.RLock(), {}, set(), {}
         manager.idle, manager.processes = None, {}
         manager.emit = lambda event: None
         manager.running = lambda: 3  # queued scratch agent; no process is launched

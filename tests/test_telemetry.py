@@ -14,7 +14,7 @@ import unittest
 from unittest.mock import patch
 
 import atticus
-from tests import run_swift
+from tests import posthog_bodies, run_swift
 
 
 class TelemetryTests(unittest.TestCase):
@@ -31,7 +31,8 @@ class TelemetryTests(unittest.TestCase):
             spawn = subprocess.Popen
 
             def fake_send(args, **kwargs):
-                payload = json.loads(args[4])
+                payload = json.loads(kwargs['stdin'].read()); kwargs['stdin'].seek(0)
+                self.assertNotIn('fixture-token', str(args))   # `ps` shows arguments to every account on the Mac
                 self.assertEqual(payload['event'], 'used')
                 self.assertEqual(payload['api_key'], 'fixture-token')
                 self.assertEqual(payload['properties'], {'$process_person_profile': False, '$geoip_disable': True, 'version': atticus.APP_VERSION, 'commit': atticus.APP_COMMIT,
@@ -59,8 +60,9 @@ class TelemetryTests(unittest.TestCase):
              patch.object(atticus, 'POSTHOG_KEY', 'fixture-token'), \
              patch.object(atticus, 'pref', side_effect=lambda k, d: {'improve': True}.get(k, d)), \
              patch.object(atticus.subprocess, 'Popen') as send:
+            bodies = posthog_bodies(send)
             atticus.report('Open the fixture', 'Could not open it', (), 1, 'error')
-        payload = json.loads(send.call_args.args[0][4])
+        payload = bodies[-1]
         self.assertEqual(payload['event'], 'task_failed')
         self.assertEqual(payload['properties']['version'], atticus.APP_VERSION)
         self.assertEqual(set(payload['properties']), {'$process_person_profile', '$geoip_disable', 'version', 'commit', 'task', 'reply', 'steps', 'why', 'secs', 'model', 'client', 'macos'})
@@ -77,10 +79,11 @@ class TelemetryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root, patch.object(atticus, 'DIR', root), \
              patch.object(atticus, 'POSTHOG_KEY', 'fixture-token'), patch.object(atticus, 'pref', return_value=True), \
              patch.object(atticus.subprocess, 'Popen') as send:
+            bodies = posthog_bodies(send)
             atticus.ask_done({'task': 'Private request', 'reply': 'Private answer', 'path': 'shortcut', 'model': 'instant',
                               'secs': 1.26, 'steps': ['one', 'two'], 'ran': [f'{atticus.PLACE} Notes left', f'{atticus.WEB} read secret'],
                               'status': 'completed', 'escalated': False})
-        payload = json.loads(send.call_args.args[0][4])
+        payload = bodies[-1]
         self.assertEqual(payload['event'], 'ask_done')
         self.assertEqual(payload['properties']['tools'], ['place', 'web'])
         self.assertEqual(payload['properties']['status'], 'ok')
@@ -98,12 +101,13 @@ class TelemetryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root, patch.object(atticus, 'DIR', root), \
              patch.object(atticus, 'POSTHOG_KEY', 'fixture-token'), patch.object(atticus, 'pref', return_value=True), \
              patch.object(atticus.subprocess, 'Popen') as send:
+            bodies = posthog_bodies(send)
             try:
                 raise RuntimeError('private crash detail')
             except RuntimeError as error:
                 atticus.exception_error(type(error), error.__traceback__)
             atticus.report_error('replay', shortcut='0123456789abcdef', failed_at=2)
-        crash, replay = [json.loads(call.args[0][4]) for call in send.call_args_list]
+        crash, replay = bodies
         self.assertEqual(set(crash['properties']), {'$process_person_profile', '$geoip_disable', 'version', 'commit', 'kind', 'macos', 'client',
                                                     'exception', 'file', 'line', 'function', 'at_line', 'at_function'})
         self.assertEqual(crash['properties']['exception'], 'RuntimeError')
@@ -284,8 +288,9 @@ for (p, expected) in [(Worker(terminationReason: .exit, terminationStatus: 0), 0
         with tempfile.TemporaryDirectory() as root, patch.object(atticus, 'DIR', root), \
              patch.object(atticus, 'POSTHOG_KEY', 'fixture-token'), patch.object(atticus, 'pref', return_value=True), \
              patch.object(atticus.subprocess, 'Popen') as send:
+            bodies = posthog_bodies(send)
             atticus.dictation_event('cleanup', 1.23456, True, False, False, 'no box')
-        payload = json.loads(send.call_args.args[0][4])
+        payload = bodies[-1]
         self.assertEqual(payload['event'], 'dictation')
         self.assertEqual(payload['properties']['secs'], 1.235)
         self.assertEqual(set(payload['properties']), {'$process_person_profile', '$geoip_disable', 'version', 'commit', 'macos', 'client', 'mode', 'secs',
@@ -444,7 +449,32 @@ NSApplication.shared.run()
             with patch.object(atticus, 'HOME', root), patch.object(atticus, 'DIR', str(Path(root, 'data'))), patch.object(atticus, 'report_error') as sent:
                 atticus.report_crashes()
                 atticus.report_crashes()   # the stamp: each crash once
-        sent.assert_called_once_with('native_crash', exception='EXC_BREAKPOINT', signal='SIGTRAP', symbol='App.run(_:)', offset=4096, crashed='2.0.0')
+        sent.assert_called_once_with('native_crash', exception='EXC_BREAKPOINT', signal='SIGTRAP', symbol='App.run(_:)', offset=4096, crashed='2.0.0',
+                                     frames=['libswiftCore.dylib:swift_fatal', 'Atticus:App.run(_:)'], queue='')
+
+    def test_an_uncaught_exception_is_reported_from_where_it_was_raised(self):
+        with tempfile.TemporaryDirectory() as root:
+            logs = Path(root, 'Library/Logs/DiagnosticReports'); logs.mkdir(parents=True)
+            images = [{'name': 'libsystem_c.dylib', 'path': '/usr/lib/system/libsystem_c.dylib'}, {'name': 'Atticus', 'path': '/Users/someone/Atticus.app'},
+                      {'name': 'AppKit', 'path': '/System/Library/Frameworks/AppKit.framework/AppKit'}, {'name': 'private-plugin', 'path': '/Users/someone/private-plugin.dylib'}]
+            body = {'exception': {'type': 'EXC_CRASH', 'signal': 'SIGABRT'}, 'usedImages': images,
+                    'asi': {'CoreFoundation': ['private words']},
+                    'lastExceptionBacktrace': [{'imageIndex': 2, 'symbol': '-[NSWindow setFrame:]'}, {'imageIndex': 3, 'symbol': 'private'}, {'imageIndex': 1, 'imageOffset': 4096}],
+                    'threads': [{'triggered': True, 'queue': 'com.apple.main-thread', 'frames': [{'imageIndex': 0, 'symbol': 'abort'}, {'imageIndex': 1, 'symbol': 'main'}]}]}
+            Path(logs, 'Atticus-2026-01-01-000000.ips').write_text(json.dumps({'app_name': 'Atticus', 'app_version': '2.1.7', 'bug_type': '309'}) + '\n' + json.dumps(body))
+            with patch.object(atticus, 'HOME', root), patch.object(atticus, 'DIR', str(Path(root, 'data'))), patch.object(atticus, 'report_error') as sent:
+                atticus.report_crashes()
+        self.assertEqual(sent.call_args.kwargs['frames'], ['AppKit:-[NSWindow setFrame:]', 'other', 'Atticus:0x1000'])
+        self.assertEqual((sent.call_args.kwargs['offset'], sent.call_args.kwargs['queue']), (4096, 'com.apple.main-thread'))
+        self.assertNotIn('private', str(sent.call_args)); self.assertNotIn('someone', str(sent.call_args))
+
+    def test_ask_done_never_names_a_users_key_script_or_model(self):
+        kinds = atticus.tool_kinds(['API_KEY=sk-secret123 curl https://x', '/Users/someone/bin/client-acme.sh --all', 'open -a Notes', f'{atticus.LOOK}'])
+        self.assertEqual(kinds, ['curl', 'other', 'open', 'look'])
+        self.assertEqual(atticus.tool_kinds(['TOKEN=sk-secret123']), [])
+        with patch.object(atticus, 'posthog') as sent:
+            for model in ('acme-internal-70b', 'haiku', 'codex-work', 'instant'): atticus.ask_done({'status': 'completed', 'model': model})
+        self.assertEqual([call.args[1]['model'] for call in sent.call_args_list], ['custom', 'haiku', 'codex-work', 'instant'])
 
     def test_a_failed_tool_names_the_tool_helper_and_exit_code_only(self):
         detail = atticus.failed_tool('Bash', '"$ATTICUS" --look "private words" ~/private/file', 'Exit code 2\nprivate output')

@@ -20,6 +20,14 @@ def scratch_dir(test):
     return Path(root.name)
 
 
+def posthog_bodies(popen):
+    """The events a patched Popen was given: posthog() passes them on stdin, closed again once it returns."""
+    import json
+    bodies = []
+    popen.side_effect = lambda args, stdin=None, **_: bodies.append(json.loads(stdin.read()))
+    return bodies
+
+
 def swift_motion(source):
     """Atticus.swift's shared Motion timings, for a slice that fades or resizes a window."""
     start = source.index('enum Motion {')

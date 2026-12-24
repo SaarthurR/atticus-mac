@@ -830,7 +830,7 @@ class AgentTests(unittest.TestCase):
         self.assertIsNotNone(idle)
         self.assertIs(self.prepare(),idle);self.assertIsNone(self.manager.idle)
         self.manager.start(idle['id']);unused=self.manager.idle;p=self.manager.processes[unused['id']]
-        self.manager.idle_at=time.monotonic()-601;self.manager.tick();p.wait(timeout=2)
+        self.manager.idle_at=time.monotonic()-121;self.manager.tick();p.wait(timeout=2)
         self.assertIsNone(self.manager.idle);self.assertNotIn(unused['id'],self.manager.processes)
 
     def test_prewarmed_process_is_never_persisted_as_idle_history(self):
@@ -853,6 +853,18 @@ class AgentTests(unittest.TestCase):
         self.assertEqual((Path(row['directory'])/'state.json').stat().st_mode&0o777,0o600)
         self.manager.start(row['id'],'WAIT followup');self.assertEqual(row['status'],'running');self.assertTrue(row['session'])
         self.manager.command({'action':'seen','id':row['id']});self.assertTrue(row['seen']);self.assertIn('seenAt',row)
+
+    def test_an_agents_log_grows_with_its_steps_not_their_square(self):
+        def size(steps):
+            row=self.manager.new();row.update(status='running',started=time.time());self.manager.rows[row['id']]=row
+            for i in range(steps):
+                row['steps'].append('Reading page');row['timeline'].append({'text':'Reading page'});self.manager.save(row)
+            log=Path(row['directory'])/'log.jsonl';states=[e for e in atticus.read_rows(str(log)) if e.get('event')=='state']
+            self.assertEqual(len(states),1);self.assertEqual(len(json.loads((Path(row['directory'])/'state.json').read_text())['steps']),steps)
+            row['status']='stopped';self.manager.save(row)
+            self.assertEqual(atticus.read_rows(str(log))[-1]['agent']['status'],'stopped')   # agent_history's fallback
+            return log.stat().st_size
+        self.assertLess(size(40),size(10)*4)
 
     def test_steer_line_reaches_running_agent_stdin_and_resumes_ended_one(self):
         words='For that AC filter agent, can you steer it? I meant 12 x 24, not 24 x 24?'

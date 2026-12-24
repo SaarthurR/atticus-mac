@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import atticus
+from tests import posthog_bodies
 
 
 class FailureReportTests(unittest.TestCase):
@@ -69,8 +70,9 @@ class FailureReportTests(unittest.TestCase):
             with patch.object(atticus, 'APP_COMMIT', commit), patch.object(atticus, 'telemetry_enabled', return_value=True), \
                  patch.object(atticus, 'install_id', return_value='fixture'), patch.object(atticus, 'client', return_value='claude'), \
                  patch.object(atticus.subprocess, 'Popen') as sent:
+                bodies = posthog_bodies(sent)
                 atticus.posthog('error', {'kind': 'native', 'stage': 'mic_start'})
-            self.assertEqual(json.loads(sent.call_args.args[0][4])['properties']['commit'], commit)
+            self.assertEqual(bodies[-1]['properties']['commit'], commit)
         build = Path(atticus.ME).with_name('build.sh').read_text()
         self.assertIn('COMMIT=$(git rev-parse HEAD 2>/dev/null || echo unknown)', build)
         self.assertIn('<key>AtticusCommit</key><string>$COMMIT</string>', build)
