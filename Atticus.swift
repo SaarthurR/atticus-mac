@@ -9006,8 +9006,12 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
         w.isReleasedWhenClosed = false; w.delegate = self; w.animationBehavior = .documentWindow
         w.contentMinSize = NSSize(width: 700, height: 552); w.contentMaxSize = NSSize(width: 1000, height: 820)   // min: every sidebar row shows; wider only spreads the page into empty space
         w.collectionBehavior.insert(.fullScreenNone)   // the green button zooms up to the max size
-        let bg = NSVisualEffectView(frame: w.contentRect(forFrameRect: w.frame))
-        bg.material = .underWindowBackground; bg.blendingMode = .behindWindow; bg.state = .active
+        w.toolbar = NSToolbar(); w.toolbarStyle = .unified; w.titlebarSeparatorStyle = .none   // sets the window buttons inside the glass
+        w.backgroundColor = NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(srgbRed: 29 / 255, green: 29 / 255, blue: 31 / 255, alpha: 1) : NSColor(srgbRed: 245 / 255, green: 245 / 255, blue: 247 / 255, alpha: 1) }
+        let bg = NSView(frame: w.contentRect(forFrameRect: w.frame))
+        let glass = NSGlassEffectView(frame: NSRect(x: 8, y: 8, width: 204, height: bg.bounds.height - 16))
+        glass.cornerRadius = 18; glass.autoresizingMask = [.height]; bg.addSubview(glass)
         let cfg = WKWebViewConfiguration()
         cfg.userContentController.add(self, name: "st")
         let v = ClickWebView(frame: bg.bounds, configuration: cfg)
@@ -9042,6 +9046,7 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
         send("dictation", DictationData.state())
         send("whisper", Whisper.shared.status())
         js("st.motion(\(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion))")
+        js("st.active(\(win?.isKeyWindow == true))")
         var d: [String: Any] = ["prefs": Prefs.d, "mics": microphoneChoices(), "version": Updater.version, "update": Updater.status, "updateRepair": Updater.repair, "updateChecking": Updater.checking || Updater.awaitingRestart, "managedUpdates": Updater.managedByNix,
                                 "hotkeyTaken": !hotkeyRegistered, "dictateHotkeyTaken": dictateKeyOn() && !dictateHotkeyRegistered, "globeTaken": globeKeyTaken()]
         let routines = (Prefs.path as NSString).deletingLastPathComponent + "/routines.json"
@@ -9463,7 +9468,7 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
         }
     }
 
-    func windowDidResignKey(_ n: Notification) { app.foldPreview(false); if monitor != nil { done(nil) } }
+    func windowDidResignKey(_ n: Notification) { js("st.active(false)"); app.foldPreview(false); if monitor != nil { done(nil) } }
     func windowDidBecomeKey(_ n: Notification) { if web?.isLoading == false { push() } }   // back to an open Settings: show routines a chat made meanwhile
 
     func windowWillClose(_ n: Notification) {

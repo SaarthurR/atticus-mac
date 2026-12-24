@@ -162,10 +162,6 @@ if (away.frames || away.timers || !away.waiting) process.exit(3);
         self.assertIn('id="appview" role="radiogroup" aria-label="App list"', self.settings)
         self.assertIn("b.setAttribute('aria-checked', on)", self.settings)
 
-    def test_meetings_row_offers_turn_on_instead_of_dead_buttons(self):
-        self.assertIn("$('meetingDemo').hidden = $('meetingPrepOpen').hidden = !P.meeting; $('meetingOn').hidden = !!P.meeting;", self.settings)
-        self.assertIn("$('meetingOn').onclick = () => set('meeting', true);", self.settings)
-
     def test_turned_off_tips_come_back_from_the_menu_bar(self):
         menu = self.swift[self.swift.index('final class MenuBar'):self.swift.index('// Settings window (ui/settings.html)')]
         self.assertIn('if !Prefs.bool("tips") { add(help, "Show Tips Again", #selector(tipsOn), "", "lightbulb") }', menu)

@@ -70,7 +70,7 @@ NSApplication.shared.run()
 '''
 
 SCENES = {
-    'settings': {tab: "st.load({prefs:{hotkeyLabel:'Control Space',client:'claude',routing:'balanced',autoMinimize:true,speak:true}});st.tab(" + json.dumps(tab) + ");document.querySelectorAll('details.meeting-controls').forEach(e=>e.open=true)" for tab in ('general', 'brain', 'dictation', 'meetings', 'memory', 'usage', 'account', 'about', 'feedback')},
+    'settings': {tab: "st.load({prefs:{hotkeyLabel:'Control Space',client:'claude',routing:'balanced',autoMinimize:true,speak:true,meeting:true}});st.tab(" + json.dumps(tab) + ")" for tab in ('general', 'brain', 'dictation', 'meetings', 'memory', 'usage', 'account', 'about', 'feedback')},
     'onboarding': {page: "ob.prefs({hotkeyLabel:'Control Space',client:'claude'});ob.plan({ok:false,need:'login',client:'claude',text:'Sign in'});document.querySelector('[data-to=\"" + page + "\"]').click()" for page in ('welcome', 'ai', 'model', 'perms', 'try', 'dictate', 'show', 'improve', 'tip', 'done')},
     'ui': {'answer': "ui.autoMinimize(false);ui.listen();ui.words('Example');ui.line('✓ An answer.');ui.finished();ui.compose(true);ui.hover(true);ui.models({list:['cheapest','balanced','capable'],pick:'balanced'});ui.updated('2.0');ui.agentCount(1)"},
 }

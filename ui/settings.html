@@ -50,7 +50,7 @@
   #asklist details[open] summary b { white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:text; }
   #asklist .answer { margin:0 14px 12px;padding-top:10px;border-top:.5px solid var(--line);color:var(--fg);font-size:13px;line-height:1.45;-webkit-user-select:text; }
   #asklist .hist > .x.copy { right:40px; }
-  #notice { position:fixed;bottom:16px;left:208px;right:0;margin:0 auto;width:fit-content;max-width:420px;display:flex;align-items:center;gap:12px;
+  #notice { position:fixed;bottom:16px;left:212px;right:0;margin:0 auto;width:fit-content;max-width:420px;display:flex;align-items:center;gap:12px;
     padding:8px 8px 8px 14px;border-radius:11px;background:var(--pop);box-shadow:inset 0 0 0 .5px var(--line),0 6px 20px rgba(var(--black-rgb),.18);font-size:12.5px;animation:rise var(--t-base) var(--ease); }
   /* Reduce Motion (the system's, or Atticus's own st.motion): crossfade only. Nothing slides or loops; what appears still fades */
   @keyframes fade { from { opacity:0; } }
@@ -59,11 +59,11 @@
   body.reduce .flash { animation-name:flash!important; }
 
   /* sidebar */
-  nav { position: relative; width: 208px; flex: none; padding: 44px 10px 12px; box-sizing: border-box; background: var(--side);
-    box-shadow: inset -.5px 0 0 var(--line); display: flex; flex-direction: column; gap: 1px; overflow-y: auto; }
+  nav { position: relative; width: 212px; flex: none; padding: 48px 8px 14px 16px; box-sizing: border-box;   /* over the glass panel Atticus.swift puts here */
+    display: flex; flex-direction: column; gap: 1px; overflow-y: auto; }
   nav > * { flex-shrink: 0; }   /* every row fits the window's smallest height (Atticus.swift's contentMinSize); shorter scrolls, never squashes */
-  .me { display: flex; align-items: center; gap: 10px; padding: 4px 8px 12px; }
-  .me img { width: 38px; height: 38px; }
+  .me { display: flex; align-items: center; gap: 10px; padding: 4px 8px 10px; }
+  .me #icon { flex: none; width: 46px; height: 46px; margin: -6px -3px -6px -4px; }
   .me b { display: block; font: 600 14px system-ui; } .me span { color: var(--fg3); font-size: 11px; }
   nav .grp { padding: 14px 8px 4px; font: 600 10.5px system-ui; letter-spacing: .08em; text-transform: uppercase; color: var(--fg3); }
   nav button { all: unset; position: relative; flex-shrink: 0; display: flex; align-items: center; gap: 9px; height: 28px; padding: 0 8px; border-radius: 8px;
@@ -72,7 +72,7 @@
   nav button.on { font-weight: 500; }
   nav button:focus-visible { outline: 2px solid rgba(var(--blue-rgb),.5); }
   /* the current page: one soft pill that slides between items, with an accent tick */
-  #navsel { position: absolute; top: 0; left: 10px; right: 10px; height: 28px; border-radius: 8px; pointer-events: none; opacity: 0;
+  #navsel { position: absolute; top: 0; left: 16px; right: 8px; height: 28px; border-radius: 8px; pointer-events: none; opacity: 0;
     background: var(--sel); box-shadow: inset 0 0 0 .5px var(--line); transition: transform var(--t-slow) var(--spring), opacity var(--t-base); }
   #navsel::before { content: ""; position: absolute; left: 0; top: 7px; width: 3px; height: 14px; border-radius: 2px; background: var(--accent); }
   .ni { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; flex: none; }
@@ -83,19 +83,23 @@
   #feedbacknav { color: rgb(var(--link-rgb)); } @media (prefers-color-scheme: dark) { #feedbacknav { color: var(--accent); } }   /* reads as a link: easy to miss as plain text */
   nav .ver { color: var(--fg3); font-size: 11px; padding: 0 8px; }
   /* search: a quiet icon beside the name; it opens into the field over the name row, so nothing below moves */
-  .me { position: relative; } .me > img, .me > div { transition: opacity var(--t-fast); will-change: opacity; }   /* will-change: else WebKit can leave the faded name painted around the open field */
+  .me { position: relative; } .me > canvas, .me > div { transition: opacity var(--t-fast); will-change: opacity; }   /* will-change: else WebKit can leave the faded name painted around the open field */
   #setq { position: absolute; top: 9px; left: 8px; right: 8px; box-sizing: border-box; opacity: 0; visibility: hidden; clip-path: inset(0 0 0 calc(100% - 28px) round 7px);
     transition: clip-path var(--t-base) var(--ease), opacity var(--t-fast), visibility 0s var(--t-base); }
   #findbtn { all: unset; position: absolute; top: 9px; right: 8px; width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center;
     color: var(--fg2); transition: background var(--t-fast), opacity var(--t-fast); }
   #findbtn:hover { background: color-mix(in srgb, var(--sel) 70%, transparent); } #findbtn:focus-visible { outline: 2px solid rgba(var(--blue-rgb),.5); }
   #findbtn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-  .me.finding > img, .me.finding > div, .me.finding > #findbtn { opacity: 0; visibility: hidden; transition: opacity var(--t-fast), visibility 0s var(--t-fast); }
+  .me.finding > canvas, .me.finding > div, .me.finding > #findbtn { opacity: 0; visibility: hidden; transition: opacity var(--t-fast), visibility 0s var(--t-fast); }
   .me.finding > #setq { opacity: 1; visibility: visible; clip-path: inset(-3px round 10px); transition: clip-path var(--t-base) var(--ease), opacity var(--t-fast); }
   #find h3:first-child { margin-top: 0; } #find .row { cursor: pointer; } #find .row:is(:hover, :focus-visible) { background: var(--hover); outline: none; }
 
-  /* content */
-  main { position: relative; flex: 1; overflow-y: auto; padding: 40px 36px; box-sizing: border-box; background: var(--bg); box-shadow: inset .5px 0 0 var(--line); }
+  /* content. body.bars: always-visible scroll bars (a mouse, or the user's choice): WebKit's own is a dark slab cut off by the window's corner. Never style a trackpad's: styled bars stop fading */
+  main { position: relative; flex: 1; overflow-y: auto; padding: 40px 36px; box-sizing: border-box; }
+  body.bars ::-webkit-scrollbar { width: 15px; height: 15px; }
+  body.bars ::-webkit-scrollbar-thumb { background: rgba(var(--gray-50-rgb),.5) padding-box; border: 4px solid transparent; border-radius: 8px; min-height: 40px; }
+  body.bars ::-webkit-scrollbar-thumb:hover { background-color: rgba(var(--gray-50-rgb),.75); }
+  body.bars main::-webkit-scrollbar-track { margin: 16px 0; }
   section { display: none; max-width: 600px; margin: 0 auto; }
   section.on { display: block; animation: page var(--t-base) var(--ease) both; }
   /* a page change blurs in as the old page blurs out over it, together, so nothing waits (Plip's settings page, MIT) */
@@ -112,6 +116,7 @@
   .group { background: var(--card); border-radius: 12px; box-shadow: inset 0 0 0 .5px var(--line), 0 1px 3px rgba(var(--black-rgb),.04); }
   div.group { overflow: hidden; }   /* a hovered first or last row keeps the card's round corners */
   .group:has(> .empty:only-child) { background: none; box-shadow: none; }   /* an empty list is a quiet line, not a box */
+  .group.more { margin-top: 12px; }   /* what a feature's switch opens, right under its switch */
   .group > .empty:only-child { padding: 2px 4px 0; font-size: 12px; }
   .row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 9px 14px; box-sizing: border-box; }
   .row.sub { padding-left: 30px; }   /* a setting that belongs to the row above */
@@ -120,7 +125,7 @@
   .row:has(> .x):hover { background: var(--hover); }   /* list items with actions */
   .row + .row { box-shadow: inset 0 .5px 0 var(--line); }
   .row .t { flex: 1; min-width: 0; } .row .t b { display: block; font-weight: 500; }
-  .row:has(> .seg) { flex-wrap: wrap; } .row:has(> .seg) > .t { min-width: 150px; }   /* a long translated choice drops below its text instead of squeezing it */
+  .row:has(> .seg, > .wacts) { flex-wrap: wrap; } .row:has(> .seg, > .wacts) > .t { min-width: 150px; }   /* a long translated choice drops below its text instead of squeezing it */
   .row .t span { display: block; color: var(--fg3); font-size: 12px; margin-top: 1px; line-height: 1.35; }
   #routingwhy { flex-basis: 100%; margin-top: -6px; color: var(--fg3); font-size: 12px; line-height: 1.35; }   /* reads with its choice, not as a row of its own */
   .info { display: inline-grid; place-items: center; width: 11px; height: 11px; margin-left: 2px; vertical-align: -1px; border-radius: 50%;
@@ -136,6 +141,10 @@
   .sw input:checked::after { transform: translateX(16px); }
   .sw input:focus-visible { outline: 3px solid rgba(var(--blue-rgb),.45); outline-offset: 2px; }
 
+  .sw:has(input[switch]) { width: auto; height: auto; display: grid; place-items: center; }   /* WebKit's own switch: the real macOS control */
+  .sw input[switch] { all: revert; margin: 0; cursor: pointer; accent-color: var(--green); }
+  .sw input[switch]::after { content: none; } :is(.sub, .more > .row) > .sw input[switch] { zoom: .8; }
+
   /* segmented */
   .seg { position: relative; display: inline-flex; padding: 2px; border-radius: 8px; background: var(--track); flex: none; }
   .seg button { all: unset; position: relative; padding: 4px 12px; border-radius: 6px; font-size: 12px; font-weight: 500; color: var(--fg); }
@@ -147,8 +156,7 @@
   .seg button:disabled { opacity: .4; pointer-events: none; }
   .shortcut + .group { margin-top: 12px; }
 
-  select { appearance: auto; height: 28px; box-sizing: border-box; max-width: 100%; font: 13px system-ui; color: var(--fg); background: var(--ctl); border: 0; border-radius: 7px; padding: 0 8px;
-    box-shadow: inset 0 0 0 .5px var(--line), 0 1px 1px rgba(var(--black-rgb),.05); }
+  select { max-width: 100%; font: 13px system-ui; }
   select:focus-visible { outline: 3px solid rgba(var(--blue-rgb),.45); outline-offset: 2px; }
   input[type=range] { width: 150px; accent-color: var(--accent); }
   .val { width: 44px; text-align: right; color: var(--fg2); font-variant-numeric: tabular-nums; }
@@ -303,7 +311,7 @@
   .going { pointer-events: none; } .expanding { overflow: hidden; }
 
   /* apps */
-  .appbar { display: flex; gap: 8px; margin-bottom: 4px; position: sticky; top: -40px; padding: 8px 0; z-index: 1; background: var(--bg); }
+  .appbar { display: flex; gap: 8px; margin-bottom: 4px; position: sticky; top: 0; padding: 8px 0; z-index: 1; background: var(--bg); box-shadow: 0 -40px 0 var(--bg); }
   .search { flex: 1; height: 28px; padding: 0 10px; border: 0; border-radius: 7px; font: 13px system-ui; color: var(--fg); outline: 0;
     background: var(--ctl); box-shadow: inset 0 0 0 .5px var(--line), 0 1px 1px rgba(var(--black-rgb),.05); }
   .search:focus { box-shadow: inset 0 0 0 .5px var(--line), 0 0 0 3px rgba(var(--blue-rgb),.35); }
@@ -329,18 +337,11 @@
   .about h1 { margin: 0; } .about p { color: var(--fg2); margin: 4px 0 0; }
   #feedbacktext { display:block;width:100%;box-sizing:border-box;resize:vertical;font:13px/1.5 system-ui;color:var(--fg);background:transparent;border:0;padding:14px;margin:14px 0 0;outline:none; }
   #feedbackbody { white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 system-ui;color:var(--fg2);padding:14px;margin:14px 0;-webkit-user-select:text; }
-  .meeting-prep { margin:0 0 6px; } .meeting-prep .row { gap:8px; } .meeting-prep .t { margin-right:6px; }
-  .meeting-controls { margin:0; }
-  .meeting-controls summary { color:var(--fg2);cursor:pointer;padding:10px 2px;font-weight:500;list-style:none;display:flex;align-items:center;gap:8px; }
-  .meeting-controls summary::-webkit-details-marker { display:none; }
-  .meeting-controls summary::before { content:"›";color:var(--fg3);font-size:17px;line-height:1;transition:transform var(--t-fast) var(--ease); }
-  .meeting-controls[open] summary::before { transform:rotate(90deg); }
-  .meeting-controls summary:focus-visible { outline:2px solid var(--accent);border-radius:5px; }
   #dictation .field { text-align:left; }
 </style></head><body>
 
 <nav>
-  <div class="me"><img id="icon" alt=""><div><b>Atticus</b><span>Just ask.</span></div>
+  <div class="me"><canvas id="icon" width="92" height="92" aria-hidden="true"></canvas><div><b>Atticus</b><span>Just ask.</span></div>
     <input type="search" id="setq" class="search" placeholder="Search settings" aria-label="Search settings" autocomplete="off" spellcheck="false" tabindex="-1">
     <button id="findbtn" aria-label="Search settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg></button></div>
   <i id="navsel" aria-hidden="true"></i>
@@ -374,7 +375,9 @@
     </div>
     <h3>Dictate anywhere</h3>
     <div class="group">
-      <div class="row"><div class="t"><b>Dictation</b><span>Off frees its shortcut and ⌃⌘V.</span></div><label class="sw"><input type="checkbox" data-k="dictate" aria-label="Dictation"></label></div>
+      <div class="row"><div class="t"><b>Dictation</b><span>Hold its shortcut and talk to type anywhere. <i class="info" title="Off frees its shortcut and ⌃⌘V.">i</i></span></div><label class="sw"><input type="checkbox" data-k="dictate" aria-label="Dictation"></label></div>
+    </div>
+    <div class="group more" id="dictationmore" data-under="dictate">
       <div class="row"><div class="t"><b id="dictatelabel">Dictation shortcut</b><span id="dictatehint"></span></div><div class="keyfield"><button class="kf" id="dictatechange" aria-labelledby="dictatelabel" aria-describedby="dictatehint"></button><button class="x" id="dictateclear" aria-label="Clear dictation shortcut">×</button></div></div>
       <div class="row" id="globefix" hidden><div class="t"><b>Set Press 🌐 key to Do Nothing</b><span>So 🌐 only starts dictation.</span></div><button class="btn" data-do="globeKey">Open Keyboard Settings</button></div>
       <div class="row"><div class="t"><b>Dictated text</b><span id="dictatemodehint">Clean up drops fillers, fixes misheard words.</span></div><div class="seg" data-k="dictateMode"><button data-v="verbatim">Verbatim</button><button data-v="cleanup">Clean up</button></div></div>
@@ -432,8 +435,8 @@
     </div>
     <h3>Voice and sounds</h3>
     <div class="group">
-      <div class="row"><div class="t"><b>Read answers aloud</b></div><label class="sw"><input type="checkbox" data-k="speak"></label><button class="btn" data-do="testVoice">Test voice</button></div>
-      <div class="row"><div class="t"><b>Voice speed</b></div><input type="range" min="120" max="300" step="4" data-k="voiceRate"><span class="val" id="ratev"></span></div>
+      <div class="row"><div class="t"><b>Read answers aloud</b></div><label class="sw"><input type="checkbox" data-k="speak"></label><button class="btn" data-do="testVoice" id="testvoice">Test voice</button></div>
+      <div class="row sub" id="voicespeed" data-under="speak"><div class="t"><b>Voice speed</b></div><input type="range" min="120" max="300" step="4" data-k="voiceRate"><span class="val" id="ratev"></span></div>
       <div class="row"><div class="t"><b>Sound volume</b></div><input type="range" min="0" max="0.6" step="0.02" data-k="volume"><span class="val" id="volv"></span></div>
     </div>
   </section>
@@ -444,7 +447,7 @@
     <div class="group">
       <div class="row"><div class="t"><b>Automatically minimize the box</b><span>Shrinks while working, opens when done.</span></div><label class="sw"><input type="checkbox" data-k="autoMinimize" aria-label="Automatically minimize the box"></label></div>
       <div class="row"><div class="t"><b>Show preview window</b><span>A small live view of the app Atticus is working in.</span></div><label class="sw"><input type="checkbox" data-k="miniScreen" aria-label="Show preview window"></label></div>
-      <div class="row"><div class="t"><b>Follow my pointer</b><span>Moves to your pointer’s display. Off keeps it where you put it.</span></div><label class="sw"><input type="checkbox" data-k="followPointer" aria-label="Follow my pointer"></label></div>
+      <div class="row"><div class="t"><b>Follow my pointer</b><span>Moves to your pointer’s display.</span></div><label class="sw"><input type="checkbox" data-k="followPointer" aria-label="Follow my pointer"></label></div>
       <div class="row"><div class="t"><b>More info when minimized</b><span>A minimized box shows what Atticus is doing, not a small circle.</span></div><label class="sw"><input type="checkbox" data-k="fullFold" aria-label="More info when minimized"></label></div>
       <div class="row"><div class="t"><b>Show answers</b></div><div class="seg" data-k="showAnswers"><button data-v="stream">As they arrive</button><button data-v="once">All at once</button></div></div>
     </div>
@@ -572,7 +575,7 @@
     </div>
     <h3>Safety</h3>
     <div class="group">
-      <div class="row"><div class="t"><b>Full access</b><span>Off: Atticus asks before risky actions. <i id="safenote" class="info" title="Risky actions need approval. Background agents use a scratch folder.">i</i></span></div><label class="sw"><input type="checkbox" data-k="safe" data-not aria-label="Full access"></label></div>
+      <div class="row"><div class="t"><b>Full access</b><span>Runs risky actions without asking. <i id="safenote" class="info" title="Risky actions need approval. Background agents use a scratch folder.">i</i></span></div><label class="sw"><input type="checkbox" data-k="safe" data-not aria-label="Full access"></label></div>
       <div class="row sub" id="badgerow"><div class="t"><b>Show “Full access” badge</b><span>In the box while Full access is on.</span></div><label class="sw"><input type="checkbox" data-k="accessBadge" aria-label="Show Full access badge"></label></div>
     </div>
     <h3>Privacy</h3>
@@ -585,18 +588,21 @@
   <section id="meetings">
     <div id="meetingbrowse">
       <h1>Meetings</h1><p class="lede">A little context, whenever you need it. Saved on this Mac.</p>
-      <div class="group meeting-prep"><div class="row"><div class="t"><b>Prepare for a call</b></div><button class="btn" data-do="meetingDemo" id="meetingDemo">Try Demo</button><button class="btn blue" data-do="meetingPrepOpen" id="meetingPrepOpen">Open Copilot</button><button class="btn blue" id="meetingOn">Turn On</button></div></div>
-      <details class="meeting-controls"><summary>Meeting Copilot settings</summary><div class="group">
-      <div class="row"><div class="t"><b>Meeting Copilot</b><span>The call and your mic, in a private panel. <i class="info" title="On supported calls, listening ends two seconds after the app releases the mic.">i</i></span></div><label class="sw"><input type="checkbox" data-k="meeting" aria-label="Meeting Copilot"></label></div>
-      <div class="row"><div class="t"><b>Save meeting transcripts</b><span>On this Mac. <i class="info" title="Transcripts, notes and answers. At the end, choose Save or Don’t save. Turning off offers to keep or delete past meetings.">i</i></span></div><label class="sw"><input type="checkbox" data-k="meetingSave" aria-label="Save meeting transcripts"></label></div>
-      <div class="row"><div class="t"><b>AI meeting summaries</b><span>Claude reads the transcript once. <i class="info" title="For a recap and action items. With Codex, Devin or Pi, meetings stay on this Mac. Off: a local recap, and prep won’t search connected email or documents.">i</i></span></div><label class="sw"><input type="checkbox" data-k="meetingSummary" aria-label="AI meeting summaries"></label></div>
-      <div class="row"><div class="t"><b>Prep in a Claude chat</b><span>Copies a prompt that drafts a meeting brief.</span></div><button class="btn" data-do="meetingPrepPrompt" id="meetingPrepPrompt">Copy Prompt</button></div>
+      <div class="group">
+        <div class="row"><div class="t"><b>Meeting Copilot</b><span>Live captions and answers for calls, in a private panel. <i class="info" title="On supported calls, listening ends two seconds after the app releases the mic.">i</i></span></div><label class="sw"><input type="checkbox" data-k="meeting" aria-label="Meeting Copilot"></label></div>
       </div>
-      </details>
+      <div class="group more" id="meetingmore" data-under="meeting" hidden>
+        <div class="row"><div class="t"><b>Prepare for a call</b></div><div class="wacts"><button class="btn" data-do="meetingDemo" id="meetingDemo">Try Demo</button><button class="btn blue" data-do="meetingPrepOpen" id="meetingPrepOpen">Open Copilot</button></div></div>
+        <div class="row"><div class="t"><b>Save meeting transcripts</b><span>On this Mac. <i class="info" title="Transcripts, notes and answers. At the end, choose Save or Don’t save. Turning off offers to keep or delete past meetings.">i</i></span></div><label class="sw"><input type="checkbox" data-k="meetingSave" aria-label="Save meeting transcripts"></label></div>
+        <div class="row"><div class="t"><b>AI meeting summaries</b><span>Claude reads the transcript once. <i class="info" title="For a recap and action items. With Codex, Devin or Pi, meetings stay on this Mac. Off: a local recap, and prep won’t search connected email or documents.">i</i></span></div><label class="sw"><input type="checkbox" data-k="meetingSummary" aria-label="AI meeting summaries"></label></div>
+        <div class="row"><div class="t"><b>Prep in a Claude chat</b><span>Copies a prompt that drafts a meeting brief.</span></div><button class="btn" data-do="meetingPrepPrompt" id="meetingPrepPrompt">Copy Prompt</button></div>
+      </div>
+      <div id="meetingsaved" hidden>
       <h3>Saved meetings</h3>
       <input type="search" id="meetingq" placeholder="Search titles and transcripts" aria-label="Search meetings" autocomplete="off">
       <div id="meetingcount" role="status">Loading meetings…</div>
       <div id="meetinglist" class="group" role="list" aria-label="Saved meetings"></div>
+      </div>
     </div>
     <div id="meetingdetail" hidden>
       <button id="meetingback" class="btn">← All meetings</button><h1 id="meetingtitle" tabindex="-1"></h1><p id="meetingmeta"></p>
@@ -645,6 +651,7 @@
   const t = (copy, ...values) => window.i18n?.t(copy, ...values) ?? (values.length ? copy.replace(/\{(\d+)\}/g, (token, index) => values[index] ?? token) : copy);
   const esc = t => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));   // for text put into innerHTML
   const post = m => window.webkit?.messageHandlers.st?.postMessage(m);
+  if ('switch' in HTMLInputElement.prototype) document.querySelectorAll('.sw input').forEach(i => i.switch = true);
   let P = {};
   let codexAsked = false, codexListed = false;   // Intelligence asked Atticus for Codex's model list on this page; it named at least one
   let hotkeyTaken = false, dictateHotkeyTaken = false;   // another app owns a saved shortcut, so it does nothing
@@ -755,6 +762,10 @@
   const FIND = [...document.querySelectorAll('section .row')].filter(r => r.querySelector(':scope > .t > b') && !r.closest('#apps,#routines,#rules,#skills,#asklist,#dictationhistory,#dictationwords,#profileCategories,#aiImport'))
     .map(r => ({ r, s: r.closest('section').id, en: r.querySelector('.t').textContent }));
   let findFrom = 'general';
+  const findRow = r => {   // a setting hidden while its feature is off is still found, and leads to the switch that shows it
+    const off = r.closest('[hidden]');
+    return !off ? r : off.dataset.under ? document.querySelector(`[data-k=${off.dataset.under}]`).closest('.row') : null;
+  };
   function find() {
     const q = $('setq').value.trim().toLocaleLowerCase(), list = $('find');
     if (!q) { if (list.classList.contains('on')) openSection(findFrom); return; }
@@ -763,7 +774,7 @@
       document.querySelectorAll('nav button, section').forEach(e => e.classList.remove('on')); $('navsel').style.opacity = 0;
       list.classList.add('on'); document.querySelector('main').scrollTop = 0;
     }
-    const hits = FIND.filter(f => !f.r.closest('[hidden]') && (f.en + '\n' + f.r.querySelector('.t').textContent).toLocaleLowerCase().includes(q));
+    const hits = FIND.filter(f => findRow(f.r) && (f.en + '\n' + f.r.querySelector('.t').textContent).toLocaleLowerCase().includes(q));
     list.replaceChildren();
     for (const s of new Set(hits.map(f => f.s))) {
       const title = document.createElement('h3'), group = document.createElement('div'); group.className = 'group';
@@ -773,7 +784,7 @@
         row.className = 'row'; row.tabIndex = 0; row.setAttribute('role', 'button');
         t.querySelectorAll('.info').forEach(e => e.remove()); t.querySelectorAll('[id]').forEach(e => e.removeAttribute('id'));
         row.append(t);
-        row.onclick = () => { $('setq').blur(); openSection(f.s, true); const fold = f.r.closest('details'); if (fold) fold.open = true; f.r.scrollIntoView({ block: 'center', behavior: still() ? 'auto' : 'smooth' }); f.r.classList.remove('flash'); void f.r.offsetWidth; f.r.classList.add('flash'); };
+        row.onclick = () => { $('setq').blur(); const to = findRow(f.r); openSection(f.s, true); to.scrollIntoView({ block: 'center', behavior: still() ? 'auto' : 'smooth' }); to.classList.remove('flash'); void to.offsetWidth; to.classList.add('flash'); };
         row.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); } };
         group.append(row);
       }
@@ -840,7 +851,6 @@
   foldRow.onmouseenter = () => foldPreview(true); foldRow.onmouseleave = () => foldPreview(false);
   foldRow.addEventListener('focusin', e => { if (e.target.matches(':focus-visible')) foldPreview(true); });
   foldRow.addEventListener('focusout', () => foldPreview(false));
-  $('meetingOn').onclick = () => set('meeting', true);
   let connected = false;   // Enable All opens claude.ai's connectors page only when none is connected
   document.getElementById('enableAll').onclick = () => post({ do: 'enableAll', connected: String(connected) });
 
@@ -934,9 +944,8 @@
     $('dictateclear').hidden = !P.dictateHotkeyLabel || recording === 'dictate';
     $('dictatechange').classList.toggle('bad', dictateHotkeyTaken && recording !== 'dictate');
     if (recording !== 'dictate' && $('dictatehint').className !== 'warn') { $('dictatehint').textContent = dictateHint(); $('dictatehint').className = dictateHotkeyTaken ? 'taken' : ''; }
-    const dictateOff = P.dictate === false, keyRow = $('dictatechange').closest('.row');
-    keyRow.classList.toggle('dim', dictateOff); keyRow.inert = dictateOff;
-    dim('dictateMode', dictateOff || !P.dictateHotkeyLabel);
+    const dictateOff = P.dictate === false;
+    dim('dictateMode', !P.dictateHotkeyLabel);
     document.querySelector('[data-k=dictateMode] [data-v=cleanup]').disabled = other;
     $('dictatemodehint').textContent = other ? 'Clean up needs Claude.' : 'Clean up drops fillers, fixes misheard words.';
     document.querySelectorAll('.seg[data-k]').forEach(g => {
@@ -993,7 +1002,9 @@
       : devin ? 'Every Devin command waits for approval. File-edit, MCP and subagent tools stay off.'
       : pi ? 'Every Pi command waits for approval. File-edit and MCP tools stay off.'
       : 'Risky actions need approval. Background agents use a scratch folder.';
-    $('meetingDemo').hidden = $('meetingPrepOpen').hidden = !P.meeting; $('meetingOn').hidden = !!P.meeting;   // off: one way to turn it on, not two dead buttons
+    $('meetingmore').hidden = !P.meeting; showSaved();
+    $('dictationmore').hidden = dictateOff;
+    wakeName.hidden = !P.wakeWord; $('voicespeed').hidden = $('testvoice').hidden = !P.speak;
   }
 
   function paintRoutines() {
@@ -1384,7 +1395,9 @@
     const rows=[...$('meetinglist').querySelectorAll('.meetingrow')];selectedMeeting=Math.max(0,Math.min(index,rows.length-1));
     rows.forEach((b,i)=>{b.classList.toggle('selected',i===selectedMeeting);b.tabIndex=i===selectedMeeting?0:-1});if(focus)rows[selectedMeeting]?.focus();
   }
+  const showSaved=()=>{ $('meetingsaved').hidden=!P.meeting&&!savedMeetings.length&&!$('meetingq').value.trim(); };   // off hides the empty list, never meetings already saved
   function paintMeetings(){
+    showSaved();
     const query=$('meetingq').value.trim(), n=savedMeetings.length;
     const countLabel=query ? (n===1 ? '{0} meeting found' : '{0} meetings found') : (n===1 ? '{0} meeting' : '{0} meetings');
     $('meetingcount').textContent=t(countLabel,n);
@@ -1431,6 +1444,12 @@
   $('feedbackinclude').onchange=feedbackPreview;
   $('feedbacktext').oninput=()=>{feedbackInvalidate();feedbackTimer=setTimeout(feedbackRequest,300);};
   $('feedbackopen').onclick=()=>post({do:'feedbackOpen'});
+  let ringOn = false, wakeRing = () => {};
+  const bars = () => {
+    const e = Object.assign(document.createElement('div'), { style: 'position:fixed;visibility:hidden;width:60px;height:60px;overflow:scroll' });
+    document.documentElement.append(e); document.body.classList.toggle('bars', e.offsetWidth > e.clientWidth); e.remove();
+  };
+  bars();
   window.st = {
     feedback(result){if(result.revision!==feedbackRevision)return;if(result.error){$('feedbackbody').textContent=t(result.error);$('feedbackopen').disabled=true;return;}if(result.include!==$('feedbackinclude').checked)return;$('feedbackbody').textContent=result.body;$('feedbackopen').disabled=false;},
     profileImport(result) {
@@ -1462,7 +1481,8 @@
       } else if (r.phase === 'expired') aiLine('Stopped waiting for the answer. Try again when you’re ready.', false, true);
       else aiLine('Couldn’t start. Try again.', false, true);
     },
-    motion(on){document.body.classList.toggle('reduce',on)},
+    motion(on){document.body.classList.toggle('reduce',on);wakeRing()},
+    active(on) { if (on) bars(); if (on !== ringOn) { ringOn = on; wakeRing(); } },
     models(result) {   // Ignore answers from a server or credential that has since changed.
       if (result.base !== P.apiBase || result.key !== (P.apiKey || '')) return;
       const list = result.list;
@@ -1519,7 +1539,7 @@
       P.routines = d.routines || []; paintRoutines();
       $('shortcut').classList.remove('rec'); $('change').textContent = 'Change Shortcut'; $('dictatechange').classList.remove('rec');
       hotkeyTaken = !!d.hotkeyTaken; dictateHotkeyTaken = !!d.dictateHotkeyTaken; if ($('schint').className !== 'warn') $('schint').className = hotkeyTaken ? 'taken' : '';
-      if (d.icon) $('icon').src = $('bigicon').src = d.icon;
+      if (d.icon) $('bigicon').src = d.icon;
       $('ver').textContent = $('aboutver').textContent = d.version ? t('Version {0}', d.version) : 'Atticus';
       $('autoUpdateRow').hidden = $('checkUpdate').hidden = !!d.managedUpdates;
       $('updateTitle').textContent = d.managedUpdates ? 'Updates are managed by Nix' : 'Check for updates';
@@ -1544,5 +1564,17 @@
     },
     state,
   };
+</script>
+<script type="text/plain" id="orbsrc">/*ORBS*/</script>
+<script type="module">
+  const E = await import(URL.createObjectURL(new Blob([document.getElementById('orbsrc').textContent], { type: 'text/javascript' })));
+  const cv = document.getElementById('icon'), ctx = cv.getContext('2d'), S = 64, preset = E.r('breathing', S), dark = matchMedia('(prefers-color-scheme: dark)');
+  let t = 2.44 /* the Dock icon's moment */, ticker = 0;
+  const draw = () => {
+    ctx.setTransform(cv.width / S, 0, 0, cv.width / S, 0, 0); ctx.clearRect(0, 0, S, S);
+    E.p(ctx, E.M[preset.mode](S, t, preset.opts), dark.matches, null);
+  };
+  wakeRing = () => { clearInterval(ticker); draw(); if (ringOn && !document.hidden && !still()) ticker = setInterval(() => { t += preset.speed / 20; draw(); }, 1000 / 20); };
+  document.addEventListener('visibilitychange', wakeRing); dark.addEventListener('change', wakeRing); matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', wakeRing); wakeRing();
 </script>
 </body></html>
