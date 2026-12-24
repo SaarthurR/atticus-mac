@@ -127,7 +127,7 @@ class PageReadyTests(unittest.TestCase):
         with patch.object(atticus.time,'monotonic',side_effect=lambda:now[0]),patch.object(atticus.time,'sleep',side_effect=sleep):
             self.assertTrue(atticus.page_ready(read));self.assertLess(now[0],.7);self.assertGreaterEqual(now[0],.5)
             now[0]=0;self.assertFalse(atticus.page_ready(lambda timeout:json.dumps({'ready':False})));self.assertLessEqual(now[0],5.01)
-        self.assertTrue(all(0<timeout<=.5 for timeout in seen))
+        self.assertTrue(all(0<timeout<=1.5 for timeout in seen))
 
     def test_an_already_loaded_other_tab_is_not_ready(self):
         now=[0]

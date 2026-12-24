@@ -1,0 +1,13 @@
+# Tab-separated pattern, fix, matching line cap and path globs. Lower caps with scripts/bans.py --tighten.
+^\s*(//|/\*|<!--)(?! ?(shortcut:|MARK:|eslint|@ts-|prettier|swiftlint))	Prefer clear names or a regression test. Keep only a reason the code cannot show.	801	*.swift *.js *.html *.css !tests/fixtures/* !vendor/*
+^\s*#(?!!| ?(shortcut:|type:|noqa|pragma))	Use clear names or a regression test. Keep only a reason the code cannot show.	380	*.py *.sh !vendor/*
+\b(setTimeout|requestAnimationFrame|requestIdleCallback)\(	Wait for the WebKit event or state change that makes the view ready.	62	ui/*.js ui/*.html
+asyncAfter\(|Timer\.scheduledTimer\(|Thread\.sleep\(|\busleep\(	Wait for the real event (notification, completion, delegate call) instead of guessing a delay.	113	Atticus.swift
+\buseEffect\(	Derive state during rendering or update it in the event handler.	0	ui/*.js ui/*.html
+\bos\.environ\[['"]ATTICUS_(?:ALLOW_HOST_UI|VM)['"]\]\s*=(?!=)	Leave host guards intact. Run window tests on GitHub's Macs.	0	tests/*.py
+\bassert(?:Less|Greater)(?:Equal)?\(\s*time\.(?:monotonic|perf_counter|time)\(\)\s*-	Assert the resulting state or use a fake clock instead of measuring machine speed.	5	tests/*.py
+\bsubprocess\.(?:run|Popen|call|check_call|check_output)\(\s*\[\s*f?['"][^'"]*/Applications/Atticus\.app/Contents/MacOS/Atticus['"]	Use a temporary fixture binary or fake the app action to protect the installed session.	0	tests/*.py
+['"]\$geoip_disable['"]\s*:\s*False\b	Keep $geoip_disable true to prevent location lookup.	0	atticus.py
+['"]\$process_person_profile['"]\s*:\s*True\b	Keep $process_person_profile false for anonymous usage counts.	0	atticus.py
+/Users/[A-Za-z0-9._-]+/	Use a repository-relative path or $HOME in public instructions.	0	docs/DEVELOPING.md
+\.lazy\.compactMap\b	Its first runs the closure twice and crashes when the second answer is nil. Use a loop.	2	Atticus.swift

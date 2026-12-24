@@ -1,0 +1,4 @@
+# Private files. A release leaves out everything marked export-ignore, and the public checks fail if one gets in.
+/AGENTS.md export-ignore
+/CLAUDE.md export-ignore
+/.claude/** export-ignore

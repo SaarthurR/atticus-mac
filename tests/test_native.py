@@ -707,7 +707,7 @@ final class Harness {
     let engine = Engine(), panel = Panel(), quietAudio = QuietAudio(), talkPen = PenStub()
     var askNeed: [String:Any] = [:]
 """ + source[source.index('    var picking:'):source.index('\n', source.index('    var picking:'))] + """
-    var retryOffer=false,offerText:String?,askFile="fixture-answer",agentCard="",listenID=0,stops=0
+    var retryOffer=false,offerText:String?,askFile="fixture-answer",askCard:(String,Any)?,agentCard="",listenID=0,stops=0
     var feed:Input?,reading:Input?,quiet:Input?,analyzer:Analyzer?,speechInputs:SpeechInputs?=SpeechInputs()
     var nextFeed:Input?,nextReading:Input?,nextAnalyzer:Analyzer?,nextSpeechInputID:Int?,nextSpeechSegment=0
     var shortcutDown = false, toggleTalk = false, clickTalk = false, busy = false, speaking = false, keysHeld = false

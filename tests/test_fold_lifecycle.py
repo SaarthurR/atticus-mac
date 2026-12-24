@@ -143,13 +143,19 @@ class FoldLifecycleTests(unittest.TestCase):
         """Samples strictly between the first and last value: the frames of a move, empty for a jump."""
         return [r for r in rows if r[1] not in (rows[0][1], rows[-1][1])] if rows else []
 
+    @staticmethod
+    def took(rows):
+        """Seconds from the last sample at the first value to the first sample at the last one. A busy Mac samples late or skips frames."""
+        start = max(i for i, r in enumerate(rows) if all(q[1] == rows[0][1] for q in rows[:i + 1]))
+        return next(r[0] for r in rows[start:] if r[1] == rows[-1][1]) - rows[start][0]
+
     def test_two_native_answers_and_motion(self):
         got = self.render()
         for phase in ('fold', 'unfold'):
             for part, what in (('panel', 'resize'), ('page', 'header position')):
                 moving = self.between(got[phase][part])
                 self.assertGreaterEqual(len(moving), 3, f'{phase}: {what} jumped without intermediate frames')
-                self.assertGreaterEqual(moving[-1][0] - moving[0][0], 0.08, f'{phase}: {what} moved in one blink, not over the shared timing')
+                self.assertGreaterEqual(self.took(got[phase][part]), 0.08, f'{phase}: {what} moved in one blink, not over the shared timing')
         self.assertTrue(got['fold']['end']['folded'])
         self.assertFalse(got['unfold']['end']['folded'])
         self.assertFalse(got['replayed'], 'unfold replayed the entrances of earlier turns')

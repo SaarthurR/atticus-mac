@@ -19,7 +19,7 @@ def box_move_source(source, scenario, reduced=False):
     fold = app[app.index('            if let id = b["fold"] as? Int'):app.index('            if let h = b["comp"] as? NSNumber')]
     resize = app[app.index('    func frame(_ requested:'):app.index('    // Which edges the point')]
     settle = app[app.index('    var easing = NSRect.zero'):app.index('    var followTimer: Timer?')]
-    size = app[app.index('        let size = ((m.body as? [NSNumber])'):app.index('    func js(_ call: String')]
+    size = app[app.index('        let size = ((m.body as? [NSNumber])'):app.index('    func pageBack()')]
     clamp = source[source.index('    static func clamp('):source.index('    // The same frame on another display')]
     search = source[source.index('    static func clearSpot('):source.index('    static func valid(')]
     body = ('import Cocoa\n' + swift_motion(source) + '''

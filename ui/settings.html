@@ -1525,7 +1525,7 @@
       $('updateTitle').textContent = d.managedUpdates ? 'Updates are managed by Nix' : 'Check for updates';
       $('upstatus').textContent = d.update || 'Never checked this session.';
       $('checkUpdate').textContent = d.updateRepair || 'Check Now';
-      $('checkUpdate').dataset.do = d.updateRepair === 'Open Source Folder' ? 'updateSource' : 'checkUpdate';
+      $('checkUpdate').dataset.do = { 'Open Source Folder': 'updateSource', Reinstall: 'reinstall' }[d.updateRepair] || 'checkUpdate';
       $('checkUpdate').disabled = !!d.updateChecking;
       if (d.mics) this.mics(d.mics);
       this.globe(d.globeTaken);

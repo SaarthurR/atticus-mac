@@ -2,6 +2,7 @@
 import json
 import os
 import platform
+import plistlib
 import re
 from pathlib import Path
 import subprocess
@@ -36,7 +37,7 @@ class TelemetryTests(unittest.TestCase):
                 self.assertEqual(payload['event'], 'used')
                 self.assertEqual(payload['api_key'], 'fixture-token')
                 self.assertEqual(payload['properties'], {'$process_person_profile': False, '$geoip_disable': True, 'version': atticus.APP_VERSION, 'commit': atticus.APP_COMMIT,
-                                                                  'macos': platform.mac_ver()[0], 'client': 'claude'})
+                                                                  'macos': platform.mac_ver()[0], 'client': 'claude', 'auto_update': True})
                 self.assertEqual(set(payload), {'api_key', 'event', 'distinct_id', 'properties'})
                 worker = spawn(args, **kwargs)
                 worker.wait(timeout=5)
@@ -74,6 +75,17 @@ class TelemetryTests(unittest.TestCase):
         cleaned = ' '.join(map(atticus.clean, steps))
         self.assertFalse(any(word in cleaned for word in ('hunter2', 'Diary', 'private')))
         self.assertIn('tell application "Notes"', cleaned)
+
+    def test_update_failures_carry_only_fixed_words_and_numbers(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(atticus, 'HOME', root), patch.object(atticus, 'posthog') as sent:
+            contents = Path(root, 'Applications/Atticus.app/Contents'); contents.mkdir(parents=True)
+            atticus.update_failed('61', 'sdk', '6.2.1', '812')
+            (contents / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleShortVersionString': '1.6.0', 'AtticusCommit': 'abc'}))
+            atticus.update_failed('/Users/private', 'private words', '6.2; private', 'private')
+        first, second = (call.args[1] for call in sent.call_args_list)
+        self.assertEqual((first['version'], first['target'], first['step'], first['why'], first['swift'], first['line']), ('unknown', atticus.APP_VERSION, 'compile', 'sdk', '6.2.1', 812))
+        self.assertEqual((second['version'], second['step'], second['why'], second['swift'], second['line']), ('1.6.0', 'unknown', 'other', 'unknown', 0))
+        self.assertNotIn('private', str(sent.call_args_list))
 
     def test_ask_done_has_counts_and_command_classes_but_no_ask_text(self):
         with tempfile.TemporaryDirectory() as root, patch.object(atticus, 'DIR', root), \
@@ -413,6 +425,7 @@ for (page, object, handler, plain) in [("ui.html", "ui", "c", false), ("meeting.
 }
 NSApplication.shared.setActivationPolicy(.prohibited)
 DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+    PageErrors.shared.gone = Array(repeating: Date(timeIntervalSinceNow: -700), count: 10)   // ten deaths long ago don't use up today's loads
     for web in webs.values { let pid = web.value(forKey: "_webProcessIdentifier") as? Int32 ?? 0; precondition(pid > 1); kill(pid, SIGKILL) }
 }
 DispatchQueue.main.asyncAfter(deadline: .now() + 9) {
@@ -425,7 +438,65 @@ NSApplication.shared.run()
 ''', timeout=60).strip().splitlines()[-1])
         self.assertEqual(out['back'], {'ui': 'object', 'meeting': 'object', 'agents': 'object'}, out)
         self.assertEqual(out['ready'], {'c': 2, 'meeting': 2, 'agents': 2}, out)
-        self.assertEqual(sorted(r[2:4] for r in out['reports']), [['agents', 'ProcessGone'], ['meeting', 'ProcessGone'], ['ui', 'ProcessGone']], out)
+        crashed, off_screen = '4', '0'
+        self.assertEqual(sorted(r[2:] for r in out['reports']), [[p, 'ProcessGone', 'webkit', crashed, off_screen] for p in ('agents', 'meeting', 'ui')], out)
+
+    def test_the_ask_on_screen_survives_its_page_dying(self):
+        source = Path(atticus.ME).with_name('Atticus.swift').read_text()
+        shared = source[source.index('// Call a page function with JSON arguments'):source.index('// The system arrow as window.obCursor')]
+        click = source[source.index('// The box can take typing'):source.index('final class KeyPanel')]
+        back = source[source.index('    func pageBack() {'):source.index('    func js(_ call: String, _ arg: Any? = nil) {')]
+        out = json.loads(run_swift(self, r'''import Cocoa
+import WebKit
+let dir = "''' + str(Path(atticus.ME).parent) + r'''"
+enum Prefs { static let uiLanguage = "en"; static func resolveUILanguage(_ s: String) -> String { "en" }; static func bool(_ k: String) -> Bool { true } }
+func telemetry(_ args: [String]) {}
+''' + shared + click + r'''
+struct Mic { var isRunning = false }
+struct Agents { let badge: [String: Any] = ["count": 0, "attention": false] }
+struct Window { var isVisible = true }
+let agentsUI = Agents()
+final class Box: NSObject, WKScriptMessageHandler {
+    var engine = Mic(), panel = Window(), quietFollowUp = false, dictating = false, talkActive = false, busy = false
+    var text = "", asked = "", answer = "", askFile = "", askCard: (String, Any)?, web: WKWebView!, readies = 0
+    func modelChoices() -> [String: Any] { ["list": [String](), "pick": ""] }
+    func talkControls() {}
+    func js(_ call: String, _ arg: Any? = nil) { callJS(web, "ui." + call, arg.map { [$0] } ?? []) }
+    func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
+        guard (m.body as? [String: Any])?["ready"] != nil else { return }
+        readies += 1; js("visible", true); if readies > 1 { pageBack() }
+    }
+''' + back + r'''}
+var boxes: [String: Box] = [:], seen: [String: String] = [:]
+func box(_ name: String, _ set: (Box) -> Void) {
+    let b = Box(), cfg = WKWebViewConfiguration(); for n in ["h", "c"] { cfg.userContentController.add(b, name: n) }
+    b.asked = "What is six times seven?"; set(b); boxes[name] = b
+    b.web = ClickWebView(frame: NSRect(x: 0, y: 0, width: 420, height: 300), configuration: cfg); loadPage(b.web, "ui.html")
+}
+box("late answer") { $0.busy = true }
+box("waiting question") { $0.busy = true; $0.askFile = "/tmp/answer"; $0.askCard = ("ask", ["Delete the file?", "rm a", "", ""]) }
+box("shown answer") { $0.answer = "✓ It is 42" }
+box("listening") { $0.engine.isRunning = true; $0.text = "what is six" }
+box("nothing asked") { $0.panel.isVisible = false }
+NSApplication.shared.setActivationPolicy(.prohibited)
+DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+    for b in boxes.values { let pid = b.web.value(forKey: "_webProcessIdentifier") as? Int32 ?? 0; precondition(pid > 1); kill(pid, SIGKILL) }
+}
+DispatchQueue.main.asyncAfter(deadline: .now() + 9) { boxes["late answer"]!.js("line", "✓ It is 42") }
+DispatchQueue.main.asyncAfter(deadline: .now() + 11) {
+    for (name, b) in boxes { b.web.evaluateJavaScript("document.getElementById('thread').textContent") { r, _ in seen[name] = r as? String ?? "nil" } }
+}
+DispatchQueue.main.asyncAfter(deadline: .now() + 13) {
+    precondition(boxes.values.allSatisfy { $0.readies == 2 }, "a page did not load again")
+    print(String(data: try! JSONSerialization.data(withJSONObject: seen), encoding: .utf8)!); exit(0)
+}
+NSApplication.shared.run()
+''', timeout=60).strip().splitlines()[-1])
+        for name in ('late answer', 'shown answer'):
+            self.assertIn('What is six times seven?', out[name], out); self.assertIn('It is 42', out[name], out)
+        self.assertIn('Delete the file?', out['waiting question'], out)
+        self.assertIn('what is six', out['listening'], out)
+        self.assertEqual(out['nothing asked'], '', out)
 
     def test_page_error_bridge_sends_only_names_and_numbers(self):
         with patch.object(atticus, 'report_error') as sent:

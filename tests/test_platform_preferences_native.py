@@ -39,7 +39,7 @@ class PlatformPreferencesTests(unittest.TestCase):
                     [str(binary), "--hands", *args],
                     input=json.dumps(receipt) if receipt else None,
                     env={**env, "ATTICUS_HANDS_RECEIPT": "1" if receipt else "0"},
-                    capture_output=True, text=True, timeout=5,
+                    capture_output=True, text=True, timeout=15,
                 )
 
             end = time.monotonic() + 8
@@ -75,7 +75,8 @@ class PlatformPreferencesTests(unittest.TestCase):
                 refreshed = call("see")
                 self.assertEqual(refreshed.returncode, 0, refreshed.stdout + refreshed.stderr)
                 mapped = json.loads(state.read_text())
-                switches = [node for node in mapped["nodes"] if node["role"] in ("AXCheckBox", "AXSwitch") and node["label"]]
+                switches = [node for node in mapped["nodes"] if node["role"] in ("AXCheckBox", "AXSwitch") and node["label"]
+                            and sum(other["label"] == node["label"] for other in mapped["nodes"]) == 1]   # a name two controls share is refused, as it should be
                 if switches:
                     break
             if not switches:

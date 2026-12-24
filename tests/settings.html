@@ -216,6 +216,8 @@ try {
   assert(d.getElementById('aboutver').textContent==='Version 1.6.2'&&d.getElementById('checkUpdate').textContent==='Retry','A failed update shows the running version and one Retry button');
   d.getElementById('checkUpdate').click();await new Promise(r=>setTimeout(r,20));
   assert(messages.some(m=>m.do==='checkUpdate'),'Retry uses the existing update action');
+  w.st.load({prefs:base,updateRepair:'Reinstall'});d.getElementById('checkUpdate').click();await new Promise(r=>setTimeout(r,20));
+  assert(messages.some(m=>m.do==='reinstall'),'Reinstall starts the reinstall');
   w.st.load({prefs:base,updateRepair:'Open Source Folder'});d.getElementById('checkUpdate').click();await new Promise(r=>setTimeout(r,20));
   assert(messages.some(m=>m.do==='updateSource'),'Local edits have a safe source-folder action');
   w.st.load({prefs:base,updateChecking:true});assert(d.getElementById('checkUpdate').disabled,'An update in progress cannot be started twice');

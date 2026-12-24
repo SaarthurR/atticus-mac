@@ -92,10 +92,14 @@ return [after,mode.tabIndex];
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
-        src, cls.binary = Path(cls.tmp.name) / 'page.swift', Path(cls.tmp.name) / 'page'
-        src.write_text(HARNESS)
-        built = subprocess.run(['swiftc', str(src), '-o', str(cls.binary)], capture_output=True, text=True)
-        assert built.returncode == 0, built.stderr
+
+    def browser(self):   # tests that only read files need no compiler
+        src, binary = Path(self.tmp.name) / 'page.swift', Path(self.tmp.name) / 'page'
+        if not binary.exists():
+            src.write_text(HARNESS)
+            built = subprocess.run(['swiftc', str(src), '-o', str(binary)], capture_output=True, text=True)
+            assert built.returncode == 0, built.stderr
+        return str(binary)
 
     @classmethod
     def tearDownClass(cls):
@@ -108,7 +112,7 @@ return [after,mode.tabIndex];
             i18n = "window.atticusAutoLanguage = 'en';\n" + (ROOT / 'ui/i18n.js').read_text()
             html = html.replace('/*I18N*/', i18n)
         path.write_text(html)
-        p = subprocess.run([str(self.binary), str(path), SETUP + script], capture_output=True, text=True,
+        p = subprocess.run([self.browser(), str(path), SETUP + script], capture_output=True, text=True,
                            timeout=30, env={**os.environ, 'ATTICUS_DIR': self.tmp.name})
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         return json.loads(p.stdout.strip().splitlines()[-1])
@@ -134,7 +138,7 @@ for(const language of ['en','it','de','es','fr']) {
 }
 return {lines,translated,fits};
 """
-        p = subprocess.run([str(self.binary), str(page), script], capture_output=True, text=True,
+        p = subprocess.run([self.browser(), str(page), script], capture_output=True, text=True,
                            timeout=30, env={**os.environ, 'ATTICUS_DIR': self.tmp.name})
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         out = json.loads(p.stdout.strip().splitlines()[-1])

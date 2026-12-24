@@ -7,9 +7,10 @@ import subprocess
 import sys
 import unittest
 import threading
+import time
 import urllib.error
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from unittest.mock import patch
+from unittest.mock import call, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import atticus
 from tests import scratch_dir, run_swift
@@ -283,13 +284,32 @@ print("metadata read never activates")
                 self.assertIn('page text',atticus.web('read',url[0],app='Fixture Browser'))
             first,second=[a for a in scripts if 'make new tab' in a[2]]
             self.assertEqual((first[-1],second[-1]),('0','77'))   # the second page reuses the task's window
-            self.assertIn('make new window',first[2]);self.assertIn('set index of w to (count windows)',first[2]);self.assertNotIn('index of prior',first[2])   # its window goes behind; the user's is never pulled forward
-            behind.assert_called_once_with('Editor','Fixture Browser',wait=.5)
+            self.assertIn('make new window',first[2])
+            for page in (first,second): self.assertIn('if prior is not missing value and (id of prior) is not (id of w) then\nset index of w to (count windows)\nif (id of window 1) is (id of w) then set index of prior to 1',page[2])   # the task's window goes behind the user's, on every page
+            self.assertEqual(behind.call_args_list,[call('Editor','Fixture Browser',wait=.5)]*2)   # and so does the browser
             saved=Path(atticus.agent_gate_dir(os.environ['ATTICUS_ASK']),'browser-window.json')
             self.assertEqual(json.loads(saved.read_text()),{'app':'Fixture Browser','window':77});self.assertEqual(saved.stat().st_mode&0o777,0o600)
             atticus.close_agent_window(os.environ['ATTICUS_ASK'])
             self.assertIn('close window id 77',scripts[-1][2]);self.assertFalse(saved.exists())
             count=len(scripts);atticus.close_agent_window(os.environ['ATTICUS_ASK']);self.assertEqual(len(scripts),count)   # never a window it did not open
+
+    def test_pages_an_agent_reads_together_share_one_window(self):
+        """GitHub's Mac, Dec 24: three reads at once opened three windows, one over the user's, and only the last was closed at the end."""
+        opened=[]
+        def result(args,**kw):
+            if args[0]=='pgrep': return subprocess.CompletedProcess(args,0)
+            script=args[2]
+            if 'make new tab' in script:
+                time.sleep(.05);opened.append(args[-1])
+                return subprocess.CompletedProcess(args,0,'77\t'+str(len(opened))+('\tnew' if args[-1]=='0' else '\t'),'')
+            return subprocess.CompletedProcess(args,0,'Fixture, 0, 0, 300, 200' if 'get {name, bounds}' in script else 'page text','')
+        with patch.dict(os.environ,{'ATTICUS_AGENT':'fixture'}),patch.object(atticus,'browser_adapter',return_value='chromium'),patch.object(atticus,'page_ready',return_value=True), \
+             patch.object(atticus,'preview_app',return_value=None),patch.object(atticus,'hands_map'),patch.object(atticus,'osa',return_value='Editor'), \
+             patch.object(atticus,'keep_behind'),patch.object(atticus.subprocess,'run',side_effect=result):
+            readers=[threading.Thread(target=atticus.web,args=('read','https://fixture.example/'+str(i)),kwargs={'app':'Fixture Browser'}) for i in range(3)]
+            for reader in readers: reader.start()
+            for reader in readers: reader.join(timeout=10)
+        self.assertEqual(sorted(opened),['0','77','77'])
 
     def test_agent_rereads_of_the_page_its_tab_shows_read_it_live(self):
         # A configurator changed its own URL as options were picked; reopening the start URL reloaded a fresh tab and lost them.
@@ -448,7 +468,7 @@ print("metadata read never activates")
                     self.assertIn("--front 'Fixture App' Board --asked", out.getvalue())
         # Oct 30: tab words naming no window (an Orca tab) raised the app just to read it; the app's own window is pictured instead
         atticus.save_request(os.environ['ATTICUS_ASK'], 'what is it doing'); marker.unlink(missing_ok=True)
-        with patch.object(atticus, 'window_target', side_effect=lambda app, title='': {} if title else covered), patch.object(atticus, 'osa') as osa, \
+        with patch.object(atticus, 'window_target', side_effect=lambda app, title='', timeout=2: {} if title else covered), patch.object(atticus, 'osa') as osa, \
              patch.object(atticus, 'free_focus'), patch.object(atticus, 'look', return_value=[('/fake.jpg', 'Screen 2')]) as looked, \
              patch('sys.stdout', new_callable=io.StringIO), patch('sys.argv', ['atticus.py', '--front', 'Fixture App', 'Board']):
             atticus.main()

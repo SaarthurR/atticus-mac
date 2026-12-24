@@ -1,8 +1,8 @@
-import os, plistlib, re, subprocess, sys, tempfile, unittest
+import os, plistlib, re, subprocess, sys, tempfile, unittest, unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
-SCRIPT = re.search(r'let r = sh\(#"""\n(.*?)"""#\)', (ROOT / 'Atticus.swift').read_text(), re.S).group(1)
+SCRIPT = re.search(r'let r = sh\(#"""\n(.*?)"""#,', (ROOT / 'Atticus.swift').read_text(), re.S).group(1)
 
 
 @unittest.skipUnless(sys.platform == 'darwin', 'the app runs this updater with macOS /bin/zsh')
@@ -26,8 +26,8 @@ class UpdaterTests(unittest.TestCase):
         (self.other / 'new').write_text('update')
         self.git(self.other, 'add', '.'); self.git(self.other, 'commit', '-qm', 'update'); self.git(self.other, 'push', '-q')
 
-    def run_update(self):
-        self.result = subprocess.run(['/bin/zsh', '-c', SCRIPT, str(self.src)], env=dict(os.environ, HOME=str(self.root / 'home')), capture_output=True, text=True)
+    def run_update(self, mode='check', **env):
+        self.result = subprocess.run(['/bin/zsh', '-c', SCRIPT, str(self.src), mode], env=dict(os.environ, HOME=str(self.root / 'home'), **env), capture_output=True, text=True)
         return self.result.returncode
 
     def test_repeated_checks_do_not_start_overlapping_updates(self):
@@ -75,6 +75,89 @@ class UpdaterTests(unittest.TestCase):
         self.assertEqual(build('fatal: unable to access https://example.invalid: Could not resolve host'), 'network')
         self.assertEqual(helper.read_text(), 'installed helper')   # an update keeps the copy that works
         self.assertEqual(build('error: something else'), 'build')
+
+    def failing_compiler(self, output, retry='exit 1'):
+        source, commands = self.build_source('exit 1')
+        for name, script in {'sw_vers': 'echo 26.0', 'xcode-select': 'echo /fake/tools', 'xcrun': 'echo "$DEVELOPER_DIR $*" >> "$HOME/retries"\n' + retry,
+                             'swiftc': f'[ "$1" != --version ] || {{ echo "Apple Swift version 6.2.1 (swift)"; exit 0; }}\ncat <<\'E\'\n{output}\nE\nexit 1'}.items():
+            (commands / name).write_text('#!/bin/sh\n' + script + '\n'); (commands / name).chmod(0o755)
+        (source / 'atticus.py').write_text('import os, sys\nopen(os.path.expanduser("~/sent"), "a").write("|".join(sys.argv[1:]) + "\\n")\n')
+        (self.root / 'home/.config/atticus').mkdir(parents=True, exist_ok=True)
+        return source, commands
+
+    def test_a_failed_compile_reports_one_word_the_swift_version_and_our_line(self):
+        source, commands = self.failing_compiler("/Users/private/Atticus.swift:812:9: error: cannot find 'secret' in scope")
+        home, sent = self.root / 'home', self.root / 'home/sent'
+        result = self.run_build(source, commands)
+        self.assertEqual(result.returncode, 61, result.stdout + result.stderr)
+        self.assertFalse(sent.exists(), 'a first install, which has no id yet, must send nothing')
+        (home / '.config/atticus/id').write_text('fixture')
+        result = self.run_build(source, commands)
+        self.assertEqual(result.stdout.decode().strip().splitlines()[-1], 'Atticus build failed: code')
+        self.assertEqual(sent.read_text(), '--telemetry|update|61|code|6.2.1|812\n')
+
+    def test_compile_failures_map_to_fixed_words_and_retry_only_when_it_can_help(self):
+        source, commands = self.failing_compiler('')
+        retries = self.root / 'home/retries'; compiler = (commands / 'swiftc').read_text()
+        for output, why, retried in [('error: No space left on device', 'disk', False),
+                                     ('You have not agreed to the Xcode license agreements.', 'license', True),
+                                     ('xcrun: error: invalid active developer path (/Library/Developer/CommandLineTools)', 'tools', True),
+                                     ("error: failed to build module 'Swift'; this SDK is not supported by the compiler", 'sdk', True),
+                                     ('Atticus.swift:9:1: error: the compiler is unable to type-check this expression in reasonable time', 'slow', False),
+                                     ('error: compile command failed due to signal 9 (use -v to see invocation)', 'memory', True),
+                                     ('Stack dump:', 'crash', True), ('something new', 'other', True)]:
+            with self.subTest(why=why):
+                (commands / 'swiftc').write_text(compiler.replace("<<'E'\n\nE", "<<'E'\n" + output + "\nE")); retries.unlink(missing_ok=True)
+                result = self.run_build(source, commands)
+                self.assertEqual((result.returncode, result.stdout.decode().strip().splitlines()[-1]), (61, 'Atticus build failed: ' + why))
+                self.assertEqual(retries.exists(), retried)
+
+    def test_a_retry_with_a_clean_module_cache_installs_the_update(self):
+        source, commands = self.failing_compiler("error: failed to build module 'Swift'", 'for arg do target="$arg"; done; printf retried > "$target"')
+        (self.root / 'home/.config/atticus/id').write_text('fixture')
+        result = self.run_build(source, commands)
+        app = self.root / 'home/Applications/Atticus.app/Contents/MacOS/Atticus'
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(app.read_text(), 'retried')
+        self.assertIn('-D ATTICUS_OLD_SDK -module-cache-path', (self.root / 'home/retries').read_text())
+        self.assertIn('#if compiler(>=6.4) && !ATTICUS_OLD_SDK', (ROOT / 'Atticus.swift').read_text())
+        self.assertFalse((self.root / 'home/sent').exists(), 'a recovered build is not a failure')
+
+    def test_only_changed_programs_are_compiled(self):
+        source, commands = self.build_source('exit 1')
+        (self.root / 'home').mkdir(exist_ok=True)
+        (source / 'Voice/Sources/Parakeet').mkdir(parents=True)
+        for name in ['Package.swift', 'Package.resolved', 'Sources/Parakeet/main.swift']: (source / 'Voice' / name).write_text('one')
+        log = self.root / 'compiled'; app = self.root / 'home/Applications/Atticus.app/Contents'
+        def fake(name, script): (commands / name).write_text('#!/bin/sh\n' + script + '\n'); (commands / name).chmod(0o755)
+        def compiler(version):
+            fake('swiftc', f'[ "$1" != --version ] || {{ echo {version}; exit 0; }}\necho app >> "{log}"\nfor arg do target="$arg"; done; cat Atticus.swift > "$target"; chmod +x "$target"')
+        def build(**env):
+            log.write_text('')
+            with unittest.mock.patch.dict(os.environ, env): result = self.run_build(source, commands)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual((app / 'MacOS/Atticus').read_text(), (source / 'Atticus.swift').read_text())
+            self.assertEqual((app / 'Resources/atticus.py').read_text(), (source / 'atticus.py').read_text())
+            self.assertTrue(os.access(app / 'MacOS/Parakeet', os.X_OK))
+            return log.read_text().split()
+        compiler('one')
+        helper = f'echo parakeet >> "{log}"; mkdir -p Voice/.build/release && printf helper > Voice/.build/release/Parakeet && chmod +x Voice/.build/release/Parakeet'
+        fake('swift', helper)
+        self.assertEqual(build(), ['app', 'parakeet'])
+        (source / 'atticus.py').write_text('changed'); (source / 'ui/page.js').write_text('changed')
+        self.assertEqual(build(), [], 'a change to Python and the pages compiled something')
+        (source / 'Atticus.swift').write_text('changed')
+        self.assertEqual(build(), ['app'])
+        (source / 'Voice/Sources/Parakeet/main.swift').write_text('changed')
+        fake('swift', 'exit 1')
+        self.assertEqual(build(), [])
+        fake('swift', helper)
+        self.assertEqual(build(), ['parakeet'], 'a failed Parakeet build was not tried again')
+        compiler('two')
+        self.assertEqual(build(), ['app', 'parakeet'], 'a new compiler kept old programs')
+        self.assertEqual(build(ATTICUS_COMPILE='1'), ['app', 'parakeet'])
+        fake('codesign', '[ "$1" != --verify ]')
+        self.assertEqual(build(), ['app', 'parakeet'], 'a damaged installed app was copied')
 
     def test_signing_key_never_needs_a_password_prompt(self):
         # codesign prompts for a key whose partition list lacks apple:, which only the keychain's password can add.
@@ -135,7 +218,7 @@ esac''')
             self.assertEqual(log.read_text(), 'private-build-detail-' + str(code) + '\n')
         from tests import run_swift
         source = (ROOT / 'Atticus.swift').read_text()
-        mapping = source[source.index('    static func failureStage('):source.index('    static func restartWhenIdle()')]
+        mapping = source[source.index('    static func lastWords('):source.index('    static func restartWhenIdle()')]
         swift = 'import Foundation\nenum Updater {\n' + mapping + '}\n' + r'''
 for step in ["prepare", "compile", "package", "sign", "install", "pending", "log"] {
  precondition(Updater.failureStage(6, step + "\n") == "update_6_" + step)
@@ -143,6 +226,11 @@ for step in ["prepare", "compile", "package", "sign", "install", "pending", "log
 precondition(Updater.failureStage(6, "/Users/private/example.swift: error") == "update_6_unknown")
 precondition(Updater.failureStage(6, "hello from a shell profile\ncompile\n") == "update_6_compile")
 precondition(Updater.failureStage(7, "private") == "update_7")
+precondition(Updater.failureStage(6, "compile sdk\n") == "update_6_compile")
+precondition(Updater.failureStage(7, "private\nuntracked\n") == "update_7_untracked")
+precondition(Updater.failureStage(3, "missing") == "update_3_missing")
+precondition(Updater.failureStage(4, "") == "update_4" && Updater.failureStage(4, "remote") == "update_4_remote")
+precondition(Updater.failureStage(5, "compile") == "update_5")
 print("private output stays local")
 '''
         self.assertIn('private output stays local', run_swift(self, swift))
@@ -152,6 +240,28 @@ print("private output stays local")
         self.assertEqual(self.run_update(), 6)
         self.assertEqual(self.result.stdout.strip(), 'pending')
         self.assertFalse((self.src / 'built').exists())
+
+    def test_failure_words_say_why_without_private_text(self):
+        self.push(); (self.src / 'new').write_text('mine')
+        self.assertEqual((self.run_update(), self.result.stdout.strip()), (7, 'untracked'))
+        (self.src / 'new').unlink(); (self.src / 'mine').write_text('mine')
+        self.git(self.src, 'add', '.'); self.git(self.src, 'commit', '-qm', 'mine')
+        self.assertEqual((self.run_update(), self.result.stdout.strip()), (7, 'diverged'))
+        self.git(self.src, 'reset', '-q', '--hard', 'HEAD~1')
+        (self.other / 'build.sh').write_text('#!/bin/sh\necho /private/detail\necho "Atticus build failed: sdk"\nexit 61\n')
+        self.git(self.other, 'commit', '-qam', 'failure'); self.git(self.other, 'push', '-q')
+        self.assertEqual((self.run_update(), self.result.stdout.strip()), (6, 'compile sdk'))
+        self.src = self.root / 'gone'
+        self.assertEqual((self.run_update(), self.result.stdout.strip()), (3, 'missing'))
+
+    def test_reinstall_runs_the_downloaded_installer_without_the_old_folder(self):
+        commands = self.root / 'bin'; commands.mkdir(); (self.root / 'home').mkdir()
+        curl = commands / 'curl'; path = f"{commands}:{os.environ['PATH']}"; self.src = self.root / 'gone'
+        for body, code in [("echo 'touch \"$HOME/installed\"'", 10), ('exit 22', 4), ('exit 0', 4), ("echo 'exit 4'", 4), ("echo 'exit 61'", 6)]:
+            with self.subTest(body=body):
+                curl.write_text('#!/bin/sh\n' + body + '\n'); curl.chmod(0o755)
+                self.assertEqual(self.run_update('reinstall', PATH=path), code, self.result.stderr)
+        self.assertTrue((self.root / 'home/installed').exists())
 
     def test_unwritable_log_is_reported_before_build(self):
         self.push(); (self.root / 'home/.config/atticus/update-build.log').mkdir(parents=True)
@@ -351,6 +461,74 @@ try! JSONSerialization.data(withJSONObject: UserDefaults.values).write(to: state
         self.assertEqual(self.run_update(), 7)
         self.assertEqual(self.git(self.src, 'rev-parse', 'HEAD'), before)
         self.assertEqual((self.src / 'built').read_text(), 'installed')
+
+    def test_stuck_note_shows_weekly_and_only_when_updates_cannot_recover(self):
+        from tests import run_swift
+        source = (ROOT / 'Atticus.swift').read_text()
+        stuck = source[source.index('    static var failures: Int'):source.index('    // The last line only: zsh')]
+        swift = '''import Foundation
+struct UserDefaults {
+ static let standard = UserDefaults()
+ static var values: [String: Any] = [:]
+ func integer(forKey k: String) -> Int { Self.values[k] as? Int ?? 0 }
+ func double(forKey k: String) -> Double { Self.values[k] as? Double ?? 0 }
+ func set(_ v: Any, forKey k: String) { Self.values[k] = v }
+}
+enum Updater {
+ static var tracked = true, checking = false, awaitingRestart = false, repair = ""
+''' + stuck + '''}
+let now = Date(), day = 86400.0
+precondition(!Updater.takeStuck(now))
+UserDefaults.values["updateFailures"] = 2; precondition(!Updater.takeStuck(now))
+UserDefaults.values["updateFailures"] = 3; precondition(Updater.takeStuck(now) && !Updater.takeStuck(now))
+precondition(!Updater.takeStuck(now + 6 * day) && Updater.takeStuck(now + 8 * day))
+UserDefaults.values = [:]; Updater.repair = "Open Source Folder"; precondition(!Updater.takeStuck(now))
+Updater.repair = "Reinstall"; Updater.awaitingRestart = true; precondition(!Updater.takeStuck(now))
+Updater.awaitingRestart = false; precondition(Updater.takeStuck(now))
+print("stuck note is weekly")
+'''
+        self.assertIn('stuck note is weekly', run_swift(self, swift))
+
+
+class InstallerTests(unittest.TestCase):
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory(); self.addCleanup(self.scratch.cleanup)
+        self.root = Path(self.scratch.name); self.home = self.root / 'home'; self.home.mkdir()
+        bare = self.root / 'origin.git'; seed = self.root / 'seed'
+        self.git('init', '-q', '--bare', '-b', 'main', str(bare)); self.git('clone', '-q', str(bare), str(seed)); self.seed = seed
+        self.publish('one')
+        commands = self.root / 'bin'; commands.mkdir()
+        for name, script in {'sw_vers': 'echo 26.0', 'xcode-select': 'exit 0'}.items():
+            (commands / name).write_text('#!/bin/sh\n' + script + '\n'); (commands / name).chmod(0o755)
+        self.env = {k: v for k, v in os.environ.items() if k != 'ATTICUS_DIR'} | {
+            'HOME': str(self.home), 'PATH': f"{commands}:{os.environ['PATH']}", 'GIT_CONFIG_COUNT': '1',
+            'GIT_CONFIG_KEY_0': f'url.file://{bare}.insteadOf', 'GIT_CONFIG_VALUE_0': 'https://github.com/SaarthurR/atticus-mac.git'}
+        self.src = self.home / '.atticus'
+
+    def git(self, *args):
+        subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *args], check=True, capture_output=True)
+
+    def publish(self, word):
+        (self.seed / 'build.sh').write_text(f'#!/bin/sh\nprintf {word} > "$HOME/built"\n'); (self.seed / 'build.sh').chmod(0o755)
+        self.git('-C', str(self.seed), 'add', '.'); self.git('-C', str(self.seed), 'commit', '-qm', word); self.git('-C', str(self.seed), 'push', '-q', 'origin', 'HEAD:main')
+
+    def install(self):
+        result = subprocess.run(['/bin/bash', str(ROOT / 'install.sh')], env=self.env, capture_output=True, text=True)
+        return result.returncode, (self.home / 'built').read_text() if (self.home / 'built').exists() else '', [p for p in self.home.glob('.atticus-*')]
+
+    def test_reinstall_updates_a_clean_folder_and_sets_a_broken_one_aside(self):
+        self.assertEqual(self.install(), (0, 'one', []))
+        self.publish('two'); self.assertEqual(self.install(), (0, 'two', []))
+        (self.src / 'build.sh').write_text('my edit'); self.publish('three')
+        code, built, kept = self.install()
+        self.assertEqual((code, built, len(kept)), (0, 'three', 1))
+        self.assertEqual((kept[0] / 'build.sh').read_text(), 'my edit')
+        self.assertEqual(self.install()[:2], (0, 'three'))
+
+    def test_a_failed_download_leaves_the_old_folder_alone(self):
+        self.install(); (self.src / 'build.sh').write_text('my edit'); (self.root / 'origin.git').rename(self.root / 'offline')
+        self.assertEqual(self.install(), (4, 'one', []))
+        self.assertEqual((self.src / 'build.sh').read_text(), 'my edit')
 
 
 if __name__ == '__main__':

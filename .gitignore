@@ -20,14 +20,15 @@ license
 !LICENSE
 app.err
 
-# GitHub holds just the app. Agent instructions, skills and the website stay on this Mac.
-AGENTS.md
-CLAUDE.md
+# Personal agent files. The shared ones, AGENTS.md and .claude/, are tracked in private and left out of releases (.gitattributes).
 AGENTS.local.md
 CLAUDE.local.md
 .agents/
-.claude/
+.claude/settings.local.json
+.claude/worktrees/
 .cursor/
+
+# The website lives on the public gh-pages branch
 index.html
 docs/atticus-film.mp4
 docs/film-poster.png

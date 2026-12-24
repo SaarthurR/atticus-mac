@@ -1282,14 +1282,17 @@ func callJS(_ web: WKWebView?, _ fn: String, _ args: [Any]) {
 final class PageErrors: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     static let shared = PageErrors()
     static let pages = NSMapTable<WKWebView, NSString>.weakToStrongObjects()
-    var gone = 0
+    var gone: [Date] = []
     // macOS can kill a page's process (low memory, a WebKit crash). WebKit then leaves it blank for good: load it again.
-    // Its ready message refills it. A page that keeps dying stays blank rather than loop.
-    func webViewWebContentProcessDidTerminate(_ web: WKWebView) {
-        guard let page = Self.pages.object(forKey: web), gone < 10 else { return }
-        gone += 1; send([(page as NSString).deletingPathExtension, "ProcessGone", "webkit", "0", "0"])
+    // Its ready message refills it. Pages that keep dying (10 in 10 minutes) stay blank rather than loop.
+    @objc(_webView:webContentProcessDidTerminateWithReason:) func died(_ web: WKWebView, reason: Int) {
+        gone.removeAll { $0.timeIntervalSinceNow < -600 }
+        guard let page = Self.pages.object(forKey: web), gone.count < 10 else { return }
+        gone.append(Date())   // sent: WebKit's reason plus one (1 memory, 2 CPU, 3 asked, 4 crash; 0 none given), then 1 for a page on screen
+        send([(page as NSString).deletingPathExtension, "ProcessGone", "webkit", "\(reason + 1)", web.window?.isVisible == true ? "1" : "0"])
         loadPage(web, page as String)
     }
+    func webViewWebContentProcessDidTerminate(_ web: WKWebView) { died(web, reason: -1) }
     var sent = Set<[String]>()   // once per page and place per app run
     static func script(_ page: String) -> String {
         "(()=>{const seen=new Set(),send=(e,file,line,col)=>{const r=['\(page)',e?e.constructor?.name||typeof e:'muted',String(file||'').split('/').pop().slice(0,60),+line||0,+col||0],k=r.join();" +
@@ -3353,7 +3356,7 @@ class ClickWebView: WKWebView {
                 return super.evaluateJavaScript("'\(object)' in window") { [weak self] found, _ in
                     guard let self else { return }
                     probes += 1
-                    if found as? Bool != false || probes > 100 { defined.insert(object); drain() }
+                    if found as? Bool == true || probes > 100 { defined.insert(object); drain() }
                     else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.drain() } }
                 }
             }
@@ -4803,6 +4806,7 @@ final class App: NSObject, WKScriptMessageHandler {
     var dictateSelection: TextSelection?, dictationTargetApp: NSRunningApplication?, dictateProcess: Process?, dictateInput: FileHandle?, dictateOutput: FileHandle?, dictateID = 0, dictateBefore = ""
     var dictatePractice: WKWebView?
     var dictateSelectionRetried = false
+    var asked = "", askCard: (String, Any)?   // the ask in the box and its open question, for a page that has to load again
     var askFile = ""   // safe mode: where the Allow / Don't Allow answer goes (atticus.py's gate waits on it)
     var askNeed: [String:Any] = [:]
     var walkthroughActive = false { didSet { if !walkthroughActive { walkthroughWaiting = false } } }
@@ -5496,6 +5500,7 @@ final class App: NSObject, WKScriptMessageHandler {
             }
             if b["kofi"] != nil { openTipJar("overlay") }
             if b["updateNews"] != nil { NSWorkspace.shared.open(Updater.news) }
+            if b["updateFix"] != nil { hide(after: 0); Atticus.settings.open(tab: "about") }
             if b["updateBox"] != nil { hide(after: 0); Atticus.settings.open(tab: "box") }
             if b["updateReady"] != nil { hide(after: 0); Atticus.settings.open(tab: "general") }
             if b["replace"] != nil, !busy { applyReplacement() }
@@ -5538,11 +5543,11 @@ final class App: NSObject, WKScriptMessageHandler {
             }
             if let on = b["autoMinimize"] as? Bool { Atticus.settings.apply("autoMinimize", on); Atticus.settings.push() }
             if b["ready"] != nil {
-                pageReady = true
+                let again = pageReady; pageReady = true
                 js("autoMinimize", Prefs.bool("autoMinimize")); js("tiny", !Prefs.bool("fullFold"))
                 for (call, arg) in pendingPage { js(call, arg) }
                 pendingPage.removeAll()
-                js("visible", panel.isVisible); if panel.isVisible && !pillOn { let n = Updater.takeNotice(); js("updated", n); if !n.isEmpty && !Prefs.bool("keepReady") { js("readyNote") } }; js("size", Prefs.num("boxH")); agentsUI.send(["action":"chats"]); if Prefs.bool("tips") && !Prefs.bool("pointCoached") { js("pointCoach") } }
+                js("visible", panel.isVisible); if panel.isVisible && !pillOn { showUpdateNotice() }; js("size", Prefs.num("boxH")); if again { pageBack() }; agentsUI.send(["action":"chats"]); if Prefs.bool("tips") && !Prefs.bool("pointCoached") { js("pointCoach") } }
             if b["safe"] != nil { Prefs.set("safe", true); js("mode", true); Atticus.settings.push() }
             if let m = b["model"] as? String {   // picked in the box: the same setting Settings shows; a worker warmed on the old model goes
                 Atticus.settings.apply(Prefs.str("apiBase").isEmpty || Prefs.str("client") == "codex" ? "routing" : "apiModel", m); Atticus.settings.push()
@@ -5587,6 +5592,18 @@ final class App: NSObject, WKScriptMessageHandler {
         if drawing.active && !stuck && !dragging { avoidDrawing() }   // grew onto a mark; a box the user placed waits for the next step
     }
 
+    func pageBack() {   // the page died and loaded again: the new one has no turn to put an answer in, so the ask on screen goes back first
+        js("mode", Prefs.bool("safe") || !Prefs.bool("accessBadge")); js("models", modelChoices()); js("agentCount", agentsUI.badge)
+        if dictating { js("listen", "dict"); if !engine.isRunning { js("finishing", "") }; return }
+        if talkActive { js("talk", true); talkControls() }
+        let hearing = engine.isRunning && !quietFollowUp
+        guard hearing || busy || (panel.isVisible && !answer.isEmpty) else { return }
+        js("listen", !hearing); js("words", hearing ? text : asked)
+        if hearing { return }
+        if !busy { js("line", answer); return }
+        js("think")
+        if !askFile.isEmpty, let (call, value) = askCard { js(call, value) }
+    }
     func js(_ call: String, _ arg: Any? = nil) {
         if !pageReady {
             if call != "level" { pendingPage.append((call, arg)) }
@@ -5632,10 +5649,14 @@ final class App: NSObject, WKScriptMessageHandler {
         let pick = Prefs.str("apiModel").isEmpty ? serverModels.first ?? "" : Prefs.str("apiModel")
         return ["list": serverModels.isEmpty ? [pick].filter { !$0.isEmpty } : serverModels, "pick": pick]
     }
+    func showUpdateNotice() {
+        let n = Updater.takeNotice(); js("updated", n)
+        if !n.isEmpty { if !Prefs.bool("keepReady") { js("readyNote") } } else if Updater.takeStuck() { js("updateStuck") }
+    }
     func show() {
         if foldPreviewing && !previewShowing { foldPreviewing = false; if !previewOverOpen { panel.orderOut(nil); tiny = false }; js("foldPreview", false) }   // a real show takes the box from Settings' preview: it opens as from hidden (or stays where it was open), the page back to its own fold
         gen += 1; js("visible", true); js("mode", Prefs.bool("safe") || !Prefs.bool("accessBadge")); js("models", modelChoices())
-        if pageReady && !panel.isVisible && !pillOn && !previewShowing { let n = Updater.takeNotice(); js("updated", n); if !n.isEmpty && !Prefs.bool("keepReady") { js("readyNote") } }   // a Settings preview keeps the notice for the real box
+        if pageReady && !panel.isVisible && !pillOn && !previewShowing { showUpdateNotice() }   // a Settings preview keeps the notice for the real box
         startFollowingPointerScreen()
         if panel.isVisible {   // still up: stay where the user dragged it
             Motion.run(Motion.base) { panel.animator().alphaValue = 1 }
@@ -7145,7 +7166,8 @@ final class App: NSObject, WKScriptMessageHandler {
                         guard (3...6).contains(p.count) else { continue }
                         self.retryOffer = p.count >= 5 && p[4] == "retry"
                         self.askNeed = p.count == 6 && !self.retryOffer ? (try? JSONSerialization.jsonObject(with:Data(p[5].utf8))) as? [String:Any] ?? [:] : [:]
-                        self.askFile = p[2]; self.show(); self.js("ask", [p[0], p[1], self.retryOffer ? "retry" : "", self.retryOffer && p.count == 6 ? p[5] : ""]); continue
+                        let card = [p[0], p[1], self.retryOffer ? "retry" : "", self.retryOffer && p.count == 6 ? p[5] : ""]
+                        self.askFile = p[2]; self.askCard = ("ask", card); self.show(); self.js("ask", card); continue
                     }
                     if line.hasPrefix("⚙ ") {   // "⚙ <key> <true|false>": the AI flips one of Atticus's switches; never pause, and Safe mode only on
                         let p = line.split(separator: " ").map(String.init)
@@ -7154,7 +7176,7 @@ final class App: NSObject, WKScriptMessageHandler {
                         continue
                     }
                     if line.hasPrefix("◇ "), let j = try? JSONSerialization.jsonObject(with: Data(line.dropFirst(2).utf8)) as? [String: Any] {   // "which one?": the choices card
-                        self.retryOffer = true; self.askNeed = ["pick": true]; self.askFile = j["a"] as? String ?? ""; self.show(); self.js("pick", j); continue
+                        self.retryOffer = true; self.askNeed = ["pick": true]; self.askFile = j["a"] as? String ?? ""; self.askCard = ("pick", j); self.show(); self.js("pick", j); continue
                     }
                     if line.hasPrefix("▤ ") { self.showAgent = String(line.dropFirst(2)); continue }
                     if line.hasPrefix("▥ ") { agentsUI.openView(String(line.dropFirst(2))); continue }
@@ -7247,7 +7269,7 @@ final class App: NSObject, WKScriptMessageHandler {
         let point = pointContext, drawn = drawing.summary
         pointContext = nil; unpoint(false)
         if point != nil { js("point", false) }   // the mark went with this ask (its picture is in the bubble): the chip must not wait for the next one
-        drawing.clearInput(); drawing.deselect(); mini.reset(); if !busy && !engine.isRunning { noteHidden() }; busy = true; agentMoveFile = ""; answer = ""; showAgent = ""; try? FileManager.default.removeItem(atPath: focusFile)
+        drawing.clearInput(); drawing.deselect(); mini.reset(); if !busy && !engine.isRunning { noteHidden() }; busy = true; agentMoveFile = ""; answer = ""; asked = t; showAgent = ""; try? FileManager.default.removeItem(atPath: focusFile)
         if !speculative { js("think"); js("line", "· Waiting for the answer…") }
         let preset = rewritePreset, retry = rewriteRetry, full = rewriteFull
         rewritePreset = nil; rewriteRetry = false; rewriteFull = false
@@ -8608,9 +8630,9 @@ enum Updater {
     static let src = Bundle.main.object(forInfoDictionaryKey: "AtticusSource") as? String ?? ""
     static let managedByNix = src.hasPrefix("/nix/store/")
     static var status = "", checking = false, awaitingRestart = false, repair = ""
-    static func sh(_ script: String) -> (code: Int32, out: String) {
+    static func sh(_ script: String, _ mode: String) -> (code: Int32, out: String) {
         let p = Process(), o = Pipe()
-        p.executableURL = URL(fileURLWithPath: "/bin/zsh"); p.arguments = ["-c", script, src]; p.standardOutput = o; p.standardError = o
+        p.executableURL = URL(fileURLWithPath: "/bin/zsh"); p.arguments = ["-c", script, src, mode]; p.standardOutput = o; p.standardError = o
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"; env["ATTICUS_NO_RESTART"] = "1"; env["GIT_TERMINAL_PROMPT"] = "0"; p.environment = env
         try? p.run(); p.waitUntilExit()
@@ -8642,7 +8664,7 @@ enum Updater {
         UserDefaults.standard.removeObject(forKey: "updateNotice")
         return Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? version
     }
-    static func check(_ done: @escaping () -> Void = {}) {
+    static func check(reinstall: Bool = false, _ done: @escaping () -> Void = {}) {
         if managedByNix { status = "Run nix profile upgrade or nix run again."; done(); return }
         if src.isEmpty || ProcessInfo.processInfo.environment["ATTICUS_DIR"] != nil { status = "Preview build"; done(); return }
         guard !checking else { done(); return }
@@ -8651,45 +8673,81 @@ enum Updater {
         status = "Checking…"; done()
         DispatchQueue.global().async {
             let r = sh(#"""
-                cd "$0" 2>/dev/null || exit 3
-                pending=$(git rev-parse --git-path atticus-update-pending) || exit 3
-                [ -z "$(git status --porcelain --untracked-files=no)" ] || exit 5
-                git fetch -q 2>/dev/null || exit 4
-                # A failed build leaves HEAD ahead of the installed app; retry it on the next check.
-                if [ ! -f "$pending" ]; then
-                    git merge-base --is-ancestor '@{u}' HEAD 2>/dev/null && exit 0
+                build() { ./build.sh; }
+                if [ "$1" = reinstall ]; then   # the same line people paste in Terminal
+                    installer=$(curl -fsSL -m 60 https://raw.githubusercontent.com/SaarthurR/atticus-mac/main/install.sh 2>/dev/null) && [ -n "$installer" ] || exit 4
+                    build() { cd "$HOME" && /bin/bash -c "$installer"; }
+                else
+                    cd "$0" 2>/dev/null || { echo missing; exit 3; }
+                    git --version >/dev/null 2>&1 || { echo prepare tools; exit 6; }   # Apple's git needs its command line tools, which a macOS upgrade can remove
+                    pending=$(git rev-parse --git-path atticus-update-pending 2>/dev/null) || { echo notclone; exit 3; }
+                    [ -z "$(git status --porcelain --untracked-files=no)" ] || exit 5
+                    why=$(LC_ALL=C git fetch -q 2>&1) || {
+                        case $why in *"unable to access"*|*"Could not resolve"*|*"timed out"*) ;; *) echo remote;; esac
+                        exit 4
+                    }
+                    # A failed build leaves HEAD ahead of the installed app; retry it on the next check.
+                    if [ ! -f "$pending" ]; then
+                        git merge-base --is-ancestor '@{u}' HEAD 2>/dev/null && exit 0
+                    fi
+                    why=$(LC_ALL=C git merge -q --ff-only '@{u}' 2>&1) || {
+                        case $why in
+                            *"untracked working tree files"*) echo untracked;; *"No space left"*) echo disk;;
+                            *"fast-forward"*) echo diverged;; *upstream*|*"not something we can merge"*) echo upstream;;
+                        esac
+                        exit 7
+                    }
+                    { git rev-parse HEAD > "$pending"; } 2>/dev/null || { echo pending; exit 6; }
                 fi
-                git merge -q --ff-only '@{u}' >/dev/null 2>&1 || exit 7
-                { git rev-parse HEAD > "$pending"; } 2>/dev/null || { echo pending; exit 6; }
                 { mkdir -p "$HOME/.config/atticus" && : > "$HOME/.config/atticus/update-build.log"; } 2>/dev/null || { echo log; exit 6; }
-                ./build.sh > "$HOME/.config/atticus/update-build.log" 2>&1 || {
+                build > "$HOME/.config/atticus/update-build.log" 2>&1 || {
                     case $? in
-                        60) echo prepare;; 61) echo compile;; 62) echo sign;;
-                        63) echo install;; 64) echo package;; *) echo unknown;;
+                        4) exit 4;; 60) step=prepare;; 61) step=compile;; 62) step=sign;;
+                        63) step=install;; 64) step=package;; *) step=unknown;;
                     esac
+                    echo $step $(sed -n 's/^Atticus build failed: //p' "$HOME/.config/atticus/update-build.log" | tail -1)
                     exit 6
                 }
-                rm -f "$pending"
+                [ -z "$pending" ] || rm -f "$pending"
                 exit 10
-                """#)
+                """#, reinstall ? "reinstall" : "check")
             DispatchQueue.main.async {
                 checking = false
-                status = [0: "Up to date", 3: "Source folder not found. Reinstall Atticus to restore updates.", 4: "Offline. Will try again automatically.",
+                status = [0: "Up to date", 3: reinstallNote, 4: "Offline. Will try again automatically.",
                           5: "Skipped: the source folder has local changes. Commit or move your edits, then check again.", 6: "Update downloaded, but the build failed. Your current app is still running.",
                           7: "The source history changed. Your current app is still running; check the source folder.",
                           10: "Updated. Restarting when you’re not using it…"][r.code] ?? "Update failed. Your current app is still running."
                 repair = [3, 5, 7].contains(r.code) ? "Open Source Folder" : [0, 10].contains(r.code) ? "" : "Retry"
+                if [5, 7].contains(r.code), src == NSHomeDirectory() + "/.atticus" { status = reinstallNote }   // the installer's own folder, not a clone someone works in
+                if [6, 7].contains(r.code), let help = buildHelp[lastWords(r.out).last ?? ""] { status = help; repair = "Retry" }
+                if reinstall, r.code == 4 { status = "Couldn’t download Atticus. Check your internet connection, then try again." }
+                if status == reinstallNote || (reinstall && r.code != 10) { repair = "Reinstall" }
                 if r.code == 10 { awaitingRestart = true }
-                if ![0, 4, 5, 10].contains(r.code) { telemetry(["error", "native", failureStage(r.code, r.out)]) }   // offline and local edits are the user's state
+                if r.code != 4 { UserDefaults.standard.set([0, 10].contains(r.code) ? 0 : failures + 1, forKey: "updateFailures") }
+                if ![0, 10].contains(r.code), failureStage(r.code, r.out) != "update_4" { telemetry(["error", "native", failureStage(r.code, r.out)]) }   // plain offline is not a failure
                 done(); settings.push()
                 if r.code == 10 { restartWhenIdle() }
             }
         }
     }
+    static let reinstallNote = "Atticus can’t update from its source folder anymore. Reinstall to get updates again. Your settings and memory stay."
+    static let buildHelp = [
+        "tools": "The update needs Apple’s command line tools. Run xcode-select --install in Terminal, then retry.",
+        "sdk": "Apple’s command line tools don’t match this Mac. Update them in System Settings → General → Software Update, then retry.",
+        "license": "The update needs Xcode’s license accepted. Open Xcode once, then retry.",
+        "disk": "This Mac has no room for the update. Free some space, then retry."]
+    static var failures: Int { UserDefaults.standard.integer(forKey: "updateFailures") }
+    static func takeStuck(_ now: Date = Date()) -> Bool {   // the box says so once a week: only a reinstall helps, or three checks in a row failed
+        let d = UserDefaults.standard
+        guard tracked, !checking, !awaitingRestart, repair == "Reinstall" || failures >= 3,
+              now.timeIntervalSince1970 - d.double(forKey: "updateStuckShown") > 7 * 86400 else { return false }
+        d.set(now.timeIntervalSince1970, forKey: "updateStuckShown"); return true
+    }
+    // The last line only: zsh -c runs ~/.zshenv first, and its output shares the pipe.
+    static func lastWords(_ output: String) -> [String] { (output.split(whereSeparator: \.isNewline).last ?? "").split(separator: " ").map(String.init) }
     static func failureStage(_ code: Int32, _ output: String) -> String {
-        guard code == 6 else { return "update_\(code)" }
-        // The step is the last line: zsh -c runs ~/.zshenv first, and its output shares the pipe.
-        let step = output.split(whereSeparator: \.isNewline).last.map(String.init) ?? ""
+        let step = lastWords(output).first ?? ""
+        guard code == 6 else { return "update_\(code)" + ([3: ["missing", "notclone"], 4: ["remote"], 7: ["untracked", "diverged", "upstream", "disk"]][code]?.contains(step) == true ? "_" + step : "") }
         return "update_6_" + (["prepare", "compile", "package", "sign", "install", "pending", "log"].contains(step) ? step : "unknown")
     }
     static func restartWhenIdle() {
@@ -8774,7 +8832,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
     @discardableResult func add(_ m: NSMenu, _ t: String, _ a: Selector?, _ k: String, _ symbol: String) -> NSMenuItem {
         let i = NSMenuItem(title: Self.localized(t), action: a, keyEquivalent: k); i.target = self
         i.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 13, weight: .regular))   // a point size keeps wide symbols' shape
-        #if compiler(>=6.4)   // Swift 6.4 ships with the macOS 27 SDK; older SDKs lack preferredImageVisibility
+        #if compiler(>=6.4) && !ATTICUS_OLD_SDK   // Swift 6.4 ships with the macOS 27 SDK; older SDKs lack preferredImageVisibility, and build.sh retries without it
         if #available(macOS 27.0, *) { i.preferredImageVisibility = .visible }   // macOS 27 hides menu symbols by default
         #endif
         m.addItem(i); return i
@@ -8971,7 +9029,8 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
         }
     }
 
-    func webViewWebContentProcessDidTerminate(_ v: WKWebView) { PageErrors.shared.webViewWebContentProcessDidTerminate(v) }
+    @objc(_webView:webContentProcessDidTerminateWithReason:) func died(_ v: WKWebView, reason: Int) { PageErrors.shared.died(v, reason: reason) }
+    func webViewWebContentProcessDidTerminate(_ v: WKWebView) { died(v, reason: -1) }
     func webView(_ v: WKWebView, didFinish n: WKNavigation!) { push(); refresh(); DispatchQueue.global().async { [weak self] in self?.send("perms", Onboarding.perms()) }; if !tab.isEmpty { js("st.tab('\(tab)')"); tab = "" }; if let r = revealing { send("reveal", r); revealing = nil } }
 
     func send(_ call: String, _ v: Any) {
@@ -9310,6 +9369,7 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
             guard let say = b["say"] as? String else { return }
             DispatchQueue.global().async { [weak self] in self?.helper(["--unlearn", say]); DispatchQueue.main.async { self?.refresh() } }
         case "checkUpdate": Updater.check { [weak self] in self?.push() }
+        case "reinstall": Updater.check(reinstall: true) { [weak self] in self?.push() }
         case "updateSource":
             NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: FileManager.default.fileExists(atPath: Updater.src) ? Updater.src : (Updater.src as NSString).deletingLastPathComponent)
             Updater.repair = ""; push()
@@ -10781,7 +10841,7 @@ enum Hands {
             if role == "AXWebArea", let url = attribute(item, "AXURL") { let s = (url as? URL)?.absoluteString ?? (url as? String ?? ""); if s.hasPrefix("http") { m.page = mask(s) } }
             if role == "AXWebArea", deferring { later.append((item, path, clip)); visited.removeLast(); continue }
             if let focused, CFEqual(focused, item) { m.focused = mask(label.isEmpty ? role : label); m.focusIdentity = "\(role):\(path):\(array(bounds))" }
-            if role == "AXScrollArea", let bar = element(item, kAXVerticalScrollBarAttribute), let n = attribute(bar, kAXValueAttribute) as? NSNumber { m.scroll.append(n.doubleValue) }
+            if role == "AXScrollArea", let bar = element(item, kAXVerticalScrollBarAttribute), let n = attribute(bar, kAXValueAttribute) as? NSNumber, n.doubleValue.isFinite { m.scroll.append(n.doubleValue) }   // an app with nothing to scroll can answer 0/0
             if ["AXStaticText", "AXHeading"].contains(role) {
                 let text = mask(label.isEmpty ? value : label)
                 if !text.isEmpty && !m.texts.contains(text) && m.texts.count < 40 { m.texts.append(text) }
@@ -10844,7 +10904,7 @@ enum Hands {
         guard matches(text,#"^\s*(?:\d+:)?-?[\d.]+\s*,\s*-?[\d.]+\s*$"#) else { return nil }
         let pieces = text.split(separator: ":", omittingEmptySubsequences: false), pair = pieces.last!.split(separator: ",", omittingEmptySubsequences: false)
         guard pair.count == 2 else { return nil }
-        guard let x = Double(pair[0]), let y = Double(pair[1]), x.isFinite, y.isFinite else { throw Failure("Invalid coordinates.") }
+        guard let x = Double(pair[0]), let y = Double(pair[1]), abs(x) < 1_000_000, abs(y) < 1_000_000 else { throw Failure("Invalid coordinates.") }
         if pieces.count == 1 { return CGPoint(x: x, y: y) }
         guard pieces.count == 2, let n = Int(pieces[0]), NSScreen.screens.indices.contains(n - 1) else { throw Failure("No such screen.") }
         let screen = NSScreen.screens[n - 1], id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? CGMainDisplayID(), r = CGDisplayBounds(id)
@@ -11898,6 +11958,7 @@ enum Hands {
         // A 2:x,y spot on a 1920-wide display at x=1470 is the external monitor in Saarth's Oct 21 case: 602,397 -> global 2373,595.
         precondition(picturePoint(602, 397, in: CGRect(x: 1470, y: 0, width: 1920, height: 1080)) == CGPoint(x: 2373, y: 595.5))
         precondition(picturePoint(0, 0, in: CGRect(x: 0, y: 0, width: 1280, height: 800)) == .zero && picturePoint(640, 400, in: CGRect(x: 0, y: 0, width: 1280, height: 800)) == CGPoint(x: 640, y: 400))
+        for far in ["99999999999999999999,5", "5,-99999999999999999999"] { do { _ = try point(far); preconditionFailure("Accepted a point no screen has") } catch {} }
         for args in [["click","Export","--yes"],["press","cmd+q","0"],["type","Name","text","force"],["wait","nan"]] { do { try validate(args); preconditionFailure("Accepted invalid hands args") } catch {} }
     }
 }
@@ -11976,11 +12037,12 @@ if CommandLine.arguments.dropFirst() == ["--draw-target"] {
         return ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value
     }
     let unique = pids.reduce(into: [Int32](), { if !$0.contains($1) { $0.append($1) } })
-    if let target = unique.lazy.compactMap({ pid -> [String:Any]? in
-        guard let app = NSRunningApplication(processIdentifier:pid), !Hands.isAtticus(app) else { return nil }
-        return MiniScreen.windowTarget(app,screen:screen,windows:windows)
-    }).first,
-       let data = try? JSONSerialization.data(withJSONObject:target) { print(String(decoding:data,as:UTF8.self)) }
+    for pid in unique {
+        guard let app = NSRunningApplication(processIdentifier:pid), !Hands.isAtticus(app),
+              let target = MiniScreen.windowTarget(app,screen:screen,windows:windows) else { continue }
+        if let data = try? JSONSerialization.data(withJSONObject:target) { print(String(decoding:data,as:UTF8.self)) }
+        break
+    }
     exit(0)
 }
 if CommandLine.arguments.count >= 3, ["--window-target","--target-app"].contains(CommandLine.arguments[1]) {

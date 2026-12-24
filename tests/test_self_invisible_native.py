@@ -111,7 +111,9 @@ class SelfInvisibleTests(unittest.TestCase):
         self.assertIn('Page button TAG', seen); self.assertNotIn('COVER', seen)
         target = json.loads(next((l for l in self.run_app('--draw-target').splitlines() if l.startswith('{')), '{}'))
         self.assertEqual(target.get('app'), 'FixturePage')
-        r = subprocess.run([sys.executable, '-c', 'import atticus; atticus.osa = lambda *a, **k: ""; print(atticus.front()[0])'], cwd=ROOT, env=self.env, capture_output=True, text=True, timeout=30)
+        unhurried_front = ('import atticus, subprocess; run = subprocess.run; subprocess.run = lambda *a, **k: run(*a, **{**k, "timeout": 20}); '
+                           'atticus.osa = lambda *a, **k: ""; print(atticus.front()[0])')
+        r = subprocess.run([sys.executable, '-c', unhurried_front], cwd=ROOT, env=self.env, capture_output=True, text=True, timeout=30)
         self.assertEqual(r.stdout.strip(), 'FixturePage', r.stderr[-2000:])
 
     def test_pictures_leave_out_atticus_windows(self):

@@ -1,0 +1,42 @@
+name: Mac by hand
+# One Apple silicon Mac for unfinished work, which must not reach the public repository. It costs about a tenth of the
+# free Mac time each month per 20 minutes, so it only ever starts by hand. How to start it: docs/DEVELOPING.md
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch or commit to use
+        required: true
+      tests:
+        description: Tests to run, separated by spaces, such as tests.test_updater
+        default: ''
+      build:
+        description: Also build and sign the whole app
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: mac-by-hand-${{ inputs.branch }}
+  cancel-in-progress: true
+jobs:
+  mac:
+    name: Mac by hand (${{ inputs.branch }})
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+          persist-credentials: false
+      - name: Check that Atticus.swift compiles
+        run: swiftc --version; swiftc -typecheck -target arm64-apple-macos26.0 Atticus.swift
+      - name: Run the tests asked for
+        if: inputs.tests != ''
+        env:
+          ATTICUS_VM: 1
+          TESTS: ${{ inputs.tests }}
+        run: .github/mac-setup.sh && python3 -m tests.parallel --serial $TESTS
+      - name: Build the app the way an update does
+        if: inputs.build && !cancelled()
+        run: .github/build-mac.sh

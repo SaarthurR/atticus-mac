@@ -64,7 +64,6 @@ final class OnboardingStub {
 }   // setup asks: what Allow opened
 let onboarding=OnboardingStub()
 enum Onboarding{static var on=false;static func granted(_ need:String,app:String)->Bool{on}}
-enum Updater{static func takeNotice()->String{""}}
 final class EngineStub{var isRunning=false}
 final class AppStub{
  let web=WKWebView()
@@ -76,6 +75,7 @@ final class AppStub{
  var defaultWanted=false,defaultObservers:[NSObjectProtocol]=[]
  func js(_ call:String,_ data:Any?=nil){calls.append(call)}
  func modelChoices()->[String:Any]{[:]}
+ func showUpdateNotice(){}
  func frame(_ f:NSRect,on target:NSScreen?=nil,animate:Bool=false){panel.setFrame(f,display:true)}
  func cue(_ name:String){};func sound(_ name:String,_ v:Float){};func startFollowingPointerScreen(){}
  func hide(after:Double){};func gone(){panel.orderOut(nil)}

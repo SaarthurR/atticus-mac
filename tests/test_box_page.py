@@ -234,6 +234,20 @@ return out;
         self.assertTrue(r['cleared'])
         self.assertEqual([p for p in got['posts'] if isinstance(p, dict) and p.get('updateBox')], [{'updateBox': True}])
 
+    def test_stuck_update_note_replaces_the_news_line_and_opens_settings(self):
+        got = self.render(r'''
+const line = document.getElementById('updated-stuck'), news = document.querySelector('.updated-line'), out = {};
+ui.listen(); ui.words('Hello'); ui.line('✓ Ready.'); ui.updated('2.1.8'); out.before = line.hidden;
+ui.updated(''); ui.updateStuck(); out.shown = !!line.offsetParent && news.offsetParent === null;
+document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).forEach(a => a.finish());
+const r = line.getBoundingClientRect(); ui.tap([r.x + r.width / 2, r.y + r.height / 2]);
+ui.updated(''); out.cleared = line.offsetParent === null;
+ui.updated('2.1.9'); out.news = line.hidden && !!news.offsetParent;
+return out;
+''')
+        self.assertEqual(got['result'], {'before': True, 'shown': True, 'cleared': True, 'news': True})
+        self.assertEqual([p for p in got['posts'] if isinstance(p, dict) and p.get('updateFix')], [{'updateFix': True}])
+
     def test_release_tip_follows_available_chats_and_clears_with_notice(self):
         got = self.render(r"""
 const tip = document.getElementById('updated-tip');

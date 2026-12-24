@@ -21,7 +21,8 @@ import AVFoundation
 import ScreenCaptureKit
 
 enum Prefs { static func str(_ key: String) -> String { "back" } }
-enum Apps { static let allowed: Set<String> = [] }
+// The activation test runs only where System Events may be asked, so its app is allowed to ask, as after the user says yes.
+enum Apps { static let allowed: Set<String> = ["cover", "activation"].contains(CommandLine.arguments[1]) ? ["com.apple.systemevents"] : [] }
 __NATIVE__
 let app = NSApplication.shared; app.setActivationPolicy(.accessory)
 let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Atticus isolated window fixtures")
@@ -50,6 +51,12 @@ if mode == "cover" {
     print("READY");fflush(stdout);app.run()
 }
 if mode == "activation" {
+    // Activation is asynchronous, so wait up to 2 s for it; the test needs the reason in words, and -O drops a precondition's.
+    func check(_ what: String, _ test: () -> Bool) {
+        let end = Date().addingTimeInterval(2)
+        while !test() && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        if !test() { print(what); exit(1) }
+    }
     let target=NSWindow(contentRect:NSRect(x:40,y:40,width:600,height:375),styleMask:[.titled],backing:.buffered,defer:false)
     let other=NSWindow(contentRect:NSRect(x:40,y:40,width:600,height:375),styleMask:[.titled],backing:.buffered,defer:false)   // same frame: only the window number tells them apart
     target.title="Atticus exact activation target";other.title="Atticus other activation window"
@@ -60,15 +67,17 @@ if mode == "activation" {
     DispatchQueue.main.asyncAfter(deadline:.now()+0.3) {
         let coverPID=Int32(CommandLine.arguments[2])!
         MiniScreen.activate(coverPID)
-        precondition(NSWorkspace.shared.frontmostApplication?.processIdentifier == coverPID,"Cover did not activate")
+        check("Cover did not activate") { NSWorkspace.shared.frontmostApplication?.processIdentifier == coverPID }
+        let asking = Process(); asking.executableURL = URL(fileURLWithPath:"/bin/sh")   // System Events may still be bringing the cover forward: a click before that lands is undone by it
+        asking.arguments = ["-c","for i in $(seq 40); do pgrep -P \(pid) osascript >/dev/null || exit 0; sleep 0.05; done"]; try! asking.run(); asking.waitUntilExit()
         mini.open()
         DispatchQueue.main.asyncAfter(deadline:.now()+0.3) {
-            precondition(NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,"Mini click did not activate its running process")
-            if AXIsProcessTrusted() { precondition(app.orderedWindows.first === target,"Mini click raised the wrong window") }
+            check("Mini click did not activate its running process") { NSWorkspace.shared.frontmostApplication?.processIdentifier == pid }
+            if AXIsProcessTrusted() { check("Mini click raised the wrong window") { app.orderedWindows.first === target } }
             let key = app.keyWindow === target
-            precondition(app.keyWindow !== other,"Mini click keyed a different window at the same frame")
+            if app.keyWindow === other { print("Mini click keyed a different window at the same frame"); exit(1) }
             MiniScreen.activate(coverPID)
-            precondition(NSWorkspace.shared.frontmostApplication?.processIdentifier == coverPID,"Guard did not restore the working app")
+            check("Guard did not restore the working app") { NSWorkspace.shared.frontmostApplication?.processIdentifier == coverPID }
             print("background process activation, mini handoff and focus restoration ok; AX trusted: \(AXIsProcessTrusted()); exact window key: \(key)");exit(0)
         }
     }
@@ -265,7 +274,8 @@ func axWindowNumber(_ element: AXUIElement) -> NSNumber? { NSNumber(value:42) }
         body_at=swift.index('        drawingReply = !dictate',start_at)
         start='    func start() { let dictate = false\n'+swift[body_at:swift.index('        guard !Prefs.bool("paused")',body_at)]+'    }\n'
         starter='''enum Prefs { static func bool(_ name:String)->Bool { false }; static func str(_ name:String)->String { "back" } }
-enum Apps { static let allowed: Set<String> = [] }
+// The activation test runs only where System Events may be asked, so its app is allowed to ask, as after the user says yes.
+enum Apps { static let allowed: Set<String> = ["cover", "activation"].contains(CommandLine.arguments[1]) ? ["com.apple.systemevents"] : [] }
 final class EngineStub { var isRunning=false }
 final class PanelStub { var isVisible=false }
 final class DrawingStub { var active=false,hasInput=false,clears=0;func clear() {clears += 1;active=false;hasInput=false};func stopVoice() {} }

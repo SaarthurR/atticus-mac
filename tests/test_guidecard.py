@@ -395,7 +395,7 @@ let dx = (tip.x-ellipse.midX)/(ellipse.width/2), dy = (tip.y-ellipse.midY)/(elli
 precondition(abs(dx*dx+dy*dy-1) < 0.0001,"Diagonal arrow stopped at the ellipse bounding box instead of its ink")
 let caption = connected.layer!.sublayers!.flatMap { $0.sublayers ?? [$0] }.compactMap { $0 as? CATextLayer }.first!
 precondition((caption.string as? NSAttributedString)?.string == "Search","Color style leaked into label text")
-for area in [CGRect(x:0,y:32,width:1440,height:800),CGRect(x:-1920,y:-180,width:1920,height:1000)] {
+for area in [CGRect(x:0,y:32,width:1440,height:800),CGRect(x:-1960,y:-180,width:1920,height:1000)] {   // its right edge must lie off the real screen, however tall that is
     for x in [area.minX,area.midX,area.maxX] {
         for y in [area.minY,area.midY,area.maxY] {
             let shapes = [DrawingShape(kind:"circle",rect:[x-15,y-15,30,30]),DrawingShape(kind:"pointer",at:[x,y]),DrawingShape(kind:"arrow",points:[[x-20,y-20],[x+20,y+20]])]

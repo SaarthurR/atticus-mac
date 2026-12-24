@@ -529,14 +529,14 @@
   }
   #updated { margin-top: 8px; color: var(--fg2); font: 11px -apple-system, system-ui, sans-serif; }
   #updated button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
-  #updated-box:not([hidden]), #updated-ready:not([hidden]) { display: block; margin-top: 2px; text-align: left; text-decoration: none; }
+  #updated-box:not([hidden]), #updated-ready:not([hidden]), #updated-stuck:not([hidden]) { display: block; margin-top: 2px; text-align: left; text-decoration: none; }
   #updated-tip:not([hidden]) { display:block; margin-top:4px; line-height:1.4; }
   body.dictate #updated { display: none; }
 </style></head>
 <body>
 <div id="card">
   <div id="head"><canvas id="orb"></canvas><div id="status" role="status"></div><button id="agents-pill" hidden><i></i><span></span></button><div id="mode" role="button" tabindex="0" title="Full access is on. Click to turn it off.">Full access</div><button id="chats" title="Chats" aria-label="Chats" aria-expanded="false" aria-controls="history" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 4v4h4M3 8a7.25 7.25 0 1 1 .6 5.4M10 6v4l2.8 1.7"/></svg></button><button id="fold" title="Minimize answer" aria-label="Minimize answer" aria-expanded="true"><svg viewBox="0 0 16 16"><path d="M3.5 8h9"/></svg></button><div id="x"><svg viewBox="0 0 10 10"><path d="M1 1L9 9M9 1L1 9"/></svg></div></div>
-  <div id="updated" role="status" hidden><span></span> · <button type="button">What’s new</button><span id="updated-tip" hidden></span><button type="button" id="updated-box" hidden>Boxes now minimize to a small circle. To keep the bar, turn on More info when minimized in Settings → Box &amp; Display.</button><button type="button" id="updated-ready" hidden>Asks can start faster: turn on Keep Claude ready in Settings → General.</button></div>
+  <div id="updated" role="status" hidden><div class="updated-line"><span></span> · <button type="button">What’s new</button></div><button type="button" id="updated-stuck" hidden>Atticus can’t update itself. Fix it in Settings → About &amp; Updates.</button><span id="updated-tip" hidden></span><button type="button" id="updated-box" hidden>Boxes now minimize to a small circle. To keep the bar, turn on More info when minimized in Settings → Box &amp; Display.</button><button type="button" id="updated-ready" hidden>Asks can start faster: turn on Keep Claude ready in Settings → General.</button></div>
   <div id="talkBar" role="group" aria-label="Talk controls" hidden>
     <button class="talk-control" id="talkMic" aria-label="Mute microphone" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/><path class="slash" d="M3 3l18 18"/></svg></button>
     <button class="talk-control" id="talkVoice" aria-label="Read answers aloud"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3z"/><path class="sound" d="M16.5 9q3 3 0 6M19 6q6 6 0 12"/><path class="slash" d="M17 10l5 5m0-5-5 5"/></svg></button>
@@ -1212,6 +1212,7 @@
   };
   $('updated-box').onclick = () => post({ updateBox: true });
   $('updated-ready').onclick = () => post({ updateReady: true });
+  $('updated-stuck').onclick = () => post({ updateFix: true });
   window.ui = {
     talk(on) {
       $('dictwave').setAttribute('aria-label', on ? 'Talk' : 'Listening');
@@ -1235,7 +1236,8 @@
       }
       window.ui.stopped(hearing ? '' : 'Interrupted');
     },
-    updated(version) { $('updated').hidden = !version; $('updated').querySelector('span').textContent = version ? copyText('Updated to {0}', version) : ''; $('updated-box').hidden = version !== '2.1.0'; $('updated-ready').hidden = true; $('updated-tip').hidden = version !== '2.1.6'; updateTip(); fit(false); },
+    updated(version) { $('updated').hidden = !version; $('updated').querySelector('.updated-line').hidden = false; $('updated-stuck').hidden = true; $('updated').querySelector('span').textContent = version ? copyText('Updated to {0}', version) : ''; $('updated-box').hidden = version !== '2.1.0'; $('updated-ready').hidden = true; $('updated-tip').hidden = version !== '2.1.6'; updateTip(); fit(false); },
+    updateStuck() { $('updated').hidden = $('updated-stuck').hidden = false; $('updated').querySelector('.updated-line').hidden = true; fit(false); },
     readyNote() { if (!$('updated-tip').hidden) return; $('updated-ready').hidden = false; fit(false); },
     autoMinimize(on) { autoMinimize = !!on; },
     tiny(on) {

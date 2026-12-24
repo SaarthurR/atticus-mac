@@ -236,6 +236,7 @@ signal(SIGTERM) {{ _ in exit(0) }}; app.run()
         self.watch('ATTICUS GRID')
         if not self.open: self.helper('--hands', 'click', self.cell(4, 4)); time.sleep(1)
         path, out, _ = self.front()
+        self.assertIn('painted where it sits', out)   # else the picture knows no window, and its spots cannot follow one
         target = next((r, k) for r, k in self.frontier())
         spot = self.cell(*target)
         before = dict(self.seen['game']); self.cmds.append('move 60 40'); self.settle_window(before)

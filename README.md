@@ -98,7 +98,7 @@ Speech is turned into text on your Mac, and audio never leaves it. Anonymous usa
 
 ## 🤝 Contributing
 
-Clone the repo and run `./build.sh` after each change. Tests: `python3 atticus.py --selftest` and `python3 -m unittest discover -s tests -v`, with a scratch `ATTICUS_DIR`. Keep personal settings, credentials and runtime state out of commits.
+Clone the repo and run `./build.sh` after each change. [How changes are checked and released](docs/DEVELOPING.md). Tests: `python3 atticus.py --selftest` and `python3 -m unittest discover -s tests -v`, with a scratch `ATTICUS_DIR`. Keep personal settings, credentials and runtime state out of commits.
 
 - `Atticus.swift`: the app (hotkey, speech, overlay)
 - `atticus.py`: the brain (fast commands, system prompt, helpers)

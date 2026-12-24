@@ -222,7 +222,7 @@ Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
  case 7:
   evaluate("!!window.meeting && !document.getElementById('start').disabled") { value in
    guard value as? Bool == true else { return }; stage = 8
-   evaluate("const s=document.getElementById('style');s.value='Custom…';s.dispatchEvent(new Event('change'));document.getElementById('custom').value='  Tell a short story first ';document.getElementById('start').click()") { _ in }
+   evaluate("{const s=document.getElementById('style');s.value='Custom…';s.dispatchEvent(new Event('change'));document.getElementById('custom').value='  Tell a short story first ';document.getElementById('start').click()}") { _ in }
   }
  case 8:
   guard meeting.running else { return }

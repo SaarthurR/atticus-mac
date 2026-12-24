@@ -22,6 +22,7 @@ concurrency:
 jobs:
   check:
     name: nix flake check (${{ matrix.system }})
+    if: ${{ !github.event.repository.private }}   # Mac minutes are free only in the public repository
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:

@@ -12,10 +12,16 @@ if ! xcode-select -p >/dev/null 2>&1; then
   xcode-select --install 2>/dev/null || true
   exit 1
 fi
-if [ -d "$DIR/.git" ]; then
-  git -C "$DIR" pull -q --ff-only || { echo "Could not update $DIR. Delete that folder, then paste the install line again."; exit 1; }
-else
-  git clone -q --depth 1 https://github.com/SaarthurR/atticus-mac.git "$DIR"
+if [ ! -d "$DIR/.git" ] || [ -n "$(git -C "$DIR" status --porcelain --untracked-files=no)" ] || ! git -C "$DIR" pull -q --ff-only; then
+  NEW=$(mktemp -d "$DIR-new.XXXXXX")   # beside the old folder, which stays untouched until the download is complete
+  git clone -q --depth 1 https://github.com/SaarthurR/atticus-mac.git "$NEW" || {
+    rm -rf "$NEW"; echo "Could not download Atticus. Check your internet connection, then paste the install line again."; exit 4
+  }
+  if [ -e "$DIR" ]; then
+    OLD="$DIR-old-$(date +%Y%m%d-%H%M%S)"
+    mv "$DIR" "$OLD"; echo "The old source folder could not be updated. It is kept in $OLD; delete it if you changed nothing there."
+  fi
+  mv "$NEW" "$DIR"
 fi
 "$DIR/build.sh"
 echo "Done. The Atticus setup window walks you through the rest."

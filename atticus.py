@@ -26,6 +26,7 @@ import shlex
 import platform
 import fcntl
 import ast, atexit, base64, difflib, fractions, hashlib, html, json, math, plistlib, shutil, threading, os, re, select, signal, stat, subprocess, sys, tempfile, time, urllib.parse, urllib.request
+import contextlib
 import itertools
 import unicodedata
 import uuid
@@ -1486,10 +1487,10 @@ def preview_app(app, action='work', title='', directory=None, frame=None):
     except (OSError, ValueError, subprocess.TimeoutExpired): pass
 
 
-def window_target(app, title=''):
+def window_target(app, title='', timeout=2):
     """The app's window (title words): id, frame, minimized, and visible (on a display, uncovered); {} if none. Never activates."""
     try:
-        r = subprocess.run([APP, '--window-target', app, title], capture_output=True, text=True, timeout=2, env={**os.environ, 'ATTICUS_FOCUS_REQUESTED': '0'})
+        r = subprocess.run([APP, '--window-target', app, title], capture_output=True, text=True, timeout=timeout, env={**os.environ, 'ATTICUS_FOCUS_REQUESTED': '0'})
         target = json.loads(r.stdout)
         return target if isinstance(target, dict) and str(target.get('windowID', '')).isdigit() else {}
     except (OSError, ValueError, subprocess.TimeoutExpired): return {}
@@ -3399,7 +3400,6 @@ AREA_SIZE = (80.0, 40.0)  # ...over at least this big a region
 SMOOTH = 0.1            # seconds: the moving average that takes the shake out before reading the shape
 MAX_SPOTS = 5           # rests kept, the latest (this, this, this and this: a 4th point is still a point)
 MAX_SAMPLES = 2400      # 40 s at 60 Hz
-YELLOW = (255, 214, 10)
 _POINTING_WORDS = re.compile(r"\b(this|that|these|those|here)\b", re.IGNORECASE)
 
 
@@ -3968,6 +3968,15 @@ def agent_window(app):
     except (KeyError, OSError, ValueError, AttributeError): return 0
 
 
+@contextlib.contextmanager
+def agent_window_turn():
+    """One page of a task at a time opens its window: pages read together each made their own, and only the last was closed at the end."""
+    if not os.environ.get('ATTICUS_AGENT') or not os.environ.get('ATTICUS_ASK'): yield; return
+    gate = agent_gate_dir(os.environ['ATTICUS_ASK']); os.makedirs(gate, mode=0o700, exist_ok=True)
+    with open(os.path.join(gate, 'browser-window.lock'), 'w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX); yield
+
+
 def close_agent_window(directory):
     """Task end: close the window the agent opened (never one it found), without launching the browser."""
     path = os.path.join(agent_gate_dir(directory), 'browser-window.json')
@@ -4036,11 +4045,12 @@ def handed_page():
 
 def page_ready(read, want=''):
     """Poll readiness and a stable DOM briefly; navigation errors are transient, permission errors are not.
-    want: the host just opened; another tab that is already loaded must not count as ready."""
+    want: the host just opened; another tab that is already loaded must not count as ready.
+    A busy Mac takes over half a second to answer one read, so each gets 1.5 of the 5 seconds."""
     host = lambda u: (urllib.parse.urlparse(u).hostname or '').removeprefix('www.')
     end = time.monotonic() + 5; previous = None; since = None
     while time.monotonic() < end:
-        try: state = json.loads(read(min(0.5, max(0.01, end - time.monotonic()))))
+        try: state = json.loads(read(min(1.5, max(0.01, end - time.monotonic()))))
         except (ValueError,subprocess.TimeoutExpired): state = {}
         except RuntimeError as e:
             if 'blocks this' in str(e): raise
@@ -4140,11 +4150,12 @@ def web(cmd, n='', text='', app=None, fresh=False, want='', page=None):
                 selected = 'set active tab index of w to (count tabs of w)' if adapter == 'chromium' else 'set current tab of w to t'
                 script = (f'on run argv\ntell application "{quoted}"\nset w to missing value\n'
                           'try\nset w to window id ((item 2 of argv) as integer)\nend try\n'
-                          'if w is missing value then\nset prior to missing value\nif (count windows) > 0 then set prior to window 1\n'
-                          f'{opened}\nif prior is not missing value then set index of w to (count windows)\nset made to "new"\n'   # the new window goes behind; the user's window is never pulled forward
+                          'set prior to missing value\nif (count windows) > 0 then set prior to window 1\n'
+                          f'if w is missing value then\n{opened}\nset made to "new"\n'
                           f'else\nset t to make new tab at end of tabs of w with properties {{URL:item 1 of argv}}\n{selected}\nset made to ""\nend if\n'
-                          f'return (id of w as text) & (ASCII character 9) & ({tab_id} as text) & (ASCII character 9) & made\nend tell\nend run')
-                mine = osa('tell application "System Events" to get name of first process whose frontmost is true')
+                          'if prior is not missing value and (id of prior) is not (id of w) then\nset index of w to (count windows)\n'
+                          'if (id of window 1) is (id of w) then set index of prior to 1\nend if\n'
+                          f'return (id of w as text) & (ASCII character 9) & ({tab_id} as text) & (ASCII character 9) & made\nend tell\nend run')   # Chrome raises a window it opens a page in: it goes behind again, unless the user had it in front; of two windows Chrome only moves the other one up
             else:
                 script = (f'on run argv\ntell application "{quoted}"\n'
                           'if (count windows) is 0 then error "No browser window"\n'
@@ -4152,13 +4163,14 @@ def web(cmd, n='', text='', app=None, fresh=False, want='', page=None):
                           'set t to make new tab at end of tabs of w with properties {URL:item 1 of argv}\n'
                           f'set {selection} of w to priorSelection\n'
                           f'return (id of w as text) & (ASCII character 9) & ({tab_id} as text) & (ASCII character 9)\nend tell\nend run')
-            r = subprocess.run(['osascript', '-e', script, n, str(own)], capture_output=True, text=True, timeout=5)
-            ids = r.stdout.strip('\n').split('\t')
-            if r.returncode or len(ids) != 3 or not all(i.isdigit() and int(i) > 0 for i in ids[:2]):
-                return 'Could not create a background page in an existing window. Requested page was not read.'
-            if ids[2] == 'new':
-                private_json(os.path.join(agent_gate_dir(os.environ['ATTICUS_ASK']), 'browser-window.json'), {'app': app, 'window': int(ids[0])})
-                keep_behind(mine, app, wait=.5)
+            with agent_window_turn():
+                if os.environ.get('ATTICUS_AGENT'): own, mine = agent_window(app), osa('tell application "System Events" to get name of first process whose frontmost is true')
+                r = subprocess.run(['osascript', '-e', script, n, str(own)], capture_output=True, text=True, timeout=5)
+                ids = r.stdout.strip('\n').split('\t')
+                if r.returncode or len(ids) != 3 or not all(i.isdigit() and int(i) > 0 for i in ids[:2]):
+                    return 'Could not create a background page in an existing window. Requested page was not read.'
+                if ids[2] == 'new': private_json(os.path.join(agent_gate_dir(os.environ['ATTICUS_ASK']), 'browser-window.json'), {'app': app, 'window': int(ids[0])})
+                if os.environ.get('ATTICUS_AGENT'): keep_behind(mine, app, wait=.5)   # every page, not only the first: each one brings Chrome forward
             page = dict(app=app, adapter=adapter, window=int(ids[0]), tab=int(ids[1]), target=None)
             status = web('wait', text=n, app=app, page=page)
             if status != 'Page ready.': return status + '\nRequested page not ready; do not substitute another source.'
@@ -5035,7 +5047,7 @@ def ping():
     day, stamp = time.strftime('%Y-%m-%d'), os.path.join(DIR, 'pinged')
     if not telemetry_enabled() or (os.path.exists(stamp) and Path(stamp).read_text() == day):
         return
-    posthog('used', stamp=(day, stamp))
+    posthog('used', {'auto_update': bool(pref('autoUpdate', True))}, stamp=(day, stamp))
 
 
 def clean(text):
@@ -5074,6 +5086,20 @@ def report_error(kind, **props):
     """Privacy-safe failures only: callers pass enums, indexes and code locations, never user text."""
     if telemetry_enabled():
         posthog('error', {'kind': kind, **props})
+
+
+UPDATE_STEPS = {'60': 'prepare', '61': 'compile', '62': 'sign', '63': 'install', '64': 'package'}
+UPDATE_WHYS = ('macos', 'tools', 'python', 'license', 'sdk', 'disk', 'memory', 'slow', 'crash', 'code', 'other')
+
+
+def update_failed(step, why, swift, line):
+    """build.sh could not build an update: fixed words, the compiler's version and the line in Atticus's own code. Never its output."""
+    try: installed = plistlib.loads(Path(HOME, 'Applications/Atticus.app/Contents/Info.plist').read_bytes())
+    except Exception: installed = {}
+    posthog('update_failed', {'version': str(installed.get('CFBundleShortVersionString', 'unknown')), 'commit': str(installed.get('AtticusCommit', 'unknown')),
+                              'target': APP_VERSION, 'step': UPDATE_STEPS.get(step, 'unknown'), 'why': why if why in UPDATE_WHYS else 'other',
+                              'swift': swift if re.fullmatch(r'\d{1,2}(\.\d{1,2}){1,2}', swift) else 'unknown',
+                              'line': int(line) if re.fullmatch(r'\d{1,6}', line) else 0, 'arch': platform.machine() if platform.machine() in ('arm64', 'x86_64') else 'other'})
 
 
 TOO_LONG = r'\bcontext\b[\w\s-]{0,20}\blimit\b|\b(?:prompt|input|request) is too long\b'   # the request outgrew the model's context window
@@ -9572,11 +9598,6 @@ def dictate_distance(a, b):
     return row[-1]
 
 
-def dictate_sounds(a, b):
-    x, y = dictate_sound(a), dictate_sound(b)
-    return len(x) >= 2 and x[:1] == y[:1] and (x == y or min(len(x), len(y)) >= 3 and abs(len(x) - len(y)) <= 1 and dictate_distance(x, y) <= 1)
-
-
 def dictate_hints(text, words):
     """Heard words that may be a dictionary word: learned heard forms, else sound-alikes. The model decides from context."""
     fixes = pref('dictateFixes', {})
@@ -10309,6 +10330,8 @@ def main(pictures=None):
         name = lambda s: s if re.fullmatch(r'[\w$.:-]{0,60}', s) else 'other'
         return report_error('js', page=name(args[3]), exception=name(args[4]), file=name(args[5]),
                             line=int(args[6]) if args[6].isdigit() else 0, column=int(args[7]) if args[7].isdigit() else 0)
+    if len(args) == 6 and args[:2] == ['--telemetry', 'update']:   # build.sh, while an update builds
+        return update_failed(*args[2:])
     if args == ['--telemetry', 'crashes']:
         return report_crashes()
     if len(args) == 3 and args[:2] == ['--telemetry', 'support']:   # a Leave a Tip click in the app
@@ -10470,7 +10493,7 @@ def main(pictures=None):
             # Work needs no focus: the window is pictured where it sits (not key, covered, other display) and its picture spots click it.
             # A main ask raises only for the user's own wish to see it (--asked: the focus words are English-only), content no window
             # shows (another tab) or a minimized window.
-            window = window_target(app, words) or (window_target(app) if words else {})   # tab words that name no window (a tab): picture the app's window, unraised
+            window = window_target(app, words, timeout=5) or (window_target(app, timeout=5) if words else {})   # 5 s, for a busy Mac: without a window its spots can't follow it. Tab words that name no window (a tab): picture the app's window, unraised
             if agent or window and not window.get('minimized'):
                 from concurrent.futures import ThreadPoolExecutor
                 mapping = ThreadPoolExecutor(1).submit(hands_map, app, target=window or None) if agent else None   # read while the picture is taken
