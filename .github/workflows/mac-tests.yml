@@ -16,8 +16,8 @@ jobs:
     name: Mac tests (${{ matrix.part }} of 3)
     if: ${{ !github.event.repository.private }}   # Mac minutes are free only in the public repository
     # Standard runner only: no -large or -xlarge, which bill even here. GitHub allows 5 Mac jobs at once; the Mac build uses 2.
-    runs-on: macos-26
-    timeout-minutes: 60
+    runs-on: macos-26-intel   # trial: these start at once; Apple silicon ones waited up to 15 minutes and some never started
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -37,8 +37,8 @@ jobs:
   breaks:   # trial only, removed before merging: break the app on purpose and confirm the right test fails
     name: Broken on purpose (${{ matrix.part }} of 2)
     if: ${{ !github.event.repository.private }}
-    runs-on: macos-26
-    timeout-minutes: 60
+    runs-on: macos-26-intel   # trial: these start at once; Apple silicon ones waited up to 15 minutes and some never started
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -51,4 +51,7 @@ jobs:
           persist-credentials: false
       - name: Make this Mac behave like a user's
         run: .github/mac-setup.sh
+      - if: matrix.part == 2
+        run: python3 .github/mac-debug.py
+        continue-on-error: true
       - run: python3 .github/break-on-purpose.py ${{ matrix.part }} 2
