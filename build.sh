@@ -19,11 +19,24 @@ STAGE=$(mktemp -d)
 # A compiler error must leave the installed app and its resources alone.
 FAILURE=61   # compile
 swiftc -O -target "$(uname -m)-apple-macos26.0" Atticus.swift -o "$STAGE/Atticus"
-swift build --package-path Voice -c release --product Parakeet
+# Parakeet is optional: it downloads and builds a dependency, and a failure there must never hold back the app or its updates.
+PARAKEET=Voice/.build/release/Parakeet PARAKEET_WHY=
+if PARAKEET_LOG=$(swift build --package-path Voice -c release --product Parakeet 2>&1); then
+  printf '%s\n' "$PARAKEET_LOG" | tail -1
+else
+  printf '%s\n' "$PARAKEET_LOG"
+  case $PARAKEET_LOG in   # a fixed word for the app to report, never the output
+    *"tools version"*) PARAKEET_WHY=toolchain;;
+    *"Could not resolve host"*|*"unable to access"*|*"Failed to clone"*|*"Couldn’t fetch"*|*"early EOF"*) PARAKEET_WHY=network;;
+    *) PARAKEET_WHY=build;;
+  esac
+  PARAKEET=~/Applications/Atticus.app/Contents/MacOS/Parakeet   # keep the one already installed, if any
+  echo "Parakeet v3 could not be built ($PARAKEET_WHY). Installing Atticus without a new copy; everything else works."
+fi
 FAILURE=64   # package
 APP="$STAGE/Atticus.app"   # stage resources and signing before replacing the installed app
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/ui"
-cp Voice/.build/release/Parakeet "$APP/Contents/MacOS/"
+[ ! -x "$PARAKEET" ] || cp "$PARAKEET" "$APP/Contents/MacOS/Parakeet"
 cp licenses/{FluidAudio,Parakeet}.txt "$APP/Contents/Resources/"
 cp atticus.py "$APP/Contents/Resources/"
 cp ui/*.html ui/*.js ui/*.css "$APP/Contents/Resources/ui/"
@@ -41,6 +54,7 @@ cat > "$APP/Contents/Info.plist" <<P
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>AtticusSource</key><string>$(pwd)</string>
+<key>AtticusParakeetFailure</key><string>$PARAKEET_WHY</string>
 <key>LSUIElement</key><true/>
 <key>NSMicrophoneUsageDescription</key><string>Atticus listens when you use its shortcut or microphone button.</string>
 <key>NSAppleEventsUsageDescription</key><string>Atticus controls apps like Finder, Chrome and Music when you ask it to.</string>
@@ -69,7 +83,7 @@ if [ -z "$ID" ]; then
     security create-keychain -p atticus "$KC" && security set-keychain-settings "$KC" &&
     security import "$K/a.p12" -k "$KC" -P atticus -T /usr/bin/codesign >/dev/null 2>&1 &&
     security set-key-partition-list -S apple-tool:,apple: -s -k atticus "$KC" >/dev/null 2>&1 ||
-      { security delete-keychain "$KC" 2>/dev/null; true; }   # fails quietly: ad hoc still works
+      security delete-keychain "$KC" 2>/dev/null || true   # fails quietly: ad hoc still works
     rm -rf "$K"
   fi
   if [ -e "$KC" ]; then
@@ -78,7 +92,7 @@ if [ -z "$ID" ]; then
     ID=$(identity "$KC")
   fi
 fi
-codesign -s "${ID:--}" --force "$APP/Contents/MacOS/Parakeet"
+[ ! -e "$APP/Contents/MacOS/Parakeet" ] || codesign -s "${ID:--}" --force "$APP/Contents/MacOS/Parakeet"
 codesign -s "${ID:--}" --force "$APP"
 FAILURE=63   # install
 DEST=~/Applications/Atticus.app

@@ -5020,7 +5020,7 @@ def posthog(event, props=None, stamp=()):
     if not telemetry_enabled():
         return
     try:
-        body = json.dumps({'api_key': POSTHOG_KEY, 'event': event, 'distinct_id': install_id(), 'properties': {'$process_person_profile': False, 'version': APP_VERSION, 'commit': APP_COMMIT,
+        body = json.dumps({'api_key': POSTHOG_KEY, 'event': event, 'distinct_id': install_id(), 'properties': {'$process_person_profile': False, '$geoip_disable': True, 'version': APP_VERSION, 'commit': APP_COMMIT,
                                                                                                             'macos': platform.mac_ver()[0], 'client': client(), **(props or {})}})
         subprocess.Popen(['/bin/sh', '-c', 'curl -fsS -m 10 -H "Content-Type: application/json" -d "$1" https://us.i.posthog.com/i/v0/e/' + (' && printf %s "$2" > "$3"' if stamp else ''),
                           'atticus-ping', body, *stamp],
@@ -5553,6 +5553,8 @@ def pi_plan():
     """Pi owns its provider, model and sign-in; Atticus only needs its CLI."""
     if not shutil.which('pi'):
         return {'ok': False, 'need': 'install', 'text': 'Pi is not installed.'}
+    if Path(DIR, 'pi-signed-out').exists():   # only a real request shows Pi's provider rejected the sign-in or model
+        return {'ok': False, 'need': 'login', 'text': 'Pi needs a provider and model. Click Sign In, then use /login or /model in Pi.'}
     return {'ok': True, 'need': '', 'text': 'Using the provider and model selected in Pi.'}
 
 
@@ -5802,7 +5804,8 @@ def title_chat(identifier):
     chat = next((c for c in saved_chats() if c['id'] == identifier), None)
     if not pref('saveChats', True) or client() != 'claude' or not chat or chat.get('titled') is not False: return
     text = ''.join(f'Q: {r["q"][:300]}\nA: {r["a"][:500]}\n' for r in chat['turns'][:1])
-    reply, _ = meeting_call(CHAT_TITLE_SYSTEM, f'<chat>\n{text}</chat>', model='haiku', label='Chat title')
+    try: reply, _ = meeting_call(CHAT_TITLE_SYSTEM, f'<chat>\n{text}</chat>', model='haiku', label='Chat title')
+    except (OSError, ValueError, KeyError, RuntimeError, subprocess.TimeoutExpired): return   # keeps its plain title; the next run tries again
     title = ' '.join(next((line for line in reply.splitlines() if line.strip()), '').strip(' "“”\'.').split()[:6])[:60]
     if title: update_chats(identifier=identifier, title=title, auto=True)
 
@@ -8050,6 +8053,7 @@ def run_pi(task, shots=(), request=None):
     errors.seek(0); detail = model_error or errors.read(2000).strip()
     run.cmds = [] if failed or p.returncode or timed_out[0] or model_error or aborted or not reply else cmds
     run.ok = bool(reply and not failed and not p.returncode and not timed_out[0] and not model_error and not aborted)
+    if run.ok: Path(DIR, 'pi-signed-out').unlink(missing_ok=True)
     if timed_out[0]:
         run.why = 'timed_out'
         reply = 'Pi timed out before finishing. Please try again.'
@@ -8063,7 +8067,8 @@ def run_pi(task, shots=(), request=None):
         reason = clean(detail) or f'exit code {p.returncode}'
         if run.why in ('signed_out', 'provider_needed'):
             say('!', 'setup')
-            reply = 'Pi needs a provider and model. Open Atticus Settings, choose Set Up, then try again.'
+            Path(DIR, 'pi-signed-out').touch(mode=0o600)
+            reply = f'Pi needs a provider and model ({reason[:160]}). Open Atticus Settings, choose Set Up, then try again.'
         elif run.why == 'too_long':
             reply = 'This request is too long for Pi. Close this box with ✕ to start fresh, then ask again with less text.'
         elif run.why == 'plan_limit':

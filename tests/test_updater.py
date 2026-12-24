@@ -1,4 +1,4 @@
-import os, re, subprocess, sys, tempfile, unittest
+import os, plistlib, re, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
@@ -58,6 +58,23 @@ class UpdaterTests(unittest.TestCase):
 
     def run_build(self, source, commands):
         return subprocess.run(['/bin/bash', str(source / 'build.sh')], env=dict(os.environ, HOME=str(self.root / 'home'), PATH=str(commands) + ':' + os.environ['PATH'], ATTICUS_NO_RESTART='1'), capture_output=True)
+
+    def test_a_failed_parakeet_build_still_installs_the_app(self):
+        source, commands = self.build_source('exit 1')   # no signing key either: ad hoc still installs
+        (self.root / 'home').mkdir(exist_ok=True)
+        app = self.root / 'home/Applications/Atticus.app/Contents'; helper = app / 'MacOS/Parakeet'
+        def build(output):
+            (commands / 'swift').write_text(f"#!/bin/sh\necho '{output}' >&2\nexit 1\n")
+            result = self.run_build(source, commands)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return plistlib.loads((app / 'Info.plist').read_bytes())['AtticusParakeetFailure']
+        self.assertEqual(build("package is using Swift tools version 6.2.0 but the installed version is 6.1.0"), 'toolchain')
+        self.assertEqual((app / 'MacOS/Atticus').read_text(), 'new')
+        self.assertFalse(helper.exists())
+        helper.write_text('installed helper'); helper.chmod(0o755)
+        self.assertEqual(build('fatal: unable to access https://example.invalid: Could not resolve host'), 'network')
+        self.assertEqual(helper.read_text(), 'installed helper')   # an update keeps the copy that works
+        self.assertEqual(build('error: something else'), 'build')
 
     def test_signing_key_never_needs_a_password_prompt(self):
         # codesign prompts for a key whose partition list lacks apple:, which only the keychain's password can add.
@@ -237,6 +254,7 @@ struct UserDefaults {
 enum Updater {
  static let managedByNix = false
 ''' + notice + r'''}
+func telemetry(_ args: [String]) {}
 Updater.noteLaunch()
 if CommandLine.arguments.contains("open") { print("notice=" + Updater.takeNotice()) }
 try! JSONSerialization.data(withJSONObject: UserDefaults.values).write(to: state)

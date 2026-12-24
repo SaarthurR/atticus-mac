@@ -555,7 +555,7 @@
 <script>document.addEventListener('DOMContentLoaded', () => window.i18n?.start('page'));</script>
 <script type="module">
   const $ = id => document.getElementById(id);
-  const post = m => window.webkit?.messageHandlers.ob.postMessage(m);
+  const post = m => window.webkit?.messageHandlers.ob?.postMessage(m);
   const pages = ['welcome', 'ai', 'perms', 'try', 'model', 'dictate', 'show', 'meeting', 'improve', 'tip', 'done'];
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let practice = null;

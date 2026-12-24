@@ -34,7 +34,7 @@ class TelemetryTests(unittest.TestCase):
                 payload = json.loads(args[4])
                 self.assertEqual(payload['event'], 'used')
                 self.assertEqual(payload['api_key'], 'fixture-token')
-                self.assertEqual(payload['properties'], {'$process_person_profile': False, 'version': atticus.APP_VERSION, 'commit': atticus.APP_COMMIT,
+                self.assertEqual(payload['properties'], {'$process_person_profile': False, '$geoip_disable': True, 'version': atticus.APP_VERSION, 'commit': atticus.APP_COMMIT,
                                                                   'macos': platform.mac_ver()[0], 'client': 'claude'})
                 self.assertEqual(set(payload), {'api_key', 'event', 'distinct_id', 'properties'})
                 worker = spawn(args, **kwargs)
@@ -63,7 +63,7 @@ class TelemetryTests(unittest.TestCase):
         payload = json.loads(send.call_args.args[0][4])
         self.assertEqual(payload['event'], 'task_failed')
         self.assertEqual(payload['properties']['version'], atticus.APP_VERSION)
-        self.assertEqual(set(payload['properties']), {'$process_person_profile', 'version', 'commit', 'task', 'reply', 'steps', 'why', 'secs', 'model', 'client', 'macos'})
+        self.assertEqual(set(payload['properties']), {'$process_person_profile', '$geoip_disable', 'version', 'commit', 'task', 'reply', 'steps', 'why', 'secs', 'model', 'client', 'macos'})
 
     def test_failure_reports_drop_text_applescript_types_or_writes(self):
         steps = ['osascript -e \'tell application "System Events" to keystroke "hunter2"\'',
@@ -84,7 +84,7 @@ class TelemetryTests(unittest.TestCase):
         self.assertEqual(payload['event'], 'ask_done')
         self.assertEqual(payload['properties']['tools'], ['place', 'web'])
         self.assertEqual(payload['properties']['status'], 'ok')
-        self.assertEqual(set(payload['properties']), {'$process_person_profile', 'version', 'commit', 'path', 'model', 'secs', 'steps',
+        self.assertEqual(set(payload['properties']), {'$process_person_profile', '$geoip_disable', 'version', 'commit', 'path', 'model', 'secs', 'steps',
                                                       'tools', 'status', 'escalated', 'outcome', 'macos', 'client'})
         self.assertNotIn('Private', json.dumps(payload))
 
@@ -104,7 +104,7 @@ class TelemetryTests(unittest.TestCase):
                 atticus.exception_error(type(error), error.__traceback__)
             atticus.report_error('replay', shortcut='0123456789abcdef', failed_at=2)
         crash, replay = [json.loads(call.args[0][4]) for call in send.call_args_list]
-        self.assertEqual(set(crash['properties']), {'$process_person_profile', 'version', 'commit', 'kind', 'macos', 'client',
+        self.assertEqual(set(crash['properties']), {'$process_person_profile', '$geoip_disable', 'version', 'commit', 'kind', 'macos', 'client',
                                                     'exception', 'file', 'line', 'function', 'at_line', 'at_function'})
         self.assertEqual(crash['properties']['exception'], 'RuntimeError')
         self.assertNotIn('private crash detail', json.dumps(crash))
@@ -288,7 +288,7 @@ for (p, expected) in [(Worker(terminationReason: .exit, terminationStatus: 0), 0
         payload = json.loads(send.call_args.args[0][4])
         self.assertEqual(payload['event'], 'dictation')
         self.assertEqual(payload['properties']['secs'], 1.235)
-        self.assertEqual(set(payload['properties']), {'$process_person_profile', 'version', 'commit', 'macos', 'client', 'mode', 'secs',
+        self.assertEqual(set(payload['properties']), {'$process_person_profile', '$geoip_disable', 'version', 'commit', 'macos', 'client', 'mode', 'secs',
                                                       'cleanup_used', 'fell_back', 'timed_out', 'insert'})
 
     def test_the_ask_log_and_its_folder_are_private_even_on_older_installs(self):
@@ -382,6 +382,45 @@ NSApplication.shared.run()
         self.assertEqual(out['clean'], [])   # no ReferenceError, and no "muted" window echo of one
         # the same calls on a plain web view fail the way PostHog saw it: ReferenceError at 1:3, from an evaluateJavaScript string
         self.assertIn(['error', 'js', 'ob', 'ReferenceError', 'eval', '1', '3'], out['reports'])
+
+    def test_a_page_whose_web_process_dies_loads_again(self):
+        source = Path(atticus.ME).with_name('Atticus.swift').read_text()
+        shared = source[source.index('// Call a page function with JSON arguments'):source.index('// The system arrow as window.obCursor')]
+        click = source[source.index('// The box can take typing'):source.index('final class KeyPanel')]
+        out = json.loads(run_swift(self, r'''import Cocoa
+import WebKit
+let dir = "''' + str(Path(atticus.ME).parent) + r'''"
+enum Prefs { static let uiLanguage = "en"; static func resolveUILanguage(_ s: String) -> String { "en" } }
+var reports: [[String]] = [], ready: [String: Int] = [:], back: [String: Any] = [:]
+func telemetry(_ args: [String]) { reports.append(args) }
+''' + shared + click + r'''
+final class Sink: NSObject, WKScriptMessageHandler { func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
+    guard let b = m.body as? [String: Any], b["ready"] != nil || b["do"] as? String == "ready" || b["action"] as? String == "ready" else { return }
+    ready[m.name, default: 0] += 1 } }
+let sink = Sink()
+var webs: [String: WKWebView] = [:]
+for (page, object, handler, plain) in [("ui.html", "ui", "c", false), ("meeting.html", "meeting", "meeting", false), ("agents.html", "agents", "agents", true)] {
+    let cfg = WKWebViewConfiguration(); for n in Set(["h", "c", handler]) { cfg.userContentController.add(sink, name: n) }
+    let frame = NSRect(x: 0, y: 0, width: 640, height: 600)
+    let web = plain ? WKWebView(frame: frame, configuration: cfg) : ClickWebView(frame: frame, configuration: cfg)
+    webs[object] = web; loadPage(web, page)
+    if !plain { web.evaluateJavaScript(object + ".nothing") }   // the queue has seen this page's object
+}
+NSApplication.shared.setActivationPolicy(.prohibited)
+DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+    for web in webs.values { let pid = web.value(forKey: "_webProcessIdentifier") as? Int32 ?? 0; precondition(pid > 1); kill(pid, SIGKILL) }
+}
+DispatchQueue.main.asyncAfter(deadline: .now() + 9) {
+    for (object, web) in webs { web.evaluateJavaScript("window." + object + " ? 'object' : 'undefined'") { r, _ in back[object] = r ?? "nil" } }
+}
+DispatchQueue.main.asyncAfter(deadline: .now() + 11) {
+    print(String(data: try! JSONSerialization.data(withJSONObject: ["ready": ready, "back": back, "reports": reports]), encoding: .utf8)!); exit(0)
+}
+NSApplication.shared.run()
+''', timeout=60).strip().splitlines()[-1])
+        self.assertEqual(out['back'], {'ui': 'object', 'meeting': 'object', 'agents': 'object'}, out)
+        self.assertEqual(out['ready'], {'c': 2, 'meeting': 2, 'agents': 2}, out)
+        self.assertEqual(sorted(r[2:4] for r in out['reports']), [['agents', 'ProcessGone'], ['meeting', 'ProcessGone'], ['ui', 'ProcessGone']], out)
 
     def test_page_error_bridge_sends_only_names_and_numbers(self):
         with patch.object(atticus, 'report_error') as sent:
