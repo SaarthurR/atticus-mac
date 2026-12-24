@@ -12,13 +12,19 @@ for db in "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "/Library/App
 done
 killall tccd 2>/dev/null || true
 sudo killall tccd 2>/dev/null || true
+if [ "$ATTICUS_DISPLAY" = virtual ]; then
+  clang -fobjc-arc -framework AppKit "$(dirname "$0")/mac-display.m" -o "${TMPDIR:-/tmp}/mac-display" -Wl,-undefined,dynamic_lookup
+  nohup "${TMPDIR:-/tmp}/mac-display" >"${TMPDIR:-/tmp}/mac-display.log" 2>&1 &
+  sleep 8; cat "${TMPDIR:-/tmp}/mac-display.log"
+fi
 cat >"${TMPDIR:-/tmp}/setup.swift" <<'S'
 import AppKit
 // A Retina picture, as on a user's Mac: the drawing tests need a screen with more pixels than points.
 let id = CGMainDisplayID()
 let modes = (CGDisplayCopyAllDisplayModes(id, [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary) as? [CGDisplayMode] ?? []).filter { $0.isUsableForDesktopGUI() }
 print("Display modes:", Set(modes.map { "\($0.width)x\($0.height)@\($0.pixelWidth / max(1, $0.width))x" }).sorted())
-if let best = modes.filter({ $0.pixelWidth > $0.width && $0.width >= 1024 }).min(by: { abs($0.width - 1440) < abs($1.width - 1440) }) {
+// A 1024x768 screen is smaller than any Mac's, and the tests' windows overlap on it; take the big plain mode if that is all there is.
+if let best = modes.filter({ $0.pixelWidth > $0.width && $0.width >= 1024 }).min(by: { abs($0.width - 1440) < abs($1.width - 1440) }) ?? modes.first(where: { $0.width == 1920 && $0.height == 1080 }) {
     var config: CGDisplayConfigRef?
     CGBeginDisplayConfiguration(&config); CGConfigureDisplayWithDisplayMode(config, id, best, nil)
     print("Set display:", CGCompleteDisplayConfiguration(config, .forSession).rawValue)

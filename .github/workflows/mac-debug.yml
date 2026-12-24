@@ -1,0 +1,28 @@
+name: Mac debug
+# Trial only, removed before merging.
+on: pull_request
+permissions:
+  contents: read
+concurrency:
+  group: mac-debug-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  look:
+    if: ${{ !github.event.repository.private }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        display: [virtual, large]
+    env:
+      ATTICUS_VM: 1
+      ATTICUS_DISPLAY: ${{ matrix.display }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: .github/mac-setup.sh
+      - run: |
+          export ATTICUS_SWIFT_CACHE=$(mktemp -d)
+          python3 .github/mac-trace.py tests.test_self_invisible_native tests.test_chrome_background_native tests.test_screen_loop_native tests.test_drawalign tests.test_fold_preview tests.test_first_click tests.test_miniscreen_native tests.test_platform_preferences_native tests.test_box_page
