@@ -14,10 +14,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        display: [virtual, large]
+        tests: ["tests.test_self_invisible_native tests.test_chrome_background_native tests.test_drawalign tests.test_platform_preferences_native tests.test_fold_lifecycle", "tests.test_screen_loop_native tests.test_first_click tests.test_miniscreen_native tests.test_fold_preview tests.test_box_page"]
     env:
       ATTICUS_VM: 1
-      ATTICUS_DISPLAY: ${{ matrix.display }}
+      ATTICUS_DISPLAY: virtual
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,4 +25,4 @@ jobs:
       - run: .github/mac-setup.sh
       - run: |
           export ATTICUS_SWIFT_CACHE=$(mktemp -d)
-          python3 .github/mac-trace.py tests.test_self_invisible_native tests.test_chrome_background_native tests.test_screen_loop_native tests.test_drawalign tests.test_fold_preview tests.test_first_click tests.test_miniscreen_native tests.test_platform_preferences_native tests.test_box_page
+          python3 .github/mac-trace.py ${{ matrix.tests }}

@@ -1,5 +1,7 @@
 """Trial only: run named tests, print every Atticus command they give and a picture of the screen when one fails."""
 import base64, subprocess, sys, time, unittest
+sys.path.insert(0, '.')
+import tests
 real = subprocess.run
 def cut(s, n=700):
     s = s if isinstance(s, str) else ''
