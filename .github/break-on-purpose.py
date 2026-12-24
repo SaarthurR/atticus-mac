@@ -8,8 +8,8 @@ from pathlib import Path
 APP = Path('Atticus.swift')
 S = 'tests.test_'
 BREAKS = [   # what breaks, old code, new code, the test that must fail
-    ('One click in an unfocused window does nothing', 'final class ClickWebView: WKWebView {\n    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }',
-     'final class ClickWebView: WKWebView {\n    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { false }', S + 'first_click.FirstClickTests.test_each_visible_control_receives_one_click_while_unfocused'),
+    ('One click in an unfocused window does nothing', 'class ClickWebView: WKWebView {\n    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }',
+     'class ClickWebView: WKWebView {\n    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { false }', S + 'first_click.FirstClickTests.test_each_visible_control_receives_one_click_while_unfocused'),
     ("Screenshots include Atticus's own windows", 'let mine = all.windows.filter { $0.owningApplication?.bundleIdentifier == Bundle.main.bundleIdentifier && !keep.contains($0.windowID) }',
      'let mine: [SCWindow] = []', S + 'self_invisible_native.SelfInvisibleTests.test_pictures_leave_out_atticus_windows'),
     ("Atticus takes itself for the user's app", 'Bundle.main.bundleIdentifier.map { app?.bundleIdentifier == $0 } ?? false }', 'false }',

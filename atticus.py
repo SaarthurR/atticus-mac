@@ -3382,7 +3382,6 @@ AREA_SIZE = (80.0, 40.0)  # ...over at least this big a region
 SMOOTH = 0.1            # seconds: the moving average that takes the shake out before reading the shape
 MAX_SPOTS = 5           # rests kept, the latest (this, this, this and this: a 4th point is still a point)
 MAX_SAMPLES = 2400      # 40 s at 60 Hz
-YELLOW = (255, 214, 10)
 _POINTING_WORDS = re.compile(r"\b(this|that|these|those|here)\b", re.IGNORECASE)
 
 
@@ -9525,11 +9524,6 @@ def dictate_distance(a, b):
             nxt.append(min(nxt[j - 1] + 1, row[j] + 1, row[j - 1] + (c != d)))
         row = nxt
     return row[-1]
-
-
-def dictate_sounds(a, b):
-    x, y = dictate_sound(a), dictate_sound(b)
-    return len(x) >= 2 and x[:1] == y[:1] and (x == y or min(len(x), len(y)) >= 3 and abs(len(x) - len(y)) <= 1 and dictate_distance(x, y) <= 1)
 
 
 def dictate_hints(text, words):
