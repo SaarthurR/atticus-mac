@@ -93,7 +93,7 @@ func py(_ args: [String]) -> Process {
  let p = Process(); p.executableURL = URL(fileURLWithPath: CommandLine.arguments[2])
  p.arguments = [dir + "/worker.py"] + args; return p
 }
-''' + source[source.index('final class Tracker'):source.index('// The box can take typing')] + classes + '''
+''' + source[source.index('final class Tracker'):source.index('final class KeyPanel')] + classes + '''
 let meeting = MeetingCopilot()
 meeting.calendarContext = { done in done(["title":"Pilot review","time":"Today at 4:00 PM","attendees":["Dana <dana@example.com>"],"notes":"Agenda"], nil) }
 let nsapp = NSApplication.shared

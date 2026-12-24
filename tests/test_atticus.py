@@ -1224,8 +1224,16 @@ print('Ready.')
              python_fixture_cli():
             reply, _, _ = atticus.run_pi('test')
         say.assert_called_with('!', 'setup')
-        self.assertEqual(reply, 'Pi needs a provider and model. Open Atticus Settings, choose Set Up, then try again.')
+        self.assertEqual(reply, 'Pi needs a provider and model (No provider credentials; run /login). Open Atticus Settings, choose Set Up, then try again.')
         self.assertEqual(atticus.run.why, 'provider_needed')
+        with patch.object(atticus.shutil, 'which', return_value='/fixture/pi'):   # setup must not call a rejected provider ready
+            self.assertEqual((atticus.pi_plan()['ok'], atticus.pi_plan()['need']), (False, 'login'))
+        fake.write_text('import json\nprint(json.dumps({"type": "message_end", "message": {"role": "assistant", "stopReason": "stop", "content": "Done"}}))\n')
+        with patch.dict(os.environ, {'PATH': str(self.root) + os.pathsep + os.environ['PATH']}), \
+             patch.object(atticus, 'wait_commit', return_value=True), patch.object(atticus, 'say'), \
+             patch.object(atticus, 'relay'), patch.object(atticus.signal, 'signal'), python_fixture_cli():
+            atticus.run_pi('test')
+            self.assertTrue(atticus.pi_plan()['ok'])
 
     def test_pi_json_errors_are_failures_even_when_the_cli_exits_zero(self):
         from types import SimpleNamespace

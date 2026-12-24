@@ -282,7 +282,7 @@ for (const [saved, page] of want) if (pick(saved) !== page) { console.error(save
     def test_signin_clears_failure_only_after_success(self):
         swift = (ROOT / 'Atticus.swift').read_text()
         fix = swift.split('    func fixPlan() {', 1)[1].split('    func tried()', 1)[0]
-        self.assertIn('if !devin && !pi && !codex && !server {', fix)
+        self.assertIn('if !devin && !codex && !server {', fix)
         self.assertIn('replacingOccurrences(of: "\'", with: "\'\\\\\'\'")', fix)
         suffix = re.search(r'cmd \+= "([^"\n]+)"', fix).group(1)
         with tempfile.TemporaryDirectory() as root:
