@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -194,6 +195,9 @@ class ChatTests(unittest.TestCase):
         second = atticus.saved_chats()[0]['id']
         def renamed_meanwhile(*args, **kwargs):
             atticus.update_chats(identifier=second, title='My name'); return 'AI name', {}
+        with patch.object(atticus, 'meeting_call', side_effect=subprocess.TimeoutExpired('claude', 45)):
+            atticus.title_chat(second)   # a slow answer is not a crash: the chat keeps its plain title
+        self.assertEqual(atticus.saved_chats()[0]['title'], 'Other topic')
         with patch.object(atticus, 'meeting_call', side_effect=renamed_meanwhile):
             atticus.title_chat(second)
         self.assertEqual(atticus.saved_chats()[0]['title'], 'My name')

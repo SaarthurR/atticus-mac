@@ -644,7 +644,7 @@
   const $ = id => document.getElementById(id);
   const t = (copy, ...values) => window.i18n?.t(copy, ...values) ?? (values.length ? copy.replace(/\{(\d+)\}/g, (token, index) => values[index] ?? token) : copy);
   const esc = t => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));   // for text put into innerHTML
-  const post = m => window.webkit?.messageHandlers.st.postMessage(m);
+  const post = m => window.webkit?.messageHandlers.st?.postMessage(m);
   let P = {};
   let codexAsked = false, codexListed = false;   // Intelligence asked Atticus for Codex's model list on this page; it named at least one
   let hotkeyTaken = false, dictateHotkeyTaken = false;   // another app owns a saved shortcut, so it does nothing

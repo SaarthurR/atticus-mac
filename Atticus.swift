@@ -210,6 +210,10 @@ enum Prefs {
         }
         if saved["support"] == nil, saved["tips"] as? Bool == false { values["support"] = false }   // tips turned off before the tip jar existed: keep its line off too (atticus.py reads the same default)
         if values["speechModel"] as? String == "dictation" { values["speechModel"] = "speech" }   // the retired Dictation model: Speech replaces it
+        // This Mac couldn't build Parakeet (build.sh leaves why) and has no older copy: Apple Speech keeps the talk key working.
+        if values["speechModel"] as? String == "whisper", values["whisperModel"] as? String == "parakeet",
+           Bundle.main.object(forInfoDictionaryKey: "AtticusParakeetFailure") as? String ?? "" != "",
+           Bundle.main.url(forAuxiliaryExecutable: "Parakeet") == nil { values["speechModel"] = "speech" }
         // Meeting Copilot was off by default, and every write saved that off. A file from before it turned on by default (no meetingOnByDefault)
         // kept it off by choice only if it was used: keys only its panel writes, or saved meetings.
         if saved["meetingOnByDefault"] == nil, saved["meeting"] as? Bool == false, !["meetingPrep", "meetingFrames", "meetingSizes", "meetingDisplay"].contains(where: { saved[$0] != nil }),
@@ -401,6 +405,8 @@ final class Mic: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
 // Private pipes keep audio off the network. Serialize previews and finals on one decoder.
 final class ParakeetWorker: @unchecked Sendable {
     static var binary = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("Parakeet")
+    static var built: Bool { FileManager.default.isExecutableFile(atPath: binary.path) }   // build.sh can install without it
+    static let missing = "Parakeet v3 couldn’t be built on this Mac. Choose another model."
     let process = Process()
     private let input = Pipe(), output = Pipe(), queue = DispatchQueue(label: "atticus.parakeet")
     init(_ directory: String, download: Bool = false) throws {
@@ -501,7 +507,7 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     }
     var ready: Bool {   // a miss looks again: whisper.cpp may have been installed, or a model downloaded, since
         let ok = { self.lock.withLock { let id = Self.model(Prefs.str("whisperModel")).id
-            return (id == "parakeet" || self.server != nil) && self.have.contains(id) } }
+            return (id == "parakeet" ? ParakeetWorker.built : self.server != nil) && self.have.contains(id) } }
         if ok() { return true }
         refresh(); return ok()
     }
@@ -509,7 +515,8 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     func status() -> [String: Any] {
         refresh()
         lock.lock(); defer { lock.unlock() }
-        return ["server": server != nil, "installing": Self.installing, "model": Self.model(Prefs.str("whisperModel")).id, "running": proc?.isRunning == true, "error": error ?? NSNull(),
+        return ["server": server != nil, "installing": Self.installing, "model": Self.model(Prefs.str("whisperModel")).id, "running": proc?.isRunning == true,
+                "error": error ?? (Self.model(Prefs.str("whisperModel")).id == "parakeet" && !ParakeetWorker.built ? ParakeetWorker.missing : nil) ?? NSNull(),
                 "models": Self.models.map { m -> [String: Any] in
                     ["id": m.id, "name": m.name, "size": ByteCountFormatter.string(fromByteCount: m.bytes, countStyle: .file), "have": have.contains(m.id),
                      "progress": m.id == "parakeet" && installer != nil ? progress as Any : downloads[m.id].map { $0.progress as Any } ?? NSNull()] }]
@@ -542,7 +549,7 @@ final class Whisper: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
                 refresh(); changed()
             }
         } catch {
-            self.error = "Couldn’t start the Parakeet download."
+            self.error = ParakeetWorker.built ? "Couldn’t start the Parakeet download." : ParakeetWorker.missing
             lock.unlock(); try? fm.removeItem(atPath: stage)
         }
         changed()
@@ -1272,8 +1279,17 @@ func callJS(_ web: WKWebView?, _ fn: String, _ args: [Any]) {
 
 // Uncaught page errors reach PostHog as code locations only (page, error class, file, line, column), never the message: it can hold the user's words.
 // Pages have an opaque origin (no base URL), so WebKit mutes window error details ("muted"); calls from Swift report through evaluated().
-final class PageErrors: NSObject, WKScriptMessageHandler {
+final class PageErrors: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     static let shared = PageErrors()
+    static let pages = NSMapTable<WKWebView, NSString>.weakToStrongObjects()
+    var gone = 0
+    // macOS can kill a page's process (low memory, a WebKit crash). WebKit then leaves it blank for good: load it again.
+    // Its ready message refills it. A page that keeps dying stays blank rather than loop.
+    func webViewWebContentProcessDidTerminate(_ web: WKWebView) {
+        guard let page = Self.pages.object(forKey: web), gone < 10 else { return }
+        gone += 1; send([(page as NSString).deletingPathExtension, "ProcessGone", "webkit", "0", "0"])
+        loadPage(web, page as String)
+    }
     var sent = Set<[String]>()   // once per page and place per app run
     static func script(_ page: String) -> String {
         "(()=>{const seen=new Set(),send=(e,file,line,col)=>{const r=['\(page)',e?e.constructor?.name||typeof e:'muted',String(file||'').split('/').pop().slice(0,60),+line||0,+col||0],k=r.join();" +
@@ -1304,6 +1320,8 @@ final class PageErrors: NSObject, WKScriptMessageHandler {
 // Load ui/<name> with tokens.css, orbs.js and i18n.js inlined at their markers; these pages have no base URL.
 func loadPage(_ web: WKWebView, _ name: String) {
     PageErrors.watch(web, (name as NSString).deletingPathExtension)
+    PageErrors.pages.setObject(name as NSString, forKey: web)
+    if web.navigationDelegate == nil { web.navigationDelegate = PageErrors.shared }
     let html = (try? String(contentsOfFile: dir + "/ui/" + name, encoding: .utf8)) ?? "missing " + name
     let tokens = (try? String(contentsOfFile: dir + "/ui/tokens.css", encoding: .utf8)) ?? ""
     let orbs = (try? String(contentsOfFile: dir + "/ui/orbs.js", encoding: .utf8)) ?? ""
@@ -3317,9 +3335,13 @@ final class ScreenDrawing: NSObject {
 // The box can take typing (canBecomeKey) without pulling Atticus forward (nonactivating): the user's app stays in front.
 // A call waits, in order, until the page has defined the object it calls (ui, ob, st): a call before that is a ReferenceError,
 // and neither isLoading nor the load event says so (a module's top-level await runs past both). After 5 s it runs anyway.
-final class ClickWebView: WKWebView {
+class ClickWebView: WKWebView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     private var waiting: [(String, (@MainActor (Any?, Error?) -> Void)?)] = [], defined = Set<String>(), probes = 0
+    override func loadHTMLString(_ string: String, baseURL: URL?) -> WKNavigation? {
+        defined = []; probes = 0   // a new page has defined nothing yet
+        return super.loadHTMLString(string, baseURL: baseURL)
+    }
     override func evaluateJavaScript(_ script: String, completionHandler: (@MainActor (Any?, Error?) -> Void)? = nil) {
         waiting.append((script, completionHandler))
         if waiting.count == 1 { drain() }
@@ -7950,8 +7972,8 @@ final class Onboarding: NSObject, WKScriptMessageHandler, NSWindowDelegate {
                              : codex ? "curl -fsSL https://chatgpt.com/codex/install.sh | sh && codex login"
                              : "curl -fsSL https://claude.ai/install.sh | bash" + (server ? "" : " && ~/.local/bin/claude auth login")   // a custom server needs Claude Code, not a Claude account
                 : devin ? "devin auth login" : pi ? "echo 'In Pi, use /login or /model to choose your provider.' && pi" : codex ? "codex login" : "claude auth login"
-            if !devin && !pi && !codex && !server {
-                let marker = ((Prefs.path as NSString).deletingLastPathComponent + "/claude-signed-out").replacingOccurrences(of: "'", with: "'\\''")
+            if !devin && !codex && !server {
+                let marker = ((Prefs.path as NSString).deletingLastPathComponent + "/\(pi ? "pi" : "claude")-signed-out").replacingOccurrences(of: "'", with: "'\\''")
                 cmd += " && rm -f -- '\(marker)'"
             }
             let title = devin ? "Devin" : pi ? "Pi" : codex ? "Codex" : "Claude Code"
@@ -8610,6 +8632,9 @@ enum Updater {
         let d = UserDefaults.standard, last = d.string(forKey: "lastBuild")
         guard tracked, last != build else { return }
         if last != nil || d.bool(forKey: "onboarded") { d.set(build, forKey: "updateNotice") }
+        // build.sh installs without Parakeet when its build fails, and leaves one word saying why.
+        let why = Bundle.main.object(forInfoDictionaryKey: "AtticusParakeetFailure") as? String ?? ""
+        if ["toolchain", "network", "build"].contains(why) { telemetry(["error", "native", "parakeet_" + why]) }
         d.set(build, forKey: "lastBuild")
     }
     static func takeNotice() -> String {
@@ -8946,6 +8971,7 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
         }
     }
 
+    func webViewWebContentProcessDidTerminate(_ v: WKWebView) { PageErrors.shared.webViewWebContentProcessDidTerminate(v) }
     func webView(_ v: WKWebView, didFinish n: WKNavigation!) { push(); refresh(); DispatchQueue.global().async { [weak self] in self?.send("perms", Onboarding.perms()) }; if !tab.isEmpty { js("st.tab('\(tab)')"); tab = "" }; if let r = revealing { send("reveal", r); revealing = nil } }
 
     func send(_ call: String, _ v: Any) {
@@ -9524,9 +9550,8 @@ enum MeetingFrame {
     static func key(_ screen: NSScreen) -> String { String(describing: screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] ?? "main") }
 }
 
-final class MeetingWebView: WKWebView {
+final class MeetingWebView: ClickWebView {
     var onFiles: (([String]) -> Void)?
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { .copy }
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         guard let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [URL] else { return false }
@@ -9716,13 +9741,14 @@ final class MeetingCopilot: NSObject, WKScriptMessageHandler {
         Motion.fade(p, in: true)
     }
     func ready() {
-        guard !loaded else { return }; loaded = true
+        let again = loaded; loaded = true   // a second ready: the page was loaded again after its process died
         js("motion", NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         js("privacy", Prefs.bool("meetingSave"))
         js("calendar", [.fullAccess, .notDetermined].contains(EKEventStore.authorizationStatus(for: .event)))   // not asked yet: Fill in for me asks
         js("styles", ["list": Prefs.d["meetingStyles"] ?? [], "pick": Prefs.str("meetingStyle"), "custom": Prefs.str("meetingCustom")])
         js("width", min(340, ((panel?.screen ?? NSScreen.main)?.visibleFrame.width ?? 364) - 24))
         js("savedPrep", Prefs.str("meetingPrep"))
+        if again && running { js("listen"); js("capturing"); for (i, row) in transcript.enumerated() { js("line", row.merging(["id": "again-\(i)"]) { $1 }) }; if minimized { js("compact", true) }; return }
         if agentPrep == nil, EKEventStore.authorizationStatus(for:.event) == .fullAccess, let event = currentMeetingEvent(calendar), let id = event["id"] as? String {
             agentPrep = (Prefs.d["meetingAgentPreps"] as? [String:[String:Any]])?[id]
         }

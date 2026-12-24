@@ -233,7 +233,7 @@ body.reduce *{animation:none!important;transition:none!important}
 <div id="toast" role="status" hidden></div>
 <script type="text/plain" id="orbsrc">/*ORBS*/</script>
 <script type="module">
-const $=id=>document.getElementById(id), post=m=>window.webkit?.messageHandlers.meeting.postMessage(m);
+const $=id=>document.getElementById(id), post=m=>window.webkit?.messageHandlers.meeting?.postMessage(m);
 const savedTranscript=[];
 let saving=false, voicing=false, running=false, gathering=false, capturing=false, minimized=false, seconds=0, touched=new Set(), cards=new Map(), selection='', selectionContext='', files='', savedPrep='', lineCount=0, toastTimer, prepSaveTimer, viewTransition=0;
 const time=s=>`${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
