@@ -7660,6 +7660,12 @@ def run(task, p=None, shots=(), *, request=None, main_only=False, routing_retry=
                     audible = streamed_answer(answer, minimum=0) if speaks and ok else ''
                     if audible and audible != spoken_shown: say('♬', audible); spoken_shown = audible
                 continue
+            if j.get('subtype') == 'api_retry':
+                if j.get('error_status') is not None or j.get('attempt', 0) < 2: continue   # the server answered (busy), or one blip
+                if j['attempt'] < 6:
+                    say('▸', 'No connection. Trying again'); continue
+                stop_claude(p)   # ~18 s without a connection; Claude Code itself keeps trying for minutes
+                j = {'type': 'result', 'is_error': True, 'result': 'Could not connect'}
             if move:
                 move.record(j)
                 if j.get('type') == 'assistant': move.poll()
@@ -9105,11 +9111,12 @@ def point(reply):
     return clean_reply
 
 
-def read_rows(path):
+def read_rows(path, containing=''):
     try:
         with open(path) as f:
             rows = []
             for line in f:
+                if containing not in line: continue
                 try:
                     row = json.loads(line)
                     if isinstance(row, dict):
@@ -9154,7 +9161,7 @@ def agent_usage_rows():
     rows = []
     for name in os.listdir(root) if os.path.isdir(root) else ():
         previous = 0
-        for event in read_rows(os.path.join(root, name, 'log.jsonl')):
+        for event in read_rows(os.path.join(root, name, 'log.jsonl'), '"total_cost_usd"'):
             data = event.get('data') if event.get('event') == 'claude' else None
             at, usd = event.get('at'), data.get('total_cost_usd') if isinstance(data, dict) and data.get('type') == 'result' else None
             if isinstance(at, (int, float)) and type(usd) in (int, float):

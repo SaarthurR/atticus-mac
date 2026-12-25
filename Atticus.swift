@@ -8840,9 +8840,14 @@ final class MenuBar: NSObject, NSMenuDelegate {
     func today() -> String {
         let format = DateFormatter(); format.dateFormat = "yyyy-MM-dd"; let day = format.string(from: Date())
         let root = (Prefs.path as NSString).deletingLastPathComponent
-        let log = (try? String(contentsOfFile: root + "/log.jsonl", encoding: .utf8)) ?? ""
-        let rows = log.split(separator: "\n").compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
-            .filter { ($0["at"] as? String ?? "").hasPrefix(day) && $0["reply"] != nil }
+        let log = (try? Data(contentsOf: URL(fileURLWithPath: root + "/log.jsonl"))) ?? Data(), mark = Data("\"\(day)".utf8)
+        var rows: [[String: Any]] = [], from = log.startIndex
+        while let hit = log.range(of: mark, in: from..<log.endIndex) {   // the log keeps every ask ever: parse only lines that name today
+            let start = log[from..<hit.lowerBound].lastIndex(of: 10).map { $0 + 1 } ?? from
+            from = log[hit.upperBound...].firstIndex(of: 10) ?? log.endIndex
+            if let row = try? JSONSerialization.jsonObject(with: log[start..<from]) as? [String: Any],
+               (row["at"] as? String ?? "").hasPrefix(day), row["reply"] != nil { rows.append(row) }
+        }
         let askUSD = rows.reduce(0.0) { $0 + (($1["usd"] as? NSNumber)?.doubleValue ?? 0) }
         let agentUSD = ((try? FileManager.default.contentsOfDirectory(atPath: root + "/agents")) ?? []).reduce(0.0) { total, name in
             guard let data = try? Data(contentsOf: URL(fileURLWithPath: root + "/agents/" + name + "/state.json")),
@@ -9060,8 +9065,8 @@ final class SettingsWindow: NSObject, WKScriptMessageHandler, WKNavigationDelega
     func refresh() {   // usage, saved rules, Claude plan: atticus.py --state (it runs Claude Code, so off the main thread)
         DispatchQueue.global().async { [weak self] in
             let p = py(["--state"]), out = Pipe(); p.standardOutput = out
-            try? p.run(); p.waitUntilExit()
-            let s = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            try? p.run(); let data = out.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()   // read first: over 64 KB of answers fills the pipe and the helper never ends
+            let s = String(data: data, encoding: .utf8) ?? ""
             guard s.hasPrefix("{") else { return }
             DispatchQueue.main.async { self?.web?.evaluateJavaScript("st.state(\(s))") { _, e in PageErrors.shared.evaluated("st", e) } }
         }

@@ -547,9 +547,10 @@ signal(SIGTERM) { _ in exit(0) }; app.run()
                 self.assertGreaterEqual(at['ow'], at['sw'] - 2, 'Chrome is not full screen')
                 mapped = subprocess.run([str(binary), '--hands', 'see', str(pid)], env=env, capture_output=True, text=True, timeout=15)
                 self.assertIn('Window: Atticus scratch foreground', mapped.stdout, mapped.stdout + mapped.stderr)
-                page_tree = lambda: subprocess.run([str(binary), '--hands', 'see', str(process.pid)], env=env, capture_output=True, text=True, timeout=15).stdout
-                still_building_until, was, now = time.time() + 20, '', page_tree()
-                while (now != was or 'Focused: AXImage' not in now) and time.time() < still_building_until: time.sleep(.5); was, now = now, page_tree()
+                before = len(hits)
+                hands('click', f"{at['x'] + 300},{at['y'] + at['bar'] + 220}")   # Chrome sometimes gives the canvas focus only on its first click
+                deadline = time.time() + 3
+                while len(hits) < before + 3 and time.time() < deadline: time.sleep(.1)
                 before = len(hits)
                 out = hands('click', f"{at['x'] + 120},{at['y'] + at['bar'] + 90}")
                 deadline = time.time() + 3

@@ -219,6 +219,18 @@ print(json.dumps({{"type": "result", "is_error": True, "result": "Authentication
                 self.assertFalse(atticus.run.ok)
                 self.assertEqual(any(call.args[:2] == ('!', 'setup') for call in say.call_args_list), detail != 'API Error: 402 {"error":{"code":"insufficient_balance"}}')
 
+    def test_a_lost_connection_ends_the_ask_but_a_busy_server_does_not(self):
+        answer = {'type': 'result', 'is_error': False, 'result': 'Paris.', 'total_cost_usd': 0}
+        for status, expected, shown in [(None, 'Claude could not connect. Check your internet connection and try again.', 4), (529, 'Paris.', 0)]:
+            with self.subTest(status=status):
+                p = unittest.mock.Mock(ask='', returncode=0, stdin=io.StringIO(), errors=io.StringIO())
+                p.stdout = [json.dumps({'type': 'system', 'subtype': 'api_retry', 'attempt': n, 'error_status': status}) for n in range(1, 8)] + [json.dumps(answer)]
+                with patch.object(atticus, 'server', return_value={}), patch.object(atticus, 'stop_claude') as stop, patch.object(atticus, 'say') as say:
+                    reply, _, _ = atticus.run('Capital of France?', p)
+                self.assertEqual(reply, expected)
+                self.assertEqual(stop.called, status is None)
+                self.assertEqual([c.args[0] for c in say.call_args_list].count('▸'), shown)
+
     def test_custom_server_retries_an_image_rejection_without_images(self):
         class Input(io.StringIO):
             def close(self): pass
