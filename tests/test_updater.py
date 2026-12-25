@@ -50,6 +50,7 @@ class UpdaterTests(unittest.TestCase):
         for name, script in {
             'swift': 'mkdir -p Voice/.build/release && printf helper > Voice/.build/release/Parakeet',
             'swiftc': 'for arg do target="$arg"; done; printf new > "$target"',
+            'xcrun': 'exec "$@"',   # the second try must reach the fake swiftc: the real one spends a minute filling a clean module cache
             'security': security,
             'codesign': 'echo "$2" > "$HOME/signed-with"',
         }.items():

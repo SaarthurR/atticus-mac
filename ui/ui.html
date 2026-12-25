@@ -720,12 +720,14 @@
   };
   // display: none also drops the thread's scroll to the top: put it back, or the fade-out shows the first turn (the jump up after each ask)
   const compactHeight = () => { keepEntered(); const t = $('thread'), y = t.scrollTop; document.body.classList.add('folded'); const h = $('card').offsetHeight; document.body.classList.remove('folded'); t.scrollTop = y; return h; };
+  const placeThread = () => { const t = $('thread'); t.scrollTop = atBottom ? t.scrollHeight : foldedScroll; };   // before it shows: a later correction reads as a second scroll
   const finishFold = on => {
+    const wasHidden = threadHidden();
     clearTimeout(foldTimer);
     document.body.classList.remove('fold-morph', 'fold-away');
     foldMotion?.cancel(); foldMotion = null;
-    foldBody(on); $('card').style.width = '';
-    if (!on) $('thread').scrollTop = Math.max($('thread').scrollTop, foldedScroll);   // an unfold that already moved to the new answer keeps it
+    foldBody(on); $('card').style.width = $('thread').style.width = '';
+    if (!on && wasHidden) placeThread();
     fit(false);
     const done = foldDone; foldDone = null; done?.();
   };
@@ -734,18 +736,20 @@
     if (on && talking) return;
     if (folded === on && !document.body.classList.contains('fold-morph')) { cb?.(); return; }
     foldDone = cb || null;
-    if (on) { foldedScroll = gliding ? glideTo : $('thread').scrollTop; stopGlide(); }   // a follow still on its way counts where it was going
+    if (on) { foldedScroll = $('thread').scrollTop; stopGlide(); }
     else if (!foldAuto) foldBeforeQuestion = false;
     if (FOLD_MS === 0) { finishFold(on); return; }
     clearTimeout(foldTimer);
     const head = $('head'), top = head.getBoundingClientRect().top;
     foldMotion?.cancel();
-    const id = ++foldSeq, tiny = on && tinyFold && !document.body.classList.contains('dictate');
+    const id = ++foldSeq, tiny = on && tinyFold && !document.body.classList.contains('dictate'), wasHidden = threadHidden();
     document.body.classList.remove('fold-morph', 'fold-away');
-    if (tiny) wideW = innerWidth;
+    const pinned = !!$('thread').style.width;   // a tiny fold cut short: the window is still narrow
+    if (tiny && !$('card').style.width && !pinned) { wideW = innerWidth; $('thread').style.width = $('thread').offsetWidth + 'px'; }   // its lines must not wrap again as the window narrows: that moves the scroll
     if (!on) {
-      document.body.classList.remove('folded'); $('thread').scrollTop = foldedScroll;   // shown again at its old place, not at the top
-      if (innerWidth < 100 && wideW) $('card').style.width = wideW + 'px';
+      document.body.classList.remove('folded');
+      if ((innerWidth < 100 || pinned) && wideW) $('card').style.width = wideW + 'px';
+      if (wasHidden) placeThread();
     }
     const h = on ? compactHeight() : $('card').offsetHeight;
     document.body.classList.add('fold-morph');
@@ -771,8 +775,7 @@
   };
   const unfoldToEnd = () => {
     if (!foldedOrFolding()) return;
-    foldBox(false, () => { atBottom = true; followEnd(false); });
-    followEnd(false);
+    atBottom = true; foldBox(false); followEnd();
   };
   const focusAnswer = () => {
     const pk = $('thread').querySelector('.pk:not(.gone)');
@@ -971,10 +974,11 @@
   };
   // Keep text at its natural height. Only the viewport follows a moving end.
   let glideY = 0, glideTo = 0, glideAt = 0, gliding = null;
+  const threadHidden = () => folded && !document.body.classList.contains('fold-morph');
   const stopGlide = () => { gliding = null; frameTasks.delete(frame); };
   const frame = ts => {
     const t = gliding;
-    if (!t || folded || Math.abs(t.scrollTop - glideY) > 2) return stopGlide();
+    if (!t || threadHidden() || Math.abs(t.scrollTop - glideY) > 2) return stopGlide();
     const dt = Math.max(1, Math.min(50, ts - glideAt || 16)); glideAt = ts;
     const gap = glideTo - glideY;
     const amount = gap * (1 - Math.exp(-dt / 110));
@@ -992,7 +996,7 @@
     gliding = t; glideY = t.scrollTop; glideAt = performance.now(); onFrame(frame);
   };
   const followEnd = (smooth = true) => {
-    if (folded || !atBottom) return;
+    if (threadHidden() || !atBottom) return;
     const t = $('thread');
     glide(t, t.scrollHeight - t.clientHeight, smooth);
   };

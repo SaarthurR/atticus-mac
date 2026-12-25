@@ -98,6 +98,37 @@ NSApplication.shared.run()
 '''
 
 
+SCROLL = r'''
+box.ready = { DispatchQueue.global().async {
+    var out: [String: Any] = [:]
+    func js(_ s: String) { _ = eval(s + "; 1") }
+    func record() { js("window.rec = []; window.recording = true; { const th = document.getElementById('thread'), f = () => { if (!recording) return; if (th.offsetParent) rec.push([th.lastElementChild.querySelector('.q').getBoundingClientRect().top - th.getBoundingClientRect().top, th.scrollHeight - th.scrollTop - th.clientHeight, +document.body.classList.contains('fold-morph') && +!document.body.classList.contains('fold-away')]); requestAnimationFrame(f) }; requestAnimationFrame(f) }") }
+    func chat(_ turns: Int) {
+        js("ui.reset()")
+        for n in 1...turns { js("ui.listen(true); ui.words('Question \(n)'); ui.line('✓ ' + 'An earlier answer with several words. '.repeat(12)); ui.finished()"); wait(0.2) }
+        wait(0.6)
+    }
+    js("ui.autoMinimize(true); ui.visible(true); ui.tiny(true)"); wait(0.6)
+    for (name, turns, thinking, streaming) in [("short", 1, 0.7, false), ("long", 6, 0.7, false), ("quick", 4, 0.06, false), ("mid-fold", 4, 0.15, false), ("while-streaming", 4, 0.7, true)] {
+        chat(turns)
+        if streaming { js("ui.listen(true); ui.words('Interrupted'); ui.think(); ui.line('… ' + 'Words still arriving. '.repeat(30))"); wait(0.4) }
+        js("ui.listen(true); ui.words('The new question'); ui.think()"); record(); wait(thinking)
+        js("ui.line('… The answer arrives and')"); wait(0.5)
+        js("ui.line('✓ ' + 'The answer arrives and goes on. '.repeat(10)); ui.finished()"); wait(1.2)
+        js("recording = false"); out[name] = eval("rec") as? [[Double]] ?? []
+    }
+    chat(4)
+    js("{ const th = document.getElementById('thread'); th.dispatchEvent(new WheelEvent('wheel', {deltaY: -120, bubbles: true})); th.scrollTop = 40 }"); wait(0.2)
+    js("document.getElementById('fold').click()"); wait(0.6); js("document.getElementById('fold').click()"); wait(0.6)
+    out["scrolled-up"] = eval("document.getElementById('thread').scrollTop") as? Double ?? -1
+    print(String(data: try! JSONSerialization.data(withJSONObject: out), encoding: .utf8)!); exit(0)
+} }
+box.web.loadHTMLString(try! String(contentsOfFile: CommandLine.arguments[1], encoding: .utf8), baseURL: nil)
+DispatchQueue.main.asyncAfter(deadline: .now() + 45) { print("timeout"); exit(1) }
+NSApplication.shared.run()
+'''
+
+
 @unittest.skipUnless(os.environ.get('ATTICUS_VM'), 'real panel: VM only')
 class FoldLifecycleTests(unittest.TestCase):
     def test_tiny_switch_reshapes_a_minimized_box_now(self):
@@ -128,7 +159,7 @@ class FoldLifecycleTests(unittest.TestCase):
             if not reduced and line.startswith('FOLD_FRAME '):
                 print(line, flush=True)
         got = json.loads(run.stdout.strip().splitlines()[-1])
-        if driver is TINY: return got
+        if driver in (TINY, SCROLL): return got
         print('FOLD_STATES', json.dumps(got), flush=True)
         for name, state in got.items():
             if name in ('fold', 'unfold', 'replayed'):
@@ -137,6 +168,19 @@ class FoldLifecycleTests(unittest.TestCase):
             self.assertAlmostEqual(state['panel'], state['card'], delta=1, msg=name)
         self.assertLess(got['listen-after-drawing']['gap'], 4, 'the next ask after a drawing did not follow to the bottom')
         return got
+
+    def test_a_sent_question_scrolls_up_once(self):
+        got = self.render(driver=SCROLL)
+        self.assertEqual(got.pop('scrolled-up'), 40, 'minimizing lost the place the user had scrolled to')
+        for name, frames in got.items():
+            with self.subTest(name):
+                tops = [f[0] for f in frames][3:]   # the bubble's own 5 px entrance and first layout
+                self.assertGreater(len(tops), 10)
+                self.assertLessEqual(max(b - a for a, b in zip(tops, tops[1:])), 6 if name != 'short' else 14, f'the question went back down {tops}')
+                opened = [f[1] for f in frames if f[2]]
+                self.assertTrue(opened, 'never opened for the answer')
+                if name in ('short', 'long', 'while-streaming'):   # it was hidden, so it must open where it stays
+                    self.assertLessEqual(opened[0], 2, f'opened short of the newest text {opened}')
 
     @staticmethod
     def between(rows):
