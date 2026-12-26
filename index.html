@@ -200,7 +200,7 @@
   .film { position: relative; margin-top: 64px; }
   .film-play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
     width: 9.4%; min-width: 56px; aspect-ratio: 1; padding: 0; border: 0; border-radius: 50%;
-    background: #1d1d1f; color: #fff; cursor: pointer; display: grid; place-items: center; }
+    background: #fff; color: #1d1d1f; cursor: pointer; display: grid; place-items: center; }
   .film-play[hidden] { display: none; }
   .film-play::before { content: ""; width: 40%; height: 46%; margin-left: 10%;
     background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
@@ -373,7 +373,7 @@
 <section class="center">
   <h2 class="rv">See it work.</h2>
   <div class="film rv" style="--i:1">
-    <video id="film" aria-label="Atticus demo" tabindex="0" src="docs/atticus-film.mp4" poster="docs/film-poster.png" controls playsinline preload="none"></video>
+    <video id="film" aria-label="Atticus demo" tabindex="0" src="docs/atticus-launch.mp4" poster="docs/launch-poster.jpg" controls playsinline preload="none"></video>
     <button class="film-play" type="button" aria-label="Play Atticus demo" aria-controls="film" hidden></button>
   </div>
 </section>
@@ -388,7 +388,7 @@
   <ul class="needs rv" style="--i:3"><li>macOS 26 or later</li><li>Claude Pro or Max</li><li>Free · open source (MIT)</li></ul>
 </section>
 
-<footer>Made by <a href="https://github.com/SaarthurR">SaarthurR</a> · <a href="https://ko-fi.com/saarthr">Leave a tip</a> · Orb by <a href="https://github.com/Jakubantalik/thinking-orbs">thinking-orbs</a></footer>
+<footer>Made by <a href="https://github.com/SaarthurR">SaarthurR</a> · <a href="https://ko-fi.com/saarthr">Leave a tip</a> · Orb by <a href="https://github.com/Jakubantalik/thinking-orbs">thinking-orbs</a> · Film music: <a href="https://www.free-stock-music.com/punch-deck-horizon.html">Horizon</a> by Punch Deck (<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>, edited)</footer>
 
 <script>
   // The poster's play icon is artwork; give it a real control, independent of the orb module.
