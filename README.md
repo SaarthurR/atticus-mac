@@ -9,7 +9,7 @@
   <b>🧠 Learns as you use it</b> &nbsp;·&nbsp; <b>⚡ Fast</b> &nbsp;·&nbsp; <b>🔑 No API key</b> &nbsp;·&nbsp; <b>🆓 Free and open source</b>
 </p>
 
-https://github.com/user-attachments/assets/26822ad2-6281-477d-b676-2f490a4a207b
+https://github.com/user-attachments/assets/6d029e3c-089f-4358-a373-18316d65d624
 
 <br>
 
@@ -106,6 +106,6 @@ Clone the repo and run `./build.sh` after each change. [How changes are checked 
 
 ## 📄 License
 
-MIT. See `LICENSE`. Third-party licenses are in `licenses/`. `ui/orbs.js` is from [thinking-orbs](https://github.com/Jakubantalik/thinking-orbs) (MIT, Jakub Antalik). Hands ideas adapted from [Plip](https://github.com/hussainn7/plip-oss) (MIT) and [Cua Driver](https://github.com/trycua/cua) (MIT).
+MIT. See `LICENSE`. Third-party licenses are in `licenses/`. `ui/orbs.js` is from [thinking-orbs](https://github.com/Jakubantalik/thinking-orbs) (MIT, Jakub Antalik). Film music: [Horizon](https://www.free-stock-music.com/punch-deck-horizon.html) by Punch Deck ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)), edited for the film. Hands ideas adapted from [Plip](https://github.com/hussainn7/plip-oss) (MIT) and [Cua Driver](https://github.com/trycua/cua) (MIT).
 
 <p align="center">☕ Atticus is free. If it saves you time, <a href="https://ko-fi.com/saarthr">leave a tip</a>.</p>
