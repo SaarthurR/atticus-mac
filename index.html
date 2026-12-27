@@ -395,6 +395,8 @@
   const film = document.getElementById('film');
   const filmPlay = document.querySelector('.film-play');
   filmPlay.hidden = false;
+  film.controls = false;  // the phone's own play button sat under ours; its controls return once it plays
+  film.addEventListener('click', () => { if (!film.controls) filmPlay.click(); });
   filmPlay.addEventListener('click', async () => {
     filmPlay.disabled = true;
     try {
@@ -407,7 +409,7 @@
       filmPlay.disabled = false;
     }
   });
-  film.addEventListener('playing', () => { filmPlay.hidden = true; });
+  film.addEventListener('playing', () => { filmPlay.hidden = true; film.controls = true; });
 </script>
 <script type="module">
   // the real Atticus orb: M = MODE_FRAMES, p = paintFrame, r = resolvePreset (thinking-orbs' minified export names)
