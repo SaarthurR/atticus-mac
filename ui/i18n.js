@@ -2818,7 +2818,6 @@
     "Search meetings": "搜索会议",
     "What’s new": "更新内容",
     "Boxes now minimize to a small circle. To keep the bar, turn on More info when minimized in Settings → Box & Display.": "对话框现在会最小化为小圆点。要保留状态栏，请在“设置 → 对话框与显示”中开启“最小化时显示更多信息”。",
-    "Asks can start faster: turn on Keep Claude ready in Settings → General.": "在“设置 → 通用”中开启“让 Claude 保持待命”，可加快响应。",
     "Updated to {0}": "已更新至 {0}",
     "Version {0}": "版本 {0}",
     "Allow Accessibility for Atticus to type for you.": "请为 Atticus 开启辅助功能权限，以便代你输入。",

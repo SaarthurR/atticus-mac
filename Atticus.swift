@@ -5504,7 +5504,6 @@ final class App: NSObject, WKScriptMessageHandler {
             if b["updateNews"] != nil { NSWorkspace.shared.open(Updater.news) }
             if b["updateFix"] != nil { hide(after: 0); Atticus.settings.open(tab: "about") }
             if b["updateBox"] != nil { hide(after: 0); Atticus.settings.open(tab: "box") }
-            if b["updateReady"] != nil { hide(after: 0); Atticus.settings.open(tab: "general") }
             if b["replace"] != nil, !busy { applyReplacement() }
             if b["undo"] != nil, !busy { undoReplacement() }
             if b["retry"] != nil, !busy, !engine.isRunning {
@@ -5653,7 +5652,7 @@ final class App: NSObject, WKScriptMessageHandler {
     }
     func showUpdateNotice() {
         let n = Updater.takeNotice(); js("updated", n)
-        if !n.isEmpty { if !Prefs.bool("keepReady") { js("readyNote") } } else if Updater.takeStuck() { js("updateStuck") }
+        if n.isEmpty, Updater.takeStuck() { js("updateStuck") }
     }
     func show() {
         if foldPreviewing && !previewShowing { foldPreviewing = false; if !previewOverOpen { panel.orderOut(nil); tiny = false }; js("foldPreview", false) }   // a real show takes the box from Settings' preview: it opens as from hidden (or stays where it was open), the page back to its own fold

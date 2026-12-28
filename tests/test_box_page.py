@@ -243,16 +243,17 @@ document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinit
 const r = line.getBoundingClientRect(); ui.tap([r.x + r.width / 2, r.y + r.height / 2]);
 ui.updated(''); out.cleared = line.offsetParent === null;
 ui.updated('2.1.9'); out.news = line.hidden && !!news.offsetParent;
+out.quiet = document.getElementById('updated').innerText.trim();
 return out;
 ''')
-        self.assertEqual(got['result'], {'before': True, 'shown': True, 'cleared': True, 'news': True})
+        self.assertEqual(got['result'], {'before': True, 'shown': True, 'cleared': True, 'news': True, 'quiet': 'Updated to 2.1.9 · What’s new'})
         self.assertEqual([p for p in got['posts'] if isinstance(p, dict) and p.get('updateFix')], [{'updateFix': True}])
 
     def test_release_tip_follows_available_chats_and_clears_with_notice(self):
         got = self.render(r"""
 const tip = document.getElementById('updated-tip');
-ui.updated('2.1.6'); ui.readyNote();
-const first = tip.textContent, only = !tip.hidden && document.getElementById('updated-ready').hidden;
+ui.updated('2.1.6');
+const first = tip.textContent, only = !tip.hidden;
 ui.chats({chats:[{id:'a', title:'First', turns:[]}], current:''});
 const changed = !!first && !!tip.textContent && tip.textContent !== first;
 ui.chats({chats:[],current:''});
@@ -261,24 +262,6 @@ ui.updated('');
 return [only,changed,restored,tip.hidden];
 """, width=340)
         self.assertEqual(got['result'], [True,True,True,True])
-
-    def test_ready_note_shows_only_when_asked_and_opens_general(self):
-        got = self.render(r'''
-const line = document.getElementById('updated-ready'), out = {};
-ui.listen(); ui.words('Hello'); ui.line('✓ Ready.'); ui.updated('2.1.2'); out.before = line.hidden;
-ui.readyNote(); out.shown = !line.hidden;
-out.look = ['font', 'color'].map(k => getComputedStyle(line)[k] === getComputedStyle(document.getElementById('updated'))[k]);
-document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).forEach(a => a.finish());
-const r = line.getBoundingClientRect(); ui.tap([r.x + r.width / 2, r.y + r.height / 2]);
-ui.updated(''); out.cleared = line.hidden;
-return out;
-''')
-        r = got['result']
-        self.assertTrue(r['before'], 'the note waits for readyNote (sent only when Keep Claude ready is off)')
-        self.assertTrue(r['shown'])
-        self.assertEqual(r['look'], [True, True], 'same font and colour as the Updated line')
-        self.assertTrue(r['cleared'])
-        self.assertEqual([p for p in got['posts'] if isinstance(p, dict) and p.get('updateReady')], [{'updateReady': True}])
 
     @unittest.skipUnless(os.environ.get('ATTICUS_VM'), 'a real window: VM only')
     def test_a_long_streamed_answer_glides_to_the_bottom(self):
