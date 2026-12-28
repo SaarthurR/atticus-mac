@@ -5893,8 +5893,8 @@ final class App: NSObject, WKScriptMessageHandler {
         if !pressed {
             shortcutDown = false; Self.keysUp = Date()
             guard engine.isRunning && !toggleTalk && !clickTalk else { return }
-            // a tap: nobody spoke in 0.3 s, so stop now instead of waiting on the recognizer to report nothing
-            if text.isEmpty && offerText == nil && Date().timeIntervalSince(began) < 0.3 {
+            // a tap: nobody spoke in 0.5 s, so stop now instead of waiting on the recognizer to report nothing
+            if text.isEmpty && offerText == nil && Date().timeIntervalSince(began) < 0.5 {   // counts from mic ready: at 0.3 a fast mic turned ordinary taps into silent holds
                 let typing = keysHeld; keysHeld = false   // hush hands held keys back; Type right away keeps them for the typing box
                 hush(); js("msg", "")
                 if typing { keysHeld = true; js("compose", true); return }
@@ -6423,7 +6423,7 @@ final class App: NSObject, WKScriptMessageHandler {
                 if whisper { whisperTick(listeningID) }
                 else if dictating && held >= nextSpeechRollover { nextSpeechRollover += 50; rolloverSpeech(listeningID: listeningID) }
                 if !dictating && held > 60 { t.invalidate(); recordingLimit(); return }
-                if !toggleTalk && !clickTalk && !f.isEmpty && !NSEvent.modifierFlags.isSuperset(of: f) { if dictating { dictateShortcut(false) } else { t.invalidate(); stop() } }
+                if !toggleTalk && !clickTalk && !f.isEmpty && !NSEvent.modifierFlags.isSuperset(of: f) { if dictating { dictateShortcut(false) } else { t.invalidate(); shortcut(false) } }   // the same release rules as the key event, or a tap seen here first is sent as speech
             }
         }
         if !dictating && !clickTalk && !toggleTalk { talkPen.ringOn = Prefs.bool("circlePreview"); talkPen.start() }

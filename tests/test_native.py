@@ -582,6 +582,7 @@ final class Harness {
     func js(_ name: String, _ value: Any? = nil) {}; func shush() {}
     func dismiss() { hush() }; func cancel() { hush() }
     func dictateShortcut(_ pressed: Bool) { stop() }
+    func shortcut(_ pressed: Bool) { stop() }
     func stopOfferInput() { hush() }
     func releaseWalkthrough() {}
     func hush(keepReply: Bool = false) {
@@ -745,6 +746,8 @@ Prefs.toggle = false
 let tap = Harness(); tap.text = ""; tap.began = Date(); tap.shortcut(true); tap.shortcut(false); precondition(tap.events == ["start", "hush"] && !tap.clickTalk && !tap.engine.isRunning, "quick voice tap kept listening, sent, or opened typing")
 let typeTap = Harness(); typeTap.text = ""; typeTap.began = Date(); typeTap.shortcut(true); typeTap.keysHeld = true; typeTap.shortcut(false)
 precondition(typeTap.events == ["start", "hush", "compose"] && typeTap.keysHeld && !typeTap.engine.isRunning, "a tap with Type right away did not leave the box open to type, or forgot whose keys it holds")
+let slowTap = Harness(); slowTap.text = ""; slowTap.shortcut(true); slowTap.keysHeld = true; slowTap.began = Date().addingTimeInterval(-0.4); slowTap.shortcut(false)
+precondition(slowTap.events == ["start", "hush", "compose"] && slowTap.keysHeld, "an ordinary 0.4 s tap was taken for a silent hold and gave the keyboard back")
 let typeHold = Harness(); typeHold.shortcut(true); typeHold.keysHeld = true; typeHold.began = .distantPast; typeHold.shortcut(false)
 precondition(typeHold.events == ["start", "send"], "Type right away changed what releasing after talking does")
 let silent = Harness(); silent.text = ""; silent.began = .distantPast; silent.shortcut(true); silent.shortcut(false); precondition(silent.events == ["start", "send"], "a real hold must still wait for late final words")
