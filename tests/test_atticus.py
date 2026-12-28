@@ -739,11 +739,13 @@ print(json.dumps({{"type": "result", "is_error": True, "result": "Authentication
     def test_front_window_context_uses_native_metadata_without_automation(self):
         calls = []
         def osa(script, *_): calls.append(script); return ''
-        target = unittest.mock.Mock(return_value={'windowID':'41','window':'Q3 plan, draft','windowFrame':[-1400,30,800,600]})
+        ui_started, overlapped = threading.Event(), []   # the two native helpers run together, not one after the other
+        def window(_): overlapped.append(ui_started.wait(5)); return {'windowID':'41','window':'Q3 plan, draft','windowFrame':[-1400,30,800,600]}
+        target = unittest.mock.Mock(side_effect=window)
         brain = unittest.mock.Mock(return_value=('Done.', 0, [])); brain.ok = True; brain.cmds = brain.ran = []; brain.observed = []
         displays = unittest.mock.Mock(return_value=[('Built-in', 0, 0, 1470, 956, True), ('Acer', -1920, 0, 1920, 1080, False)])
         with patch.multiple(atticus, licensed=lambda: True, ping=lambda: None, fast=lambda _: None, osa=osa, screens=displays, window_target=target,
-                            window_summary=lambda *a: {'text': 'Readable'}, tool_help=lambda *a, **k: '', selection_context=lambda: '',
+                            system_ui_context=lambda: ui_started.set() or '\nSystem UI: Fixture menu', window_summary=lambda *a: {'text': 'Readable'}, tool_help=lambda *a, **k: '', selection_context=lambda: '',
                             relevant_rules=lambda _: '', recent=lambda: [], workflows=lambda *a: '', wait_commit=lambda: True, run=brain, start_ai=lambda *a, **k: None,
                             remember_turn=lambda *a: None, restore_focus=lambda *a: None, remember_workflow=lambda task, reply, *a: (reply, False),
                             learn=lambda *a: False, tip=lambda *a: None), \
@@ -755,6 +757,7 @@ print(json.dumps({{"type": "result", "is_error": True, "result": "Authentication
         self.assertEqual([c for c in calls if 'System Events' in c], [])
         target.assert_called_once_with('Notes')
         displays.assert_called_once()
+        self.assertEqual(overlapped, [True]); self.assertIn('System UI: Fixture menu', prompt)
 
     def test_all_rules_go_while_they_fit_then_word_matches_beyond_five(self):
         mem = Path(atticus.DIR) / 'memory.md'

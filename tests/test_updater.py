@@ -77,6 +77,13 @@ class UpdaterTests(unittest.TestCase):
         self.assertEqual(helper.read_text(), 'installed helper')   # an update keeps the copy that works
         self.assertEqual(build('error: something else'), 'build')
 
+    def test_the_login_item_runs_at_app_priority(self):
+        source, commands = self.build_source('exit 1'); (self.root / 'home').mkdir(exist_ok=True)
+        result = self.run_build(source, commands)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        agent = plistlib.loads((self.root / 'home/Library/LaunchAgents/com.atticus.app.plist').read_bytes())
+        self.assertEqual(agent.get('ProcessType'), 'Interactive', 'macOS throttles Atticus and every helper on a busy Mac')
+
     def failing_compiler(self, output, retry='exit 1'):
         source, commands = self.build_source('exit 1')
         for name, script in {'sw_vers': 'echo 26.0', 'xcode-select': 'echo /fake/tools', 'xcrun': 'echo "$DEVELOPER_DIR $*" >> "$HOME/retries"\n' + retry,

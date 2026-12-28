@@ -53,8 +53,9 @@ print("read-aloud voice policy ok")
 
     def test_say_voice_is_validated_and_compact_tip_is_once(self):
         source = (ROOT / "Atticus.swift").read_text()
-        voice = source[source.index("let installedSayVoices"):source.index("// The talk shortcut")]
+        voice = source[source.index("enum SayVoices"):source.index("// The talk shortcut")]
         self.assertIn('p.arguments = ["-v", "?"]', voice)
+        self.assertNotRegex(source, r"(?m)^(let|var) installedSayVoices", "a top-level list runs `say` in every helper start")
         self.assertNotIn('"-v", "?"', voice[voice.index("func usableReadAloudVoice"):])   # listed once, not per read
         self.assertIn("preferredReadAloudVoice(selections", voice)
         self.assertIn("if voice == nil { compactTip() }", voice)
@@ -89,7 +90,7 @@ print("say voice list parser ok")
 
     def test_saved_voice_and_unavailable_voice_fallback(self):
         source = (ROOT / "Atticus.swift").read_text()
-        policy = source[source.index("struct ReadAloudVoice"):source.index("let installedSayVoices")]
+        policy = source[source.index("struct ReadAloudVoice"):source.index("enum SayVoices")]
         arguments = source[source.index("func readAloudArguments"):source.index("// One sentence read aloud")]
         self.assertIn('language: NLLanguageRecognizer.dominantLanguage(for: words)', source[source.index("func usableReadAloudVoice"):source.index("func readAloudArguments")])
         run_swift(self, "import Foundation\nimport AVFoundation\nfunc usableReadAloudVoice(_ words: String) -> String? { nil }\n"

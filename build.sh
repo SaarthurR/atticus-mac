@@ -155,7 +155,7 @@ fi
 APP="$DEST"
 # register with macOS, or System Settings can't list it for permissions
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP"
-AGENT=~/Library/LaunchAgents/com.atticus.app.plist   # starts at login, restarts if it crashes (Quit stays quit)
+AGENT=~/Library/LaunchAgents/com.atticus.app.plist   # starts at login, restarts if it crashes (Quit stays quit); not Interactive = macOS throttles it and every helper
 mkdir -p ~/Library/LaunchAgents ~/.config/atticus
 cat > "$AGENT" <<P
 <?xml version="1.0" encoding="UTF-8"?>
@@ -164,6 +164,7 @@ cat > "$AGENT" <<P
 <key>Label</key><string>com.atticus.app</string>
 <key>ProgramArguments</key><array><string>$APP/Contents/MacOS/Atticus</string></array>
 <key>RunAtLoad</key><true/>
+<key>ProcessType</key><string>Interactive</string>
 <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
 <key>StandardErrorPath</key><string>$HOME/.config/atticus/app.err</string>
 </dict></plist>

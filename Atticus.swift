@@ -1034,16 +1034,18 @@ func preferredReadAloudVoice(_ selections: [Any], voices: [ReadAloudVoice], name
     return bestEnglishVoice(usable, region: region).flatMap { sayName($0) }
 }
 // Listed once per launch, as before: a voice downloaded later is used after Atticus relaunches.
-let installedSayVoices: Set<String>? = {
-    let p = Process(), out = Pipe()
-    p.executableURL = URL(fileURLWithPath: "/usr/bin/say"); p.arguments = ["-v", "?"]; p.standardOutput = out
-    do { try p.run() } catch { return nil }
-    let names = sayVoiceNames(String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
-    p.waitUntilExit()
-    return p.terminationStatus == 0 ? names : nil
-}()
+enum SayVoices {   // in a type, so only its first use lists them; a top-level value ran `say` in every helper start
+    static let installed: Set<String>? = {
+        let p = Process(), out = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/say"); p.arguments = ["-v", "?"]; p.standardOutput = out
+        do { try p.run() } catch { return nil }
+        let names = sayVoiceNames(String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
+        p.waitUntilExit()
+        return p.terminationStatus == 0 ? names : nil
+    }()
+}
 func usableReadAloudVoice(_ words: String) -> String? {
-    guard let names = installedSayVoices else { return nil }
+    guard let names = SayVoices.installed else { return nil }
     let voices = AVSpeechSynthesisVoice.speechVoices().map {
         ReadAloudVoice(name: $0.name, language: $0.language, quality: $0.quality, identifier: $0.identifier)
     }
@@ -12328,6 +12330,7 @@ if !hotkeyRegistered || !dictateHotkeyRegistered { DispatchQueue.main.async { se
 Updater.noteLaunch()
 Updater.schedule()
 app.keepReady(after: 5)
+DispatchQueue.global(qos: .utility).async { _ = SayVoices.installed }   // before the first spoken answer needs it
 telemetry(["crashes"])   // app crashes macOS saved since the last launch
 
 // Test hook: `defaults write com.atticus.app demo -string "<request>"` then restart runs it once without the mic.

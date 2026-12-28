@@ -10807,6 +10807,8 @@ def main(pictures=None):
     if done: task += INTERNAL_TASK_MARKERS[0] + ' ' + ' '.join(done) + INTERNAL_TASK_MARKERS[1] + ' ' + (remaining or '') + '\nDo only the remaining goal; check before repeating completed actions.'
     if reading_started: atexit.register(reading.join, .3)
     app = os.environ.get('ATTICUS_FRONT') or front()[0]   # before anything else takes focus, so "this window" still means the user's window
+    system_ui = threading.Thread(target=lambda: system_ui.text.append(system_ui_context()), daemon=True)   # two native helpers overlap instead of queueing
+    system_ui.text = []; system_ui.start()
     target = window_target(app) if app else {}   # native metadata avoids an Automation prompt just to build context
     win, frame = target.get('window', ''), target.get('windowFrame', [])
     located = isinstance(frame, list) and len(frame) == 4 and all(type(n) in (int, float) and math.isfinite(n) for n in frame)
@@ -10815,7 +10817,7 @@ def main(pictures=None):
     scr = describe(displays.screens, fx, fy)
     if os.environ.get('ATTICUS_SCREEN'): scr += '; Request screen (default for unnamed moves and drawings): ' + os.environ['ATTICUS_SCREEN']
     ctx = f'Front app: {app}. Front window: {win or "?"}.' + f' Screens: {scr}. Now: {time.strftime("%a %b %d %Y %I:%M %p")}.'
-    ctx += system_ui_context()
+    system_ui.join(); ctx += ''.join(system_ui.text)
     try:
         with open(WORKED) as f: w = json.load(f) if time.time() - os.path.getmtime(WORKED) < 600 else None
     except (OSError, ValueError):
