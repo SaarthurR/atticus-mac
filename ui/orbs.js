@@ -1088,16 +1088,42 @@ const inline = (parent, text) => {
   }
   plain(text.slice(at)); return parent;
 };
+const HASH = /(?<!\S)#.*/.source, BLOCK = /\/\*[\s\S]*?(?:\*\/|$)/.source;
+const TEXT = /"""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|"(?:\\[\s\S]|[^"\\\n])*"?|(?<!\w\w)'(?:\\[\s\S]|[^'\\\n])*'/.source;   // two letters before a ' make it an apostrophe
+const SQL = 'add all alter and as asc between by case check constraint create cross default delete desc distinct drop else end exists foreign from full group having in index inner insert into is join key left like limit not null offset on or order outer over partition primary references returning right select set table then union unique update using values view when where with';
+const LANGS = [   // its names, what a comment is (none: plain), keywords, strings; the last row fits the C family and any language not named here
+  [/^(|te?xt|plain|plaintext|ascii|output|log|diff|patch|csv|md|markdown|mermaid|graph)$/],
+  [/^(sh|bash|zsh|fish|shell|console|terminal)$/, HASH, 'if then elif else fi for while until do done case esac in function return export local', /"(?:\\[\s\S]|[^"\\])*"?|(?<!\w\w)'[^']*'/.source],
+  [/^(py|python|python3)$/, HASH, 'False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return self try while with yield'],
+  [/^(ya?ml|toml|ini|env|dotenv|conf|properties)$/, HASH, 'true false null'],
+  [/^(rb|ruby|pl|perl|r|make|makefile|docker|dockerfile|elixir|ex|powershell|ps1|graphql|hcl|tf|terraform|nix)$/, HASH, 'and begin break case class def do else elsif end ensure false for foreach function if in let my next nil not null or param require rescue return self sub super then true unless until use when while with yield'],
+  [/^(sql|mysql|psql|postgres|postgresql|sqlite|plsql|tsql)$/, `--.*|${BLOCK}`, SQL + ' ' + SQL.toUpperCase()],
+  [/^(lua|haskell|hs|elm|applescript|osascript)$/, '--.*', 'and break do else elseif end false for function if in let local nil not of or repeat return tell then true try until where while'],
+  [/^(html?|xml|svg|plist|s?css|less)$/, `${BLOCK}|<!-{2}[\\s\\S]*?(?:-->|$)`, ''],
+  [/^(rs|rust)$/, `//.*|${BLOCK}`, 'as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while', /"(?:\\[\s\S]|[^"\\])*"?|'(?:\\[^']+|[^'\\])'/.source],   // 'a alone is a lifetime
+  [/./, `(?<!:)//.*|${BLOCK}`, 'abstract as async await bool boolean break byte case catch char class const continue default defer delete do double else enum export extends extension extern false final finally float for foreach from func function go goto guard if implements import in init inout instanceof int interface is let long mutating namespace new nil null operator override package private protected protocol public return self short static string struct super switch this throw throws true try type typealias typeof undefined unsigned using var void when where while with yield', TEXT + /|`(?:\\[\s\S]|[^`\\])*`?/.source],
+];
+const highlight = (code, lang) => {   // shortcut: one small lexer for every language, so HTML tags and CSS properties stay plain; use a real grammar when that is not enough
+  const [, comment, words, text = TEXT] = LANGS.find(([names]) => names.test(lang)); if (!comment) return el('pre', '', code);
+  const pre = el('pre'), known = new Set(words.split(' ')); let at = 0;
+  for (const m of code.matchAll(new RegExp(`(?<c>${comment})|(?<s>${text})|(?<n>\\b\\d+(?:\\.\\d+)*\\w*)|\\\\[\\s\\S]|(?<w>[A-Za-z_]\\w*)`, 'g'))) {
+    const { c, s, n, w } = m.groups, end = m.index + m[0].length;
+    const named = /(^|[^.])\.$|[$-]$/.test(code.slice(Math.max(0, m.index - 2), m.index));   // r.then, $class and --for are names, not keywords
+    const kind = c ? 'c' : s ? 's' : n ? 'n' : !w ? '' : known.has(w) && !named ? 'k' : code[end] === '(' ? 'f' : '';   // comment, string, number, keyword, call
+    if (kind) { pre.append(code.slice(at, m.index), el('span', 'tk-' + kind, m[0])); at = end; }
+  }
+  pre.append(code.slice(at)); return pre;
+};
 const markdown = (text, streaming = false, graphs = []) => {
   const out = document.createDocumentFragment(), lines = text.replace(/\r/g, '').split('\n'), item = /^\s*([-*•]|\d+[.)])\s+(.*)/;
   const row = /^\s*\|.*\|\s*$/, cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim()), isTable = i => row.test(lines[i]) && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1] || '');
   for (let i = 0, m; i < lines.length;) {
     if (!lines[i].trim()) { i++; continue; }
     if (/^\s*```/.test(lines[i])) {   // a fenced block keeps its lines (code, a small text drawing)
-      const isGraph = /^\s*```graph\s*$/.test(lines[i]), code = []; while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i]);
+      const isGraph = /^\s*```graph\s*$/.test(lines[i]), lang = lines[i].match(/^\s*`+\s*([\w+#-]*)/)[1].toLowerCase(), code = []; while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i]);
       const closed = i < lines.length; i++;
       const source = code.join('\n'), existing = isGraph && closed ? graphs.findIndex(g => g.dataset.spec === source) : -1;
-      out.append(existing >= 0 ? graphs.splice(existing, 1)[0] : isGraph && closed ? graph(source) : isGraph && streaming ? el('div', 'graph pending', 'Graph on screen…') : el('pre', '', source)); continue;
+      out.append(existing >= 0 ? graphs.splice(existing, 1)[0] : isGraph && closed ? graph(source) : isGraph && streaming ? el('div', 'graph pending', 'Graph on screen…') : highlight(source, lang)); continue;
     }
     if (isTable(i)) {
       const wrap = el('div', 'table'), table = wrap.appendChild(el('table')), head = table.appendChild(el('tr'));

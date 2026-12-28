@@ -146,6 +146,17 @@ expect(md('**Branch:** r2\n**Commit:** 3c14f84'),'<p><strong>Branch:</strong> r2
 expect(md('$$\na^2\n$$'),'<math display=block><msup><mi>a</mi><mn>2</mn></msup></math>','Display math may span lines');
 expect(md('Desks:\n| Desk | Price |\n|---|:-:|\n| **E7** | $300 |'),'<p>Desks:</p><div.table><table><tr><th>Desk</th><th>Price</th></tr><tr><td><strong>E7</strong></td><td>$300</td></tr></table></div>','Tables');
 expect(md('See:\n```\n  /|\n\n /_|  **b**\n```\nDone.'),'<p>See:</p><pre>  /|\n\n /_|  **b**</pre><p>Done.</p>','Fenced blocks keep their lines as plain text');
+const code=(lang,...parts)=>{const text=parts.map(p=>typeof p==='string'?p:p[1]).join(''),want='<#><pre>'+parts.map(p=>typeof p==='string'?p:'<span.tk-'+p[0]+'>'+p[1]+'</span>').join('')+'</pre></#>';
+ const got=md('```'+lang+'\n'+text+'\n```');if(got!==want){console.error(lang+' code\n got: '+got+'\nwant: '+want);process.exit(1)}};
+code('python',['k','def'],' ',['f','area'],'(r):  ',['c',"# it's round"],'\n    ',['k','return'],' f',['s','"{r} // 2"'],' ',['k','if'],' r // ',['n','2'],' ',['k','else'],' ',['k','None']);
+code('python','match = ',['f','func'],'(',['s','"""a\n\'b"""'],')\nrow.',['f','from'],'()');
+code('js',['k','const'],' u = ',['s','"https://a.b"'],'; ',['c','// go'],'\n',['f','fetch'],'(u).',['f','then'],'(r => [...',['k','new'],' ',['f','Set'],'(r)], ',['s','`a\n${b}`'],')');
+code('swift',['k','guard'],' ',['k','let'],' x = y ',['k','else'],' { ',['k','return'],' ',['k','nil'],' } ',['c','/* still\nopen']);
+code('Rust',['k','fn']," f<'a>(x: &'a str) { ",['k','match'],' x { ',['s',"'\\n'"],' => ',['n','0x1F'],' } }');
+code('bash','cp /tmp/* ',['s','"$2"'],'.bak; git switch --for new ',['c','# why']);
+code('sql',['k','select'],' ',['f','count'],'(id) ',['k','FROM'],' t ',['c','-- why']);
+code('html','<p title=',['s','"a"'],">it's for Bob's</p> ",['c','<!-- if -->']);
+code('text','if "a" -> 2 // drawing');
 expect(md('Above\n---\nBelow'),'<p>Above</p><hr></hr><p>Below</p>','A rule between paragraphs');
 expect(md('snake_case_name and _em_'),'<p>snake_case_name and <em>em</em></p>','Underscores inside words stay');
 '''
