@@ -42,7 +42,7 @@ export function ribbon(cv) {
   g.useProgram(p); g.enable(g.DEPTH_TEST);
   const at = {}, loc = k => at[k] ??= g.getUniformLocation(p, k);
   return strips => {
-    const k = Math.min(devicePixelRatio, 2), w = Math.round(cv.clientWidth * k), h = Math.round(cv.clientHeight * k);
+    const W = cv.clientWidth, H = cv.clientHeight, k = Math.min(devicePixelRatio, 2, Math.max(1, Math.sqrt(3e6 / (W * H || 1)))), w = Math.round(W * k), h = Math.round(H * k);   // 3 million pixels is sharp enough and stays smooth full screen
     if (!w || !h) return;
     if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
     g.viewport(0, 0, w, h); g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT);

@@ -17,13 +17,17 @@
   --bg: #eff1f0; --fg: #101112; --fg2: #5b5f61; --line: rgba(16,17,18,.13); --win: #fff; --win2: #eceeed; --sel: #d9dddb;
   --btn: #101112; --btn-fg: #fff; --satin: url(img/satin-light.webp);
   --shadow: 0 0 0 .5px rgba(0,0,0,.12), 0 2px 6px rgba(0,0,0,.06), 0 24px 60px rgba(0,0,0,.18);
-  --out: cubic-bezier(.22,1,.36,1); --move: cubic-bezier(.645,.045,.355,1);
+  --out: cubic-bezier(.22,1,.36,1);
+  /* the app's own motion */
+  --t-fast: .12s; --t-base: .2s; --t-slow: .28s; --ease: cubic-bezier(.32,.72,0,1);
+  --spring: linear(0, .057, .184, .334, .48, .61, .717, .801, .865, .912, .946, .969, .984, .993, .999, 1.002, 1);
+  --glass: rgba(18,18,20,.93);
   color-scheme: light;
 }
 [data-theme=dark] {
   --bg: #0b0c0c; --fg: #f3f5f4; --fg2: #a0a5a4; --line: rgba(255,255,255,.15); --win: #1b1c1d; --win2: #2a2c2d; --sel: #34383a;
   --btn: #f3f5f4; --btn-fg: #101112; --satin: url(img/satin-dark.webp);
-  --shadow: 0 0 0 .5px rgba(255,255,255,.16), 0 24px 60px rgba(0,0,0,.5);
+  --glass: rgba(30,30,33,.93); --shadow: 0 0 0 .5px rgba(255,255,255,.16), 0 24px 60px rgba(0,0,0,.5);
   color-scheme: dark;
 }
 * { box-sizing: border-box; margin: 0; }
@@ -56,7 +60,8 @@ nav .r { display: flex; gap: 28px; }
 /* hero */
 .hero { position: relative; height: 100svh; min-height: 680px; max-height: 1080px; padding: 0; overflow: hidden; }
 .hero > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.hero .wrap { position: absolute; inset: auto 0 132px; display: grid; grid-template-columns: 1fr 336px; align-items: end; gap: 48px; }
+.hero .wrap { position: absolute; inset: auto 0 56px; display: grid; grid-template-columns: 1fr 336px; align-items: end; gap: 40px 48px; }
+.hero h1 { margin-bottom: 36px; }
 .hero .lede { color: var(--fg); }
 .cta { display: flex; align-items: center; gap: 24px; margin-top: 24px; }
 
@@ -73,10 +78,34 @@ nav .r { display: flex; gap: 28px; }
 .top { display: grid; grid-template-columns: 1fr 336px; gap: 48px; align-items: end; margin-bottom: 56px; }
 .top h2 { max-width: 12ch; }
 
+/* Atticus: folded it holds the next ask, pressed it opens into the app's own box (app/box.html) in a space kept for it */
+.at { position: relative; max-width: 500px; height: var(--room, 56px); }
+.glass { position: absolute; inset: 0 0 auto; height: 56px; border-radius: 18px; overflow: hidden; background: var(--glass); color: #f5f5f7; contain: strict; transition: height var(--t-slow) var(--spring); }
+.glass::after { content: ""; position: absolute; inset: 0; border-radius: 18px; box-shadow: inset 0 0 0 .5px rgba(255,255,255,.2); pointer-events: none; }
+.glass iframe { position: absolute; inset: 0 0 auto; width: 100%; height: 460px; border: 0; opacity: 0; visibility: hidden; color-scheme: dark; transition: opacity var(--t-fast), visibility var(--t-fast); }
+.glass.open iframe { opacity: 1; visibility: visible; transition-duration: var(--t-base); }
+.ask { position: absolute; inset: 0 0 auto; height: 56px; padding: 0 20px 0 14px; display: flex; align-items: center; gap: 9px; text-align: left; font-size: 17px; font-weight: 500; letter-spacing: -.015em; white-space: nowrap;
+  transition: opacity var(--t-base), visibility var(--t-base); }
+.ask canvas { width: 44px; height: 44px; flex: none; transition: transform var(--t-slow) var(--spring); }
+.ask:active canvas { transform: scale(.9); }
+.ask:focus-visible { outline-offset: -4px; border-radius: 18px; }
+.glass.open .ask { opacity: 0; visibility: hidden; transition-duration: var(--t-fast); }
+.say { flex: 1; min-width: 0; display: grid; } .say > span { grid-area: 1/1; overflow: hidden; text-overflow: ellipsis; transition: opacity var(--t-base); }
+.say .gone { opacity: 0; } .say i { font-style: normal; transition: opacity var(--t-fast); } .hearing .say i { opacity: .38; } .hearing .say i.said { opacity: 1; }
+.keys { display: flex; gap: 4px; }
+kbd { font: 500 13px/26px -apple-system, system-ui, sans-serif; min-width: 26px; padding: 0 7px; text-align: center; border-radius: 7px; background: rgba(255,255,255,.13); color: #d1d1d6; }
+kbd.down { background: #f5f5f7; color: #101112; }
+.txt .at { margin-top: 32px; }
+
 /* windows */
 .stage { position: relative; height: clamp(500px, 60svh, 680px); border-radius: 28px; overflow: hidden; background: var(--satin) center/cover; }
 .w { position: absolute; border-radius: 14px; background: var(--win); box-shadow: var(--shadow); overflow: hidden; container-type: inline-size;
-  transition: left .75s var(--move), top .75s var(--move), width .75s var(--move), height .75s var(--move), opacity .3s, visibility .3s; }
+  transform-origin: 0 0; transition: opacity var(--t-slow), visibility var(--t-slow); }
+.in { position: absolute; inset: 0; transform-origin: 0 0; }
+.area { position: absolute; inset: 0 0 80px; }
+#desk { height: clamp(560px, 65svh, 760px); }
+#desk .at { position: absolute; left: 50%; bottom: 16px; width: min(500px, 100% - 24px); translate: -50% 0; z-index: 9; }
+#desk .glass { inset: auto 0 0; -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); }
 .w.off { opacity: 0; visibility: hidden; }
 .bar { height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 16px; font-size: 13px; font-weight: 600; }
 .bar i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; } .bar i + i { background: #febc2e; } .bar i + i + i { background: #28c840; }
@@ -89,72 +118,45 @@ nav .r { display: flex; gap: 28px; }
 .ev small { display: block; font-size: 12px; font-weight: 400; opacity: .7; }
 .ev.k { background: var(--btn); color: var(--btn-fg); }
 .msgs { padding: 12px 18px; display: flex; flex-direction: column; gap: 8px; }
-.b { max-width: 84%; width: fit-content; padding: 9px 15px; border-radius: 19px; background: var(--win2); font-size: 15px; line-height: 1.35; }
+.b { text-wrap: balance; max-width: 84%; width: fit-content; padding: 9px 15px; border-radius: 19px; background: var(--win2); font-size: 15px; line-height: 1.35; }
 .b.me { align-self: flex-end; margin-left: auto; background: #0a7cff; color: #fff; }
 .note { padding: 10px 24px; font-size: 16px; line-height: 1.75; white-space: pre-line; }
 
-/* vet slip */
-.two { display: grid; grid-template-columns: minmax(0, 1fr) 336px; gap: 88px; align-items: end; }
+/* a picture of the vet's note, and the app's pen over it */
+.two { display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: 72px; align-items: center; }
 .two h2 { margin-bottom: 20px; font-size: clamp(38px, 4.4vw, 60px); }
-.slip { position: relative; background: #fff; color: #101112; border-radius: 6px; padding: 48px 56px 104px; box-shadow: 0 0 0 .5px rgba(0,0,0,.1), 0 30px 70px rgba(0,0,0,.14);
-  touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: crosshair; }
-.slip header { display: flex; justify-content: space-between; font-size: 17px; font-weight: 500; padding-bottom: 20px; border-bottom: 2px solid #101112; }
-.slip dl { font-size: clamp(22px, 3vw, 40px); letter-spacing: -.035em; font-weight: 500; line-height: 1.2; }
-.slip dl div { display: flex; justify-content: space-between; gap: 16px; padding: 26px 0; border-bottom: 1px solid #dcdfde; }
-.slip dd { white-space: nowrap; }
-.slip .term { letter-spacing: inherit; padding: 0; margin-left: 22px; cursor: inherit; }
-.slip svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
-.slip path { fill: none; stroke: #101112; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
-.card { background: rgba(20,20,22,.97); color: #f5f5f7; border-radius: 18px; box-shadow: inset 0 0 0 .5px rgba(255,255,255,.18), 0 24px 60px rgba(0,0,0,.32); }
-.ans { position: absolute; right: 32px; bottom: 28px; width: min(400px, 100% - 48px); display: flex; align-items: center; gap: 12px; padding: 14px 20px 14px 14px; font-size: 17px; line-height: 1.35;
-  opacity: 0; transition: opacity .3s; }
-.ans.on { opacity: 1; }
-.ans canvas { width: 40px; height: 40px; flex: none; }
+.circle .two { grid-template-columns: minmax(0, 1fr) 400px; }
+.circle .at { --room: 312px; }
+.photo { position: relative; aspect-ratio: 1000/760; border-radius: 28px; overflow: hidden; background: #202123; touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: crosshair; }
+.photo img { display: block; width: 100%; height: 100%; pointer-events: none; }
+.photo canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.term { position: absolute; translate: -50% -50%; cursor: inherit; border-radius: 8px; } .term:focus-visible { outline-color: #fff; outline-offset: 8px; }
 
 /* rewrite */
-.draft { display: grid; font-size: clamp(27px, 4.3vw, 60px); line-height: 1.24; letter-spacing: -.035em; font-weight: 500; margin: 0 0 40px; }
-.draft p { grid-area: 1/1; opacity: 0; visibility: hidden; transition: opacity .3s, visibility .3s; text-wrap: pretty; }
+.draft { display: grid; font-size: clamp(27px, 4.3vw, 60px); line-height: 1.24; letter-spacing: -.035em; font-weight: 500; margin: 0 0 32px; }
+.draft p { grid-area: 1/1; opacity: 0; visibility: hidden; transition: opacity var(--t-slow), visibility var(--t-slow); text-wrap: pretty; }
 .draft p.on { opacity: 1; visibility: visible; }
 .draft span { background: var(--sel); box-decoration-break: clone; -webkit-box-decoration-break: clone; padding: .02em .1em; margin-left: -.1em; }
-.picks { display: inline-flex; gap: 4px; padding: 6px; border-radius: 26px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
-.picks button { flex: none; height: 44px; padding: 0 18px; border-radius: 22px; font-size: 15px; font-weight: 500; color: #c7c7cc; }
-.picks button[aria-pressed=true] { background: #f5f5f7; color: #101112; }
+.rewrite .at { --room: 312px; } .rewrite .glass { height: 142px; }
 
 /* send */
-.send .two { grid-template-columns: 420px minmax(0, 1fr); align-items: center; }
-.send .stage { height: 600px; padding: 40px; display: flex; flex-direction: column; justify-content: center; gap: 24px; }
-.box { width: min(500px, 100%); margin: 0 auto; padding: 14px 20px 20px; font-size: 14px; }
-.head { display: flex; align-items: center; gap: 7px; height: 44px; color: #c7c7cc; }
-.head canvas { width: 44px; height: 44px; margin-left: -4px; }
-.q { margin: 10px 0 0 auto; width: fit-content; max-width: 88%; padding: 9px 14px; border-radius: 16px 16px 5px 16px; background: rgba(255,255,255,.1); font-size: 16px; line-height: 1.4; }
-.ok { margin-top: 16px; padding: 16px; border-radius: 14px; background: rgba(255,255,255,.07); transition: opacity .3s; }
-.ok b { font-size: 16px; font-weight: 600; } .ok p { margin-top: 2px; font-size: 15px; color: #c7c7cc; }
-.ok div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
-.ok button { height: 44px; border-radius: 22px; background: rgba(255,255,255,.12); font-weight: 500; font-size: 15px; color: #fff; }
-.ok .go { background: #006bd6; }
-.ok.used { opacity: .45; }
-.talk { width: min(500px, 100%); margin: 0 auto; min-height: 118px; display: flex; flex-direction: column; gap: 8px; }
-.talk .b { font-size: 18px; padding: 11px 18px; border-radius: 24px; opacity: 0; transition: opacity .3s; }
-.talk .b:not(.me) { background: var(--win); }
-.talk .b.on { opacity: 1; }
+.send .at { --room: 276px; }
+.send .stage { height: 560px; display: grid; place-items: center; }
+.send .w { position: relative; width: min(420px, 100% - 48px); height: 440px; }
+.chat { position: absolute; inset: 44px 0 0; padding: 0 18px 18px; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
+.chat .b { margin-top: 8px; font-size: 16px; }
 
 /* agents */
-.agents { margin-top: 144px; padding: 120px 0; background: #050606 url(img/satin-dark.webp) center/cover; color: #f3f5f4; }
-.agents .two { grid-template-columns: 420px minmax(0, 1fr); align-items: center; }
+.agents { margin-top: 144px; padding: 120px 0; background: #050606 url(img/satin-dark.webp) center/cover; color: #f3f5f4; --glass: rgba(30,30,33,.9); }
 .agents .lede { color: #b9bdbc; }
+.agents .at { --room: 220px; }
+.mac { display: grid; grid-template-columns: minmax(0, 1fr) 268px; gap: 16px; }
+.mac iframe { width: 100%; height: 440px; border: 0; color-scheme: dark; }
 .agents .w { position: relative; height: 440px; --win: #fff; --fg: #101112; color: #101112; }
-.agents .note { font-size: clamp(19px, 2vw, 26px); letter-spacing: -.02em; line-height: 1.6; }
+.agents .note { font-size: clamp(19px, 1.6vw, 23px); letter-spacing: -.02em; line-height: 1.6; }
 .agents .note h3 { font-size: inherit; }
 .caret { display: inline-block; width: 2px; height: 1.1em; vertical-align: -.2em; background: #101112; animation: blink 1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
-.dock { position: fixed; z-index: 20; right: 24px; bottom: 24px; width: 304px; display: grid; gap: 8px; pointer-events: none; }
-.chip { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 7px 14px 7px 8px; opacity: 0; transition: opacity .35s; color: #f5f5f7; }
-.chip.on { opacity: 1; }
-.chip canvas { width: 34px; height: 34px; flex: none; }
-.chip div { flex: 1; min-width: 0; font-size: 13px; line-height: 1.35; color: #a1a1a6; }
-.chip b { display: block; color: #f5f5f7; font-weight: 600; }
-.tick { width: 20px; height: 20px; border-radius: 50%; background: rgba(48,209,88,.18); color: #30d158; display: grid; place-items: center; flex: none; opacity: 0; transition: opacity .3s; }
-.done .tick { opacity: 1; } .chip.done div { color: #f5f5f7; } .chip.done b { color: #a1a1a6; font-weight: 500; }
 
 /* the rest */
 .list { display: grid; grid-template-columns: 1fr 1fr; column-gap: 88px; margin-top: 56px; }
@@ -170,58 +172,49 @@ nav .r { display: flex; gap: 28px; }
 .install .lede { margin: 0 auto 36px; max-width: 46ch; }
 .cmd { display: flex; align-items: center; gap: 16px; width: fit-content; max-width: 100%; margin: 0 auto; padding: 8px 8px 8px 26px; border-radius: 34px; background: #101112; color: #f3f5f4; }
 [data-theme=dark] .cmd { background: #1b1c1d; }
-[data-theme=dark] .slip { background: #dde0df; }
-[data-theme=dark] :is(#pill, .dock .card) { background: #242628; }
 .cmd code { font: 14px/1.5 ui-monospace, "SF Mono", Menlo, monospace; white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
 .cmd button { flex: none; width: 96px; height: 52px; border-radius: 26px; background: #fff; color: #101112; font-weight: 600; }
-footer { padding: 112px 0 136px; font-size: 14px; color: var(--fg2); }
+footer { padding: 112px 0 40px; font-size: 14px; color: var(--fg2); }
 footer .wrap { display: flex; justify-content: space-between; gap: 24px 48px; flex-wrap: wrap; padding-top: 24px; }
 footer p { max-width: 62ch; } footer nav { position: static; } footer a { text-underline-offset: 3px; }
 footer span { display: flex; gap: 24px; }
 
-/* the Atticus pill: the page's one control */
-#pill { position: fixed; z-index: 30; left: 50%; bottom: 24px; translate: -50% 0; display: flex; align-items: center; gap: 10px; height: 68px; padding: 0 28px 0 14px; border-radius: 34px;
-  max-width: calc(100vw - 24px); font-size: 21px; font-weight: 500; letter-spacing: -.025em; white-space: nowrap; transition: transform .16s var(--out); }
-#pill:active { transform: scale(.97); }
-#pill canvas { width: 46px; height: 46px; flex: none; }
-#pill:focus-visible { outline-color: var(--fg); }
-#words span { transition: opacity .16s; }
-#pill.hearing #words span { opacity: .38; } #pill.hearing #words span.said { opacity: 1; }
-#pill .keys { margin-left: 10px; display: flex; gap: 4px; }
-kbd { font: 500 13px/26px -apple-system, system-ui, sans-serif; min-width: 26px; padding: 0 7px; text-align: center; border-radius: 7px; background: rgba(255,255,255,.13); color: #d1d1d6; }
-kbd.down { background: #f5f5f7; color: #101112; }
+/* sections arrive once: words only fade, pictures and windows also rise */
+.pre { opacity: 0; } .rise.pre { transform: translateY(32px); }
+.come { transition: opacity .6s var(--out), transform .9s var(--out); }
 
+::view-transition { pointer-events: none; }   /* a press during the wipe still lands */
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 
 @media (max-width: 1100px) {
-  .two, .send .two, .agents .two { grid-template-columns: 1fr; gap: 40px; align-items: start; }
+  .two, .circle .two { grid-template-columns: minmax(0, 1fr); gap: 40px; align-items: start; }
   .two h2 { max-width: 14ch; }
   .circle .txt { order: -1; }
   .list { grid-template-columns: 1fr; }
 }
-@media (max-width: 760px), (hover: none) { #pill .keys { display: none; } }
+@media (max-width: 760px), (hover: none) { .keys { display: none; } }
 @media (max-width: 760px) {
   .wrap { width: calc(100% - 40px); }
   section { padding-top: 104px; }
   nav .wrap { height: 64px; }
   .hero { min-height: 600px; }
-  .hero .wrap { grid-template-columns: 1fr; gap: 20px; bottom: 116px; }
+  .hero .wrap { grid-template-columns: minmax(0, 1fr); gap: 24px; bottom: 32px; } .hero h1 { margin-bottom: 20px; }
+  .hero .cta { margin-top: 16px; } .ask { font-size: 16px; }
   .top { grid-template-columns: 1fr; gap: 16px; margin-bottom: 32px; }
   .lede { font-size: 18px; }
-  .film .wrap { width: calc(100% - 24px); } .film video, .stage { border-radius: 20px; }
+  .film .wrap { width: calc(100% - 24px); } .film video, .stage, .photo { border-radius: 20px; }
   .play { left: 14px; bottom: 14px; height: 48px; }
-  .windows .stage { height: 500px; }
+  #desk { height: 560px; }
   .cal { padding: 4px 10px 0 44px; } .hr span { left: -36px; font-size: 11px; } .hr { height: 66px; }
   .cal h3, .note h3 { font-size: 19px; } .b { font-size: 14px; } .note { padding: 8px 16px; font-size: 14px; } .ev { padding: 6px 8px; font-size: 13px; }
   .bar { padding: 0 12px; gap: 6px; } .bar i { width: 10px; height: 10px; } .msgs { padding: 8px 10px; }
-  .slip { padding: 28px 20px 112px; margin-inline: -8px; } .slip dl div { padding: 20px 0; } .ans { right: 16px; bottom: 16px; width: calc(100% - 32px); font-size: 16px; }
-  .send .stage { height: auto; padding: 24px 14px; } .talk .b { font-size: 16px; }
-  .agents { margin-top: 104px; padding: 88px 0; } .agents .w { height: 300px; }
-  .dock { position: static; width: 100%; margin-top: 16px; }
+  .photo { margin-inline: -8px; } .rewrite .at { --room: 336px; }
+  .send .stage { height: 440px; } .send .w { height: 360px; } .chat .b { font-size: 15px; }
+  .agents { margin-top: 104px; padding: 88px 0; } .agents .w { height: 260px; }
+  .mac { grid-template-columns: minmax(0, 1fr); } .mac iframe { height: 330px; }
   .list { margin-top: 32px; } .list div { grid-template-columns: 1fr; gap: 2px; padding: 18px 0; }
   .install { padding-top: 64px; } .ball { height: 340px; } .ball #big { width: 220px; height: 220px; margin: -110px; }
   .cmd { padding-left: 20px; }
-  #pill { height: 60px; font-size: 17px; padding: 0 22px 0 10px; bottom: 16px; } #pill canvas { width: 40px; height: 40px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01s !important; animation: none !important; } }
 </style>
@@ -236,7 +229,7 @@ kbd.down { background: #f5f5f7; color: #101112; }
 <section class="hero" data-ask="theme">
   <canvas id="silk" aria-hidden="true"></canvas>
   <div class="wrap">
-    <h1>Say it to your&nbsp;Mac.</h1>
+    <div><h1>Say it to your&nbsp;Mac.</h1><div class="at" data-at="theme"></div></div>
     <div>
       <p class="lede">Atticus is a free Mac app. Hold a key, say what you want, and it does it.</p>
       <div class="cta"><a class="btn" href="#install">Install Atticus</a><a class="link" href="#film">Watch the film</a></div>
@@ -251,29 +244,26 @@ kbd.down { background: #f5f5f7; color: #101112; }
 
 <section class="windows" data-ask="windows"><div class="wrap">
   <div class="top"><h2>It moves your windows.</h2><p class="lede">Open, close and arrange any app by asking.</p></div>
-  <div class="stage" id="desk">
-    <div class="w" id="w-note"><div class="bar"><i></i><i></i><i></i><b>Notes</b></div><div class="note"><h3>Biscuit</h3>Ask about the itchy ear
+  <div class="stage" id="desk"><div class="area">
+    <div class="w" id="w-note"><div class="in"><div class="bar"><i></i><i></i><i></i><b>Notes</b></div><div class="note"><h3>Biscuit</h3>Ask about the itchy ear
 Bring the red leash
-Book a trim after</div></div>
-    <div class="w" id="w-cal"><div class="bar"><i></i><i></i><i></i><b>Calendar</b></div><div class="cal"><h3>Thursday</h3><br>
+Book a trim after</div></div></div>
+    <div class="w" id="w-cal"><div class="in"><div class="bar"><i></i><i></i><i></i><b>Calendar</b></div><div class="cal"><h3>Thursday</h3><br>
       <div class="hr"><span>1 PM</span><div class="ev">Lunch with Dana</div></div><div class="hr"><span>2 PM</span></div>
-      <div class="hr"><span>3 PM</span><div class="ev k">Vet for Biscuit<small>3 to 4 PM</small></div></div><div class="hr"><span>4 PM</span></div><div class="hr"><span>5 PM</span></div></div></div>
-    <div class="w" id="w-msg"><div class="bar"><i></i><i></i><i></i><b>Messages</b></div><div class="msgs"><p class="b">Is Biscuit still scratching?</p><p class="b me">Yep, all night</p><p class="b">Poor guy. Vet?</p></div></div>
-  </div>
+      <div class="hr"><span>3 PM</span><div class="ev k">Vet for Biscuit<small>3 to 4 PM</small></div></div><div class="hr"><span>4 PM</span></div><div class="hr"><span>5 PM</span></div></div></div></div>
+    <div class="w" id="w-msg"><div class="in"><div class="bar"><i></i><i></i><i></i><b>Messages</b></div><div class="msgs"><p class="b">Is Biscuit still scratching?</p><p class="b me">Yep, all night</p><p class="b">Poor guy. Vet?</p></div></div></div>
+  </div><div class="at" data-at="windows"></div></div>
 </div></section>
 
 <section class="circle" data-ask="circle"><div class="wrap two">
-  <div class="slip" id="slip">
-    <header><span>Fern Street Vet</span><span>Biscuit, 14 kg</span></header>
-    <dl>
-      <div><dt>Carprofen 25 mg</dt><dd>1 tab <button class="term" data-a="Twice a day. One with breakfast, one with dinner.">BID</button></dd></div>
-      <div><dt>Trazodone 50 mg</dt><dd>1 tab <button class="term" data-a="Only when he needs it.">PRN</button></dd></div>
-      <div><dt>Recheck</dt><dd><button class="term" data-a="Bring Biscuit back in 10 days.">10 d</button></dd></div>
-    </dl>
-    <svg aria-hidden="true"><path id="ink"/></svg>
-    <div class="ans card" id="ans" role="status"><canvas data-orb="searching" data-dark></canvas><span></span></div>
+  <div class="photo" id="photo">
+    <img src="img/vet-note.webp" width="2000" height="1520" alt="A vet’s note for Biscuit. Carprofen 25 mg, 1 tab BID. Trazodone 50 mg, 1 tab PRN. Recheck, 10 d." loading="lazy" draggable="false">
+    <button class="term" aria-label="Circle BID" style="left:80.4%;top:31.2%;width:6.9%;height:6.7%" data-q="What does this mean?" data-a="**BID** means twice a day. Give one with breakfast and one with dinner."></button>
+    <button class="term" aria-label="Circle PRN" style="left:79.8%;top:47.7%;width:8.8%;height:6.8%" data-q="And this one?" data-a="**PRN** means only when he needs it."></button>
+    <button class="term" aria-label="Circle 10 d" style="left:80.6%;top:64.1%;width:7.9%;height:6.7%" data-q="When do we go back?" data-a="Bring Biscuit back in **10 days**."></button>
+    <canvas id="ink" aria-hidden="true"></canvas>
   </div>
-  <div class="txt"><h2>Circle it and ask.</h2><p class="lede">Atticus sees what you see. Try it: draw around any part of the vet’s note.</p></div>
+  <div class="txt"><h2>Circle it and ask.</h2><p class="lede">Atticus sees what you see. Try it: draw around any part of the vet’s note.</p><div class="at" data-at="circle"></div></div>
 </div></section>
 
 <section class="rewrite" data-ask="rewrite"><div class="wrap">
@@ -283,32 +273,26 @@ Book a trim after</div></div>
     <p><span>Hey, I need Biscuit’s report by tomorrow. You said it was done last week.</span></p>
     <p><span>Can you send Biscuit’s report by tomorrow?</span></p>
     <p><span>Hi! Could you send Biscuit’s report by tomorrow? I think it was ready last week. Thank you!</span></p>
+    <p><span>Could you please send Biscuit’s report by tomorrow? I understood it was finished last week.</span></p>
     <p lang="es"><span>Hola, necesito el informe de Biscuit para mañana. Dijiste que estaba listo la semana pasada.</span></p>
+    <p lang="fr"><span>Il me faut le bilan de Biscuit pour demain. Vous disiez qu’il était prêt la semaine dernière.</span></p>
+    <p lang="de"><span>Ich brauche den Bericht von Biscuit bis morgen. Sie sagten, er war letzte Woche fertig.</span></p>
+    <p lang="zh"><span>你好，我明天之前需要 Biscuit 的报告。你说上周就已经写好了。</span></p>
+    <p lang="ja"><span>こんにちは。Biscuitの報告書が明日までに必要です。先週できたと聞いています。</span></p>
   </div>
-  <div class="picks card" id="picks"><button>Original</button><button>Fix</button><button>Shorter</button><button>Friendlier</button><button>Translate</button></div>
+  <div class="at" data-at="rewrite"></div>
 </div></section>
 
 <section class="send" data-ask="send"><div class="wrap two">
-  <div><h2>It asks before it sends.</h2><p class="lede">Sending, deleting and buying all wait for your yes.</p></div>
-  <div class="stage">
-    <div class="box card">
-      <div class="head"><canvas data-orb="breathing" data-dark></canvas><span id="sendst">Waiting for you</span></div>
-      <p class="q">Tell Sam I’m taking Biscuit.</p>
-      <div class="ok" id="ok"><b>Send this?</b><p>To Sam: “I’m taking Biscuit to the vet. Thursday at 3.”</p><div><button id="no">Don’t Allow</button><button class="go" id="yes">Allow</button></div></div>
-    </div>
-    <div class="talk" id="talk"><p class="b me">I’m taking Biscuit to the vet. Thursday at 3.</p><p class="b">Tell him he’s a good boy.</p></div>
-  </div>
+  <div class="txt"><h2>It asks before it sends.</h2><p class="lede">Sending, deleting and buying all wait for your yes.</p><div class="at" data-at="send"></div></div>
+  <div class="stage"><div class="w"><div class="bar"><i></i><i></i><i></i><b>Sam</b></div><div class="chat" id="chat"><p class="b">Is Biscuit still scratching?</p><p class="b me">Yep, all night</p><p class="b">Poor guy. Who’s taking him to the vet?</p></div></div></div>
 </div></section>
 
 <section class="agents" data-ask="agents"><div class="wrap two">
-  <div><h2>It works behind&nbsp;you.</h2><p class="lede">Hand agents the big jobs and keep typing. They tell you when they’re done.</p></div>
-  <div>
+  <div class="txt"><h2>It works behind&nbsp;you.</h2><p class="lede">Hand agents the big jobs and keep typing. They tell you when they’re done.</p><div class="at" data-at="agents"></div></div>
+  <div class="mac">
     <div class="w"><div class="bar"><i></i><i></i><i></i><b>Notes</b></div><div class="note"><h3>Three things for Monday</h3><span id="typed"></span><span class="caret"></span></div></div>
-    <div class="dock" id="dock" role="status">
-      <div class="chip card"><canvas data-orb="searching" data-dark></canvas><div><b>Dog-friendly café</b><span>Searching the web</span></div><i class="tick"></i></div>
-      <div class="chip card"><canvas data-orb="searching" data-dark></canvas><div><b>Dog groomer</b><span>Searching the web</span></div><i class="tick"></i></div>
-      <div class="chip card"><canvas data-orb="searching" data-dark></canvas><div><b>Red rope leash</b><span>Searching the web</span></div><i class="tick"></i></div>
-    </div>
+    <iframe id="dock" title="Atticus agents" data-src="app/agents.html" tabindex="-1"></iframe>
   </div>
 </div></section>
 
@@ -341,19 +325,50 @@ Book a trim after</div></div>
   <p>Orb by <a href="https://github.com/Jakubantalik/thinking-orbs">thinking-orbs</a>. Film music: <a href="https://www.free-stock-music.com/punch-deck-horizon.html">Horizon</a> by Punch Deck, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>, edited.</p>
 </div></footer>
 
-<button id="pill" class="card"><canvas id="ear" data-orb="breathing" data-dark></canvas><span id="words"></span><span class="keys" aria-hidden="true"><kbd id="kc">⌃</kbd><kbd id="ko">⌥</kbd><kbd id="ks">space</kbd></span></button>
-
 <script type="module">
 import * as E from './ui/orbs.js';
 import { ribbon } from './ui/ribbon.js';
-const $ = id => document.getElementById(id), root = document.documentElement;
+import { pen } from './ui/pen.js';
+const $ = id => document.getElementById(id), root = document.documentElement, all = (s, e = document) => [...e.querySelectorAll(s)];
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const wait = ms => new Promise(r => setTimeout(r, still ? Math.min(ms, 60) : ms));
-const dark = () => root.dataset.theme === 'dark', clamp = x => Math.max(0, Math.min(1, x));
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const dark = () => root.dataset.theme === 'dark', clamp = x => Math.max(0, Math.min(1, x)), mix = (a, b, t) => a + (b - a) * t;
+
+/* ---------- Atticus: one per section, a folded box with the next ask that opens into the app's own page ---------- */
+const at = {}, STOP = Symbol('a newer press took over');
+const say = (s, text) => {   // the words crossfade in place; nothing changes width
+  if (s.text === text) return; s.text = text; s.ask.setAttribute('aria-label', 'Ask Atticus: ' + text);
+  const line = document.createElement('span'); line.append(...('“' + text + '”').split(' ').flatMap((w, i) => [i ? ' ' : '', Object.assign(document.createElement('i'), { textContent: w })]));
+  for (const old of s.say.children) { old.classList.add('gone'); setTimeout(() => old.remove(), 220); }
+  s.say.append(line); if (s.say.children.length > 1) { line.classList.add('gone'); void line.offsetWidth; line.classList.remove('gone'); }
+};
+const load = f => f.src || (f.src = f.dataset.src);
+for (const el of all('[data-at]')) {
+  const name = el.dataset.at, box = name !== 'theme';
+  el.innerHTML = '<div class="glass"><button class="ask"><canvas data-orb="breathing" data-dark></canvas><span class="say"></span></button>' + (box ? '<iframe title="Atticus" data-src="app/box.html" tabindex="-1" inert></iframe>' : '') + '</div>';
+  const s = at[name] = { name, el, n: 0, h: 56, glass: el.firstChild, ask: el.querySelector('.ask'), orb: el.querySelector('canvas'), say: el.querySelector('.say'), f: el.querySelector('iframe') };
+  s.ask.onclick = e => run(name, e.detail === 0);
+  if (!box) continue;
+  s.ready = new Promise(ok => s.f.on = (channel, m) => {
+    if (channel === 'h') { s.h = m; if (s.isOpen) s.glass.style.height = m + 'px'; }
+    else if (m.ready) { s.ui = s.f.contentWindow.ui; s.ui.autoMinimize(false); s.ui.visible(!!s.seen); ok(); }
+    else s.got?.(m);
+  });
+}
+const open = (s, keyboard) => { if (s.isOpen) return; s.isOpen = true; s.f.inert = false; s.f.tabIndex = 0; s.glass.classList.add('open'); s.glass.style.height = s.h + 'px'; if (keyboard) setTimeout(() => s.f.focus({ preventScroll: true }), 60); };
+const fold = s => { if (!s.isOpen) return; const back = document.activeElement === s.f; s.isOpen = false; s.f.inert = true; s.f.tabIndex = -1; s.glass.classList.remove('open'); s.glass.style.height = ''; if (back) setTimeout(() => s.ask.focus({ preventScroll: true }), 60); };
+// the app listens, writes the words as they come, then thinks
+async function hear(s, go, text, keyboard, before) {
+  s.ask.parentNode.classList.add('hearing'); mood(s.orb, 'listening'); await s.ready; await go(0);
+  const { ui } = s; ui.reset(); ui.listen(); before?.(ui); open(s, keyboard); s.glass.classList.remove('hearing'); mood(s.orb, 'breathing');
+  const words = text.split(' ');
+  for (let i = -2; i < words.length; i++) { ui.level(.25 + Math.random() * .6); if (i >= 0) ui.partial(words.slice(0, i + 1).join(' ')); await go(50); }
+  ui.words(text); ui.think();
+}
 
 /* ---------- orbs and ribbon: one clock, only what is on screen is drawn ---------- */
-const seen = new Set(), eye = new IntersectionObserver(es => es.forEach(e => seen[e.isIntersecting ? 'add' : 'delete'](e.target)));
-const orbs = [...document.querySelectorAll('[data-orb]')].map(cv => {
+const seen = new Set(), eye = new IntersectionObserver(es => es.forEach(e => { seen[e.isIntersecting ? 'add' : 'delete'](e.target); e.target.onseen?.(e.isIntersecting); }));
+const orbs = all('[data-orb]').map(cv => {
   const S = cv.offsetWidth < 50 ? 32 : 64, k = Math.max(2, Math.ceil(cv.offsetWidth / S * devicePixelRatio)); cv.width = cv.height = S * k; eye.observe(cv);
   return { cv, k, S, ctx: cv.getContext('2d'), t: Math.random() * 9, preset: E.r(cv.dataset.orb, S) };
 });
@@ -382,78 +397,129 @@ const draw = now => {
 if (still) addEventListener('scroll', () => requestAnimationFrame(draw), { passive: true });
 
 /* ---------- things the page can be told to do ---------- */
+let wiping = null;
 function theme(to) {
-  const set = () => { root.dataset.theme = to; document.querySelector('[name=theme-color]').content = to === 'dark' ? '#0b0c0c' : '#eff1f0'; if (still) draw(performance.now()); };
+  const set = () => { root.dataset.theme = to; document.querySelector('[name=theme-color]').content = to === 'dark' ? '#0b0c0c' : '#eff1f0'; showNext('theme'); if (still) draw(performance.now()); };
   if (!document.startViewTransition || still) return set();
-  const v = document.startViewTransition(set), b = $('ear').getBoundingClientRect(), x = b.x + b.width / 2, y = b.y + b.height / 2;
-  v.ready.then(() => root.animate({ clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${Math.hypot(innerWidth, innerHeight)}px at ${x}px ${y}px)`] },
-    { duration: 900, easing: 'cubic-bezier(.645,.045,.355,1)', pseudoElement: '::view-transition-new(root)' })).catch(() => {});
-  return v.finished.catch(() => {});
+  wiping?.skipTransition();
+  const v = wiping = document.startViewTransition(set), b = at.theme.orb.getBoundingClientRect(), on = b.bottom > 0, x = on ? b.x + b.width / 2 : innerWidth / 2, y = on ? b.y + b.height / 2 : innerHeight;
+  v.ready.then(() => root.animate({ clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))}px at ${x}px ${y}px)`] },
+    { duration: 700, easing: 'cubic-bezier(.5,0,.15,1)', pseudoElement: '::view-transition-new(root)' })).catch(() => {});
+  v.finished.catch(() => {});
 }
+
 // window spots in % of the desk: left, top, width, height
-const W = { cal: $('w-cal'), msg: $('w-msg'), note: $('w-note') };
+const W = { cal: $('w-cal'), msg: $('w-msg'), note: $('w-note') }, moves = new Map();
 const SPOT = {
   mess: { note: [5, 8, 40, 50], cal: [22, 16, 42, 76], msg: [56, 30, 38, 52] },
   split: { note: [30, 24, 40, 50], cal: [1.6, 3, 47.8, 94], msg: [50.6, 3, 47.8, 94] },
   full: { note: [1.6, 3, 96.8, 94], cal: [1.6, 3, 47.8, 94], msg: [50.6, 3, 47.8, 94] },
   thirds: { note: [66.8, 3, 31.6, 94], cal: [1.6, 3, 31.6, 94], msg: [34.2, 3, 31.6, 94] },
 };
-const lay = (name, hide = [], front) => {
-  for (const [k, w] of Object.entries(W)) { const [l, t, a, b] = SPOT[name][k]; Object.assign(w.style, { left: l + '%', top: t + '%', width: a + '%', height: b + '%', zIndex: k === front ? 3 : k === 'note' ? 0 : 1 }); w.classList.toggle('off', hide.includes(k)); }
-  return wait(750);
+const glide = t => (1 - (1 + 9 * t) * Math.exp(-9 * t)) / (1 - 10 * Math.exp(-9));   // a spring that never overshoots
+function lay(name, hide = [], front) {
+  const was = Object.values(W).map(w => w.getBoundingClientRect());   // where they are now, even mid-move
+  Object.entries(W).forEach(([k, w], i) => {
+    const [l, t, a, b] = SPOT[name][k], hidden = w.classList.contains('off');
+    moves.get(w)?.forEach(m => m.cancel());
+    Object.assign(w.style, { left: l + '%', top: t + '%', width: a + '%', height: b + '%', zIndex: k === front ? 3 : k === 'note' ? 0 : 1 }); w.classList.toggle('off', hide.includes(k));
+    if (still || hidden) return;
+    // the frame scales and what is inside scales back, both worked out ahead, so the GPU moves it alone and text never stretches
+    const o = was[i], r = w.getBoundingClientRect(), out = [], inn = [], N = 48;
+    for (let f = 0; f <= N; f++) { const p = glide(f / N), sx = mix(o.width / r.width, 1, p), sy = mix(o.height / r.height, 1, p);
+      out.push({ transform: `translate(${mix(o.x - r.x, 0, p)}px, ${mix(o.y - r.y, 0, p)}px) scale(${sx}, ${sy})` }); inn.push({ transform: `scale(${1 / sx}, ${1 / sy})` }); }
+    moves.set(w, [w.animate(out, 720), w.firstChild.animate(inn, 720)]);
+  });
+}
+lay('mess'); moves.forEach(m => m.forEach(a => a.cancel()));
+
+/* the pen: a circle on the photo, the marked crop in the box, then the answer */
+const photo = $('photo'), ink = pen($('ink'), still), terms = all('.term'), pic = photo.querySelector('img');
+const crop = () => {
+  const b = ink.box(); if (!b || !pic.complete) return ''; const k = pic.naturalWidth / photo.clientWidth, pad = 10, c = document.createElement('canvas');
+  const w = Math.max(b.w + 2 * pad, 90), h = Math.max(b.h + 2 * pad, 54), x = b.x + b.w / 2 - w / 2, y = b.y + b.h / 2 - h / 2; c.width = w * 2; c.height = h * 2;
+  c.getContext('2d').drawImage(pic, x * k, y * k, w * k, h * k, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', .85);
 };
-lay('mess');
-
-const ink = $('ink'), ans = $('ans'), terms = [...document.querySelectorAll('.term')];
-const mid = el => { const a = el.getBoundingClientRect(), s = $('slip').getBoundingClientRect(); return { x: a.x - s.x + a.width / 2, y: a.y - s.y + a.height / 2, w: a.width, h: a.height }; };
-const ring = c => Array.from({ length: 46 }, (_, i) => { const a = -2 + i / 45 * 6.9, g = 1 + i / 45 * .09; return [c.x + Math.cos(a) * (c.w * .5 + 15) * g, c.y + Math.sin(a) * (c.h * .5 + 12) * g]; });
-const path = pts => ink.setAttribute('d', pts.length ? 'M' + pts.map(p => p.map(n => n.toFixed(1)).join(' ')).join('L') : '');
-async function circle(term) {
-  ans.classList.remove('on'); const pts = ring(mid(term));
-  if (!still) for (let i = 2; i < pts.length; i += 2) { path(pts.slice(0, i)); await wait(16); }
-  path(pts); await answer(term);
+async function hand(term, go) {   // an unhurried hand round the term, through the same pen a finger uses
+  const x = term.offsetLeft, y = term.offsetTop, k = clamp(photo.clientWidth / 760), rx = Math.max(term.offsetWidth * .5 + 18 * k, 30), ry = Math.max(term.offsetHeight * .5 + 14 * k, 21);
+  ink.down(); const t0 = performance.now(), T = 620;
+  for (let u = 0; u < 1;) { u = Math.min(1, (performance.now() - t0) / T); const e = u < .5 ? 2 * u * u : 1 - 2 * (1 - u) ** 2, a = -2.2 + e * 6.75, g = 1.05 - .07 * e + .025 * Math.sin(a * 2 + 1); ink.move(x + Math.cos(a) * rx * g, y + Math.sin(a) * ry * g); await new Promise(requestAnimationFrame); await go(0); }
+  await go(60); ink.up();
 }
-async function answer(term) { await wait(350); ans.lastElementChild.textContent = term.dataset.a; ans.classList.add('on'); await wait(300); }
-let trail = null;
-$('slip').addEventListener('pointerdown', e => { if (busy || !e.isPrimary || e.button) return; trail = []; ran.add('circle'); });
-addEventListener('pointermove', e => { if (!trail) return; const s = $('slip').getBoundingClientRect(); trail.push([e.clientX - s.x, e.clientY - s.y]); if (trail.length > 3) { ans.classList.remove('on'); path(trail); } });
-addEventListener('pointercancel', () => { trail = null; });
-addEventListener('pointerup', () => {
-  if (!trail) return; const pts = trail; trail = null; if (pts.length < 8) return;
-  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-  const near = t => { const c = mid(t); return Math.hypot((c.x - cx) * .25, c.y - cy); };   // the row matters more than the column
-  answer(terms.reduce((a, b) => near(b) < near(a) ? b : a));
+const answer = async (s, go, term, keyboard) => {
+  const thumb = crop();
+  await hear(s, go, term.dataset.q, keyboard, ui => { if (thumb) { ui.point({ marked: true, thumb }); ui.listen(); ui.point(false); } });
+  s.ui.line('▸ Looking at what you circled'); await go(420); s.ui.line('✓ ' + term.dataset.a);
+};
+let drawing = 0, before = null;
+const spot = e => { const r = photo.getBoundingClientRect(); return [e.clientX - r.x, e.clientY - r.y]; };
+photo.addEventListener('pointerdown', e => { if (!e.isPrimary || e.button) return; before = spot(e); drawing = 0; });
+addEventListener('pointermove', e => {
+  if (!before) return;
+  if (!drawing) { const p = spot(e); if (Math.hypot(p[0] - before[0], p[1] - before[1]) < 6) return; drawing = 1; at.circle.n++; ran.add('circle'); ink.down(); ink.move(...before); }
+  for (const q of e.getCoalescedEvents?.() ?? [e]) ink.move(...spot(q));
 });
-terms.forEach(t => t.onclick = e => { if (!busy && (e.detail === 0 || ink.getAttribute('d') === null || !ans.classList.contains('on') || ans.lastElementChild.textContent !== t.dataset.a)) circle(t); });
+const lift = e => {
+  if (!before) return; before = null; if (!drawing) return; ink.up(); const b = ink.box();
+  if (e.type === 'pointercancel' || !b || b.w + b.h < 40) return ink.clear();
+  const near = t => Math.hypot((t.offsetLeft - b.x - b.w / 2) * .25, t.offsetTop - b.y - b.h / 2);   // the row matters more than the column
+  start(at.circle, go => answer(at.circle, go, terms.reduce((a, b) => near(b) < near(a) ? b : a)));
+};
+addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
+const circle = (term, keyboard) => start(at.circle, async go => { ran.add('circle'); await hand(term, go); await answer(at.circle, go, term, keyboard); });
+terms.forEach(t => t.onclick = e => { if (!drawing) circle(t, false); drawing = 0; });
 
-const picks = [...$('picks').children], drafts = [...$('draft').children];
-const pick = i => { picks.forEach((b, j) => b.setAttribute('aria-pressed', i === j)); drafts.forEach((p, j) => p.classList.toggle('on', i === j)); return wait(300); };
-picks.forEach((b, i) => b.onclick = () => { ran.add('rewrite'); pick(i); }); pick(0);
+/* rewrite: the box waits with its quick picks; Replace changes the words on the page */
+const drafts = all('#draft p'), PRESET = ['Fix this.', 'Make it shorter.', 'Make this friendlier.', 'Make it more professional.'], LANG = { Spanish: 5, French: 6, German: 7, Chinese: 8, Japanese: 9 };
+let now = 0, last = 0, picked = 0;
+const words = i => drafts[i].textContent, put = i => { last = now; now = i; drafts.forEach((p, j) => p.classList.toggle('on', i === j)); };
+const picks = () => { const { ui } = at.rewrite; at.rewrite.n++; ui.reset(); ui.listen(); ui.selected([words(now), true, true]); ui.msg(''); open(at.rewrite); };
+const draft = async (s, go, i) => { picked = i; await go(480); if (i === now) { s.ui.line('✓ It already reads that way.'); await go(2000); return picks(); } s.ui.line('✓ ' + words(i)); s.ui.rewrite([words(i), 'replace', true, words(now), i > 4 ? 4 : i - 1]); };
+const replace = () => start(at.rewrite, async go => { put(picked); at.rewrite.ui.replaced([true, true]); await go(6000); picks(); });
+const rewrite = (i, text) => start(at.rewrite, async go => { const s = at.rewrite; ran.add('rewrite'); s.ui.words(text); s.ui.think(); await draft(s, go, i); });
+at.rewrite.got = m => {
+  if ('rewritePreset' in m) rewrite(m.rewritePreset + 1, PRESET[m.rewritePreset]);
+  else if (m.send) rewrite(LANG[m.send.split(' ').pop()], m.send + '.');
+  else if (m.replace) replace();
+  else if (m.retry) rewrite(picked, 'Try again.');
+  else if (m.undo) start(at.rewrite, async go => { put(last); at.rewrite.ui.undone(true); await go(1400); picks(); });
+  else if (m.copy) navigator.clipboard?.writeText(m.copy).then(() => at.rewrite.ui.copied()).catch(() => {});
+  else if (m.close) picks();
+};
+at.rewrite.ready.then(() => { if (!ran.has('rewrite')) picks(); });
 
-const [sent, reply] = $('talk').children;
-const ask4 = () => { $('ok').classList.remove('used'); $('sendst').textContent = 'Waiting for you'; sent.classList.remove('on'); reply.classList.remove('on'); };
-$('yes').onclick = async () => { if ($('ok').classList.contains('used')) return; $('ok').classList.add('used'); $('sendst').textContent = 'Sent'; sent.classList.add('on'); await wait(1100); if ($('sendst').textContent === 'Sent') reply.classList.add('on'); };
-$('no').onclick = () => { if ($('ok').classList.contains('used')) return; $('ok').classList.add('used'); $('sendst').textContent = 'Not sent'; };
+/* send: nothing reaches Sam until Allow */
+const chat = $('chat'), first = chat.children.length;
+const bubble = (text, me) => {
+  const p = document.createElement('p'); p.className = me ? 'b me' : 'b'; p.textContent = text; chat.append(p); if (still) return;
+  const h = p.offsetHeight + 8; for (const b of chat.children) b.animate(b === p ? { opacity: [0, 1], transform: [`translateY(${h}px)`, 'none'] } : { transform: [`translateY(${h}px)`, 'none'] }, { duration: 420, easing: 'cubic-bezier(.32,.72,0,1)' });
+};
+let message = null;
+at.send.got = m => {
+  if ('allow' in m) start(at.send, async go => {
+    const { ui } = at.send, [, text, reply] = message;
+    if (!m.allow) { await go(300); ui.line('✓ Okay, I didn’t send it.'); await go(2200); return fold(at.send); }
+    ui.line('▸ Sending to Sam'); bubble(text, true); await go(600); ui.line('✓ Sent.'); await go(700); bubble(reply); await go(2200); fold(at.send);
+  });
+};
 
-const chips = [...$('dock').children], NOTES = '1. Ship the new home page\n2. Call Dana back\n3. Buy dog food';
-const FOUND = ['Fern & Fig, 4 minutes from the vet', 'Open Thursday at 4:30', '$22, arrives Wednesday'];
-document.querySelectorAll('.tick').forEach(t => t.innerHTML = '<svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6l2.4 2.4L9 3.2"/></svg>');
-let job = 0;
-async function agents() {
-  const me = ++job;
-  for (const c of chips) { c.classList.remove('done'); c.querySelector('span').textContent = 'Searching the web'; mood(c.firstElementChild, 'searching'); c.classList.add('on'); await wait(140); }
-  (async () => { for (let i = 0; i <= NOTES.length && me === job; i++) { $('typed').textContent = NOTES.slice(0, i); await wait(NOTES[i - 1] === '\n' ? 420 : 62); } })();
-  (async () => {
-    await wait(2200); if (me === job) chips.forEach(c => c.querySelector('span').textContent = 'Reading the page');
-    for (const i of [1, 0, 2]) { await wait(1500); if (me !== job) return; chips[i].querySelector('span').textContent = FOUND[i]; chips[i].classList.add('done'); mood(chips[i].firstElementChild, 'breathing'); }
-    if (innerWidth > 760) { await wait(7000); if (me === job) chips.forEach(c => c.classList.remove('on')); }
-  })();
+/* agents: the app's own shelf, told what the agents are doing */
+const dock = $('dock'), NOTES = '1. Ship the new home page\n2. Call Dana back\n3. Buy dog food';
+const JOBS = [['a', 'Dog-friendly café', ['Searching the web: dog-friendly cafés near Fern Street', 'Reading fernandfig.example'], '**Fern & Fig** takes dogs. It’s 4 minutes from the vet.'], ['b', 'Dog groomer', ['Searching the web: dog groomer open Thursday', 'Reading the booking page'], 'Pine Street Grooming has **Thursday at 4:30**.'], ['c', 'Red rope leash', ['Searching the web: red rope leash 6 ft', 'Comparing prices'], 'Found one for **$22**. It arrives Wednesday.']];
+dock.ready = new Promise(ok => dock.addEventListener('load', async () => { while (!dock.contentWindow.agents) await wait(30); ok(dock.contentWindow.agents); }));
+async function work(s, go) {
+  const shelf = await dock.ready, t = Date.now() / 1000, rows = JOBS.map(([id, title, steps], i) => ({ id: id.repeat(32), title, brief: '', status: 'running', step: steps[0], steps: [steps[0]], created: t + i / 100, started: t + i / 100, sources: [] })), tell = (i, more) => shelf.state({ ...Object.assign(rows[i], more) });
+  shelf.list([]); await go(0); shelf.list([...rows]); dock.contentDocument.querySelector('.pill')?.click();
+  for (const r of rows) s.ui.agentStarted(r);
+  (async () => { try { for (let i = 0; i <= NOTES.length; i++) { $('typed').textContent = NOTES.slice(0, i); await go(NOTES[i - 1] === '\n' ? 420 : 62); } } catch {} })();
+  await go(2600); fold(s);
+  for (const i of [0, 2, 1]) { tell(i, { step: JOBS[i][2][1], steps: JOBS[i][2] }); await go(260); }
+  await go(900); for (const i of [1, 0, 2]) { tell(i, { status: 'done', ended: Date.now() / 1000, summary: JOBS[i][3], step: 'Done' }); shelf.expand(rows[i].id); await go(2600); }
 }
 
-const vid = $('vid'), playing = () => !vid.paused && !vid.ended;
+const vid = $('vid');
 $('play').onclick = () => { vid.controls = true; vid.play().catch(() => {}); };
-for (const e of ['play', 'pause', 'ended']) vid.addEventListener(e, () => { $('play').hidden = true; if (!busy && at === 'film') show(); });
-
+vid.addEventListener('play', () => { $('play').hidden = true; });
 async function copy() {
   try { await navigator.clipboard.writeText($('line').textContent); $('copy').textContent = 'Copied'; }
   catch { getSelection().selectAllChildren($('line')); $('copy').textContent = 'Press ⌘C'; }
@@ -461,40 +527,61 @@ async function copy() {
 }
 $('copy').onclick = copy;
 
-/* ---------- the pill: each section has its next ask ---------- */
-const step = {}, cycle = (k, list) => { const i = (step[k] ?? 0) % list.length; return { say: list[i][0], act: () => { step[k] = i + 1; return list[i][1](); } }; };
-const NEXT = {
-  theme: () => dark() ? { say: 'Turn on light mode.', act: () => theme('light') } : { say: 'Turn on dark mode.', act: () => theme('dark') },
-  film: () => playing() ? { say: 'Pause the film.', act: () => vid.pause() } : { say: 'Play the film.', act: () => $('play').onclick() },
-  windows: () => cycle('windows', [['Calendar left, Messages right.', () => lay('split', ['note'])], ['Make Notes full screen.', () => lay('full', [], 'note')], ['Put all three side by side.', () => lay('thirds')], ['Move them back.', () => lay('mess')]]),
-  circle: () => cycle('circle', [['What does this mean?', () => circle(terms[0])], ['And this one?', () => circle(terms[1])], ['When do we go back?', () => circle(terms[2])]]),
-  rewrite: () => cycle('rewrite', [['Make this friendlier.', () => pick(3)], ['Make it shorter.', () => pick(2)], ['Say it in Spanish.', () => pick(4)], ['Undo that.', () => pick(0)]]),
-  send: () => ({ say: 'Tell Sam I’m taking Biscuit.', act: ask4 }),
-  agents: () => ({ say: 'Find a café, a groomer and a leash.', act: agents }),
-  install: () => ({ say: 'Copy the install line.', act: copy }),
+/* ---------- each section has its next ask; a newer press always wins ---------- */
+const step = {}, ASKS = {
+  windows: [['Calendar left, Messages right.', 'Moving Calendar and Messages', () => lay('split', ['note'])], ['Make Notes full screen.', 'Moving Notes', () => lay('full', [], 'note')], ['Put all three side by side.', 'Moving three windows', () => lay('thirds')], ['Move them back.', 'Moving them back', () => lay('mess')]],
+  circle: terms.map(t => [t.dataset.q, t]),
+  rewrite: [['Make this friendlier.', 3], ['Make it shorter.', 2], ['Translate to Spanish.', 5]],
+  send: [['Tell Sam I’m taking Biscuit.', 'I’m taking him. Thursday at 3.', 'Tell him he’s a good boy.'], ['Ask Sam to bring the red leash.', 'Can you bring the red leash?', 'Already in the car.']],
+  agents: [['Find a café, a groomer and a leash.']],
 };
-const AUTO = new Set(['windows', 'circle', 'rewrite', 'agents']), ran = new Set();
-let at = 'theme', busy = false, next, timer;
-const pill = $('pill');
-function show() {
-  next = NEXT[at](); pill.setAttribute('aria-label', 'Ask Atticus: ' + next.say);
-  $('words').replaceChildren(...('“' + next.say + '”').split(' ').flatMap((w, i) => [i ? ' ' : '', Object.assign(document.createElement('span'), { textContent: w })]));
+const next = name => ASKS[name][(step[name] ?? 0) % ASKS[name].length], take = name => { const a = next(name); step[name] = (step[name] ?? 0) + 1; return a; };
+const showNext = name => say(at[name], name === 'theme' ? dark() ? 'Turn on light mode.' : 'Turn on dark mode.' : next(name)[0]);
+async function start(s, job) {
+  const n = ++s.n, go = ms => wait(ms).then(() => { if (s.n !== n) throw STOP; });
+  try { await job(go); } catch (e) { if (e !== STOP) throw e; }
 }
-async function speak() {
-  if (busy) return; busy = true; clearTimeout(timer); ran.add(at); show();
-  const { act } = next; pill.classList.add('hearing'); mood($('ear'), 'listening'); loud = 1;
-  for (const w of $('words').children) { await wait(150); w.classList.add('said'); }
-  await wait(260); pill.classList.remove('hearing'); mood($('ear'), 'working'); loud = 0;
-  await act(); await wait(700); mood($('ear'), 'breathing'); busy = false; show(); arm();
+const DO = {
+  async theme(s, go) {
+    s.glass.classList.add('hearing'); mood(s.orb, 'listening'); loud = 1;
+    const line = s.say.lastChild.querySelectorAll('i');
+    for (const w of line) { w.classList.add('said'); await go(40); }
+    theme(dark() ? 'light' : 'dark'); s.glass.classList.remove('hearing'); mood(s.orb, 'working');
+    await go(600); loud = 0; mood(s.orb, 'breathing');
+  },
+  async windows(s, go, key) { const [text, doing, act] = take('windows'); await hear(s, go, text, key); s.ui.line('▸ ' + doing); act(); showNext('windows'); await go(720); s.ui.line('✓ Done.'); await go(900); fold(s); },
+  async circle(s, go, key) { const [, term] = take('circle'); showNext('circle'); await hand(term, go); await answer(s, go, term, key); },
+  async rewrite(s, go, key) { const [text, i] = take('rewrite'); await hear(s, go, text, key, ui => ui.selected([words(now), true, false])); await draft(s, go, i); if (i !== now) { await go(1500); replace(); } },
+  async send(s, go, key) { if (!((step.send ?? 0) % 2)) while (chat.children.length > first) chat.lastChild.remove(); message = take('send'); await hear(s, go, message[0], key); showNext('send'); s.ui.line('▸ Writing to Sam'); await go(380); s.ui.ask(['Send this?', 'To Sam: “' + message[1] + '”']); },
+  async agents(s, go, key) { await hear(s, go, take('agents')[0], key); await work(s, go); },
+};
+function run(name, keyboard) { ran.add(name); clearTimeout(timer); const s = at[name]; return start(s, go => DO[name](s, go, keyboard)); }
+for (const s of Object.values(at)) {
+  showNext(s.name); const more = s.got; s.got = m => { if (m.close && s.name !== 'rewrite') { s.n++; fold(s); } else if (m.tap && ['windows', 'circle', 'agents'].includes(s.name)) run(s.name); else more?.(m); };
+  if (s.f) { eye.observe(s.el); s.el.onseen = on => { s.seen = on; s.ui?.visible(on); }; }
 }
-function arm() { clearTimeout(timer); if (AUTO.has(at) && !ran.has(at) && !busy) timer = setTimeout(speak, 900); }
-pill.onclick = speak;
-const spy = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { at = e.target.dataset.ask; if (!busy) show(); arm(); if (at === 'install' && innerWidth > 760) chips.forEach(c => c.classList.remove('on')); } }, { rootMargin: '-55% 0px -44% 0px' });
-document.querySelectorAll('[data-ask]').forEach(s => spy.observe(s)); show();
+eye.observe(dock); dock.onseen = on => dock.ready.then(a => on ? a.resume() : a.visible(false));
+
+const AUTO = new Set(['windows', 'circle', 'rewrite', 'send', 'agents']), ran = new Set();
+let here = 'theme', timer;
+const spy = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { here = e.target.dataset.ask; clearTimeout(timer); if (AUTO.has(here) && !ran.has(here)) timer = setTimeout(run, 500, here); } }, { rootMargin: '-55% 0px -44% 0px' });
+all('[data-ask]').forEach(s => spy.observe(s));
+
+// the app's pages load one at a time once this page is up, or sooner when one comes near
+const frames = all('iframe[data-src]'), soon = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { load(e.target); soon.unobserve(e.target); } }), { rootMargin: '100% 0px' });
+frames.forEach(f => soon.observe(f));
+addEventListener('load', async () => { for (const f of frames) { await new Promise(r => (window.requestIdleCallback ?? setTimeout)(r)); if (!f.src) { load(f); await new Promise(r => f.addEventListener('load', r, { once: true })); } } });
+
+// sections arrive once
+if (!still) {
+  const come = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.remove('pre'); come.unobserve(e.target); e.target.addEventListener('transitionend', () => e.target.classList.remove('come', 'rise'), { once: true }); } }), { threshold: .12 });
+  for (const e of all('main section:not(.hero) :is(h2, .lede, .list > div, .stage, .photo, .draft, .mac, .cmd, .at:not(#desk .at))')) if (e.getBoundingClientRect().top > innerHeight) { if (e.matches('.stage, .photo, .mac')) e.classList.add('rise'); e.classList.add('pre'); void e.offsetWidth; e.classList.add('come'); come.observe(e); }
+}
 
 // the app's own shortcut works here too
-const keys = { Control: 'kc', Alt: 'ko', ' ': 'ks' }, held = new Set();
-const press = () => { for (const [k, id] of Object.entries(keys)) $(id).classList.toggle('down', held.has(k)); if (held.size === 3) speak(); };
+const keys = { Control: 'kc', Alt: 'ko', ' ': 'ks' }, held = new Set(), ELSE = { film: () => vid.paused ? $('play').onclick() : vid.pause(), install: copy };
+at.theme.ask.insertAdjacentHTML('beforeend', '<span class="keys" aria-hidden="true"><kbd id="kc">⌃</kbd><kbd id="ko">⌥</kbd><kbd id="ks">space</kbd></span>');
+const press = () => { for (const [k, id] of Object.entries(keys)) $(id).classList.toggle('down', held.has(k)); if (held.size === 3) (ELSE[here] ?? (() => run(here)))(); };
 addEventListener('keydown', e => { const k = e.code === 'Space' ? ' ' : e.key; if (!keys[k] || e.repeat || (k === ' ' && !(e.ctrlKey && e.altKey))) return; if (k === ' ') e.preventDefault(); held.add(k); press(); });
 addEventListener('keyup', e => { held.delete(e.code === 'Space' ? ' ' : e.key); press(); });
 addEventListener('blur', () => { held.clear(); press(); });
