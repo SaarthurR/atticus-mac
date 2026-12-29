@@ -1,536 +1,505 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Atticus — your whole Mac, one sentence away</title>
-<meta name="description" content="A fast, free voice assistant for your Mac. No API key: it runs on the Claude plan you already have. It remembers you and learns your shortcuts. Open source.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Atticus: say it to your Mac</title>
+<meta name="description" content="Atticus is a free Mac app. Hold a key, say what you want, and it does it. Open source.">
 <meta property="og:title" content="Atticus">
-<meta property="og:description" content="Fast. No API key. Remembers you. Your whole Mac, one sentence away.">
+<meta property="og:description" content="Say it to your Mac. Atticus does it. Free and open source.">
 <meta property="og:type" content="website">
+<meta property="og:image" content="https://saarthurr.github.io/atticus-mac/docs/launch-poster.jpg">
 <meta name="twitter:card" content="summary_large_image">
-<meta property="og:image" content="https://saarthurr.github.io/atticus-mac/docs/banner.png">
+<meta name="theme-color" content="#eff1f0">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='16' fill='%23111213'/><circle cx='16' cy='16' r='8.5' fill='none' stroke='%23fff' stroke-width='3' stroke-dasharray='1.2 2.62'/></svg>">
 <style>
-  :root {
-    --bg: #f5f5f7; --ink: #1d1d1f; --mute: #6e6e73; --faint: #a1a1a6; --line: rgba(0,0,0,.07);
-    --ease: cubic-bezier(.2,.8,.2,1);   /* the app's own curve: one ease for the whole site */
-    --mono: ui-monospace, "SF Mono", Menlo, monospace;
-  }
-  * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
-  body { margin: 0; background: var(--bg); color: var(--ink); overflow-x: hidden;
-    font: 17px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
-    -webkit-font-smoothing: antialiased; }
-  a { color: inherit; }
-  ::selection { background: var(--ink); color: #fff; }
+:root {
+  --bg: #eff1f0; --fg: #101112; --fg2: #5b5f61; --line: rgba(16,17,18,.13); --win: #fff; --win2: #eceeed; --sel: #d9dddb;
+  --btn: #101112; --btn-fg: #fff; --satin: url(img/satin-light.webp);
+  --shadow: 0 0 0 .5px rgba(0,0,0,.12), 0 2px 6px rgba(0,0,0,.06), 0 24px 60px rgba(0,0,0,.18);
+  --out: cubic-bezier(.22,1,.36,1); --move: cubic-bezier(.645,.045,.355,1);
+  color-scheme: light;
+}
+[data-theme=dark] {
+  --bg: #0b0c0c; --fg: #f3f5f4; --fg2: #a0a5a4; --line: rgba(255,255,255,.15); --win: #1b1c1d; --win2: #2a2c2d; --sel: #34383a;
+  --btn: #f3f5f4; --btn-fg: #101112; --satin: url(img/satin-dark.webp);
+  --shadow: 0 0 0 .5px rgba(255,255,255,.16), 0 24px 60px rgba(0,0,0,.5);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; margin: 0; }
+html { background: var(--bg); -webkit-text-size-adjust: 100%; }
+body { font: 17px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif; color: var(--fg); background: var(--bg);
+  -webkit-font-smoothing: antialiased; overflow-x: clip; }
+a { color: inherit; }
+button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+.wrap { width: min(1240px, 100% - 64px); margin-inline: auto; }
+section { padding: 144px 0 0; }
+h1, h2 { font-weight: 600; letter-spacing: -.045em; text-wrap: balance; }
+h1 { font-size: clamp(56px, 9.6vw, 148px); line-height: .94; }
+h2 { font-size: clamp(38px, 5.2vw, 76px); line-height: 1.02; }
+.lede { font-size: 20px; line-height: 1.45; letter-spacing: -.012em; color: var(--fg2); max-width: 34ch; text-wrap: pretty; }
+.btn { display: inline-flex; align-items: center; height: 52px; padding: 0 26px; border-radius: 26px; background: var(--btn); color: var(--btn-fg);
+  font-weight: 600; letter-spacing: -.01em; text-decoration: none; transition: transform .16s var(--out); }
+.btn:active { transform: scale(.97); }
+.link { font-weight: 500; text-decoration: none; padding: 12px 0; }
 
-  /* ambient layer: two soft lights drifting slowly behind everything */
-  .glow { position: fixed; inset: -20%; z-index: -1; pointer-events: none;
-    background: radial-gradient(40% 35% at 20% 85%, rgba(170,190,255,.22), transparent 70%),
-                radial-gradient(35% 30% at 85% 75%, rgba(220,190,255,.18), transparent 70%);
-    animation: drift 24s ease-in-out infinite alternate; }
-  @keyframes drift { to { transform: translate3d(-4%, -3%, 0) scale(1.05); } }
+/* top */
+nav { position: absolute; z-index: 5; inset: 0 0 auto; }
+nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 80px; }
+nav a { text-decoration: none; font-weight: 500; font-size: 15px; padding: 12px 0; }
+nav .brand { display: flex; align-items: center; gap: 8px; font-size: 19px; font-weight: 600; letter-spacing: -.03em; }
+nav .brand canvas { width: 34px; height: 34px; }
+nav .r { display: flex; gap: 28px; }
+#stars { font-variant-numeric: tabular-nums; color: var(--fg2); }
 
-  nav { position: fixed; top: 0; inset-inline: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between;
-    padding: 14px clamp(20px, 5vw, 48px); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px);
-    background: rgba(245,245,247,.72); border-bottom: .5px solid var(--line); }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; letter-spacing: -.01em; text-decoration: none; }
-  .brand canvas { width: 26px; height: 26px; }
-  .gh { font-size: 14px; text-decoration: none; color: var(--mute); transition: color .2s; }
-  .gh:hover { color: var(--ink); }
-  .gh { padding: 6px 12px; border: 1px solid #d2d2d7; border-radius: 999px; font-variant-numeric: tabular-nums; }
+/* hero */
+.hero { position: relative; height: 100svh; min-height: 680px; max-height: 1080px; padding: 0; overflow: hidden; }
+.hero > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hero .wrap { position: absolute; inset: auto 0 132px; display: grid; grid-template-columns: 1fr 336px; align-items: end; gap: 48px; }
+.hero .lede { color: var(--fg); }
+.cta { display: flex; align-items: center; gap: 24px; margin-top: 24px; }
 
-  section { padding: clamp(80px, 12vw, 160px) clamp(20px, 5vw, 48px); max-width: 1120px; margin: 0 auto; }
+/* film */
+.film { padding-top: 32px; }
+.film .wrap { position: relative; }
+.film video { display: block; width: 100%; aspect-ratio: 16/9; border-radius: 28px; background: #000; object-fit: cover; }
+.play { position: absolute; left: 32px; bottom: 32px; height: 56px; padding: 0 24px 0 20px; border-radius: 28px; background: #fff; color: #101112;
+  display: flex; align-items: center; gap: 12px; font-weight: 600; transition: opacity .2s, transform .16s var(--out); }
+.play:active { transform: scale(.97); }
+.play[hidden] { display: none; }
 
-  /* hero */
-  .hero { min-height: 100svh; display: grid; place-items: center; text-align: center; padding-top: 90px; }
-  .hero > div { min-width: 0; width: 100%; }
-  #orb { width: min(210px, 50vw); aspect-ratio: 1; display: block; margin: 0 auto 20px;
-    transition: transform .6s var(--ease); }
-  h1 { font-size: clamp(64px, 12vw, 128px); line-height: .95; letter-spacing: -.055em; font-weight: 700; margin: 0; }
-  .sub { font-size: clamp(22px, 3.2vw, 34px); letter-spacing: -.025em; color: var(--mute); margin: 12px 0 34px; font-weight: 500; }
-  .keys { display: flex; gap: 10px; justify-content: center; }
-  kbd { font: 15px -apple-system, system-ui, sans-serif; color: var(--mute); background: #fff; min-width: 76px; padding: 14px 20px;
-    border-radius: 14px; box-shadow: 0 0 0 .5px rgba(0,0,0,.08), 0 1px 1px rgba(0,0,0,.04), 0 6px 16px rgba(0,0,0,.06);
-    display: inline-flex; gap: 8px; align-items: center; justify-content: center;
-    transition: transform .12s var(--ease), box-shadow .12s var(--ease), color .12s; }
-  kbd b { font-weight: 400; color: var(--ink); font-size: 17px; }
-  kbd.space { min-width: 150px; }
-  kbd.down { transform: translateY(2px) scale(.97); color: var(--ink);
-    box-shadow: 0 0 0 .5px rgba(0,0,0,.12), 0 1px 2px rgba(0,0,0,.06); }
-  .hint { margin-top: 18px; font-size: 13px; color: var(--faint); min-height: 20px; transition: color .3s; }
-  .hint.live { color: var(--ink); }
+/* heading row */
+.top { display: grid; grid-template-columns: 1fr 336px; gap: 48px; align-items: end; margin-bottom: 56px; }
+.top h2 { max-width: 12ch; }
 
-  .install { display: inline-flex; align-items: center; gap: 14px; margin-top: 36px; padding: 12px 12px 12px 20px; border-radius: 14px;
-    background: var(--ink); color: #f5f5f7; font: 13.5px var(--mono); max-width: 100%; }
-  .install code { overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
-  .install code::-webkit-scrollbar { display: none; }
-  .install code i { color: #8e8e93; font-style: normal; }
-  .copy { flex: none; font: 600 13px -apple-system, system-ui, sans-serif; color: var(--ink); background: #f5f5f7; border: 0;
-    border-radius: 9px; padding: 8px 14px; cursor: pointer; transition: transform .15s var(--ease), background .2s; }
-  .copy:hover { background: #fff; }
-  .copy:active { transform: scale(.96); }
+/* windows */
+.stage { position: relative; height: clamp(500px, 60svh, 680px); border-radius: 28px; overflow: hidden; background: var(--satin) center/cover; }
+.w { position: absolute; border-radius: 14px; background: var(--win); box-shadow: var(--shadow); overflow: hidden; container-type: inline-size;
+  transition: left .75s var(--move), top .75s var(--move), width .75s var(--move), height .75s var(--move), opacity .3s, visibility .3s; }
+.w.off { opacity: 0; visibility: hidden; }
+.bar { height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 16px; font-size: 13px; font-weight: 600; }
+.bar i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; } .bar i + i { background: #febc2e; } .bar i + i + i { background: #28c840; }
+.bar b { margin-left: 8px; font-weight: 600; white-space: nowrap; }
+.cal { position: absolute; inset: 44px 0 0; padding: 8px 20px 0 64px; }
+.cal h3, .note h3 { font-size: 24px; letter-spacing: -.03em; font-weight: 600; }
+.hr { position: relative; height: 74px; border-top: 1px solid var(--line); }
+.hr span { position: absolute; left: -48px; top: -10px; font-size: 12px; color: var(--fg2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ev { position: absolute; inset: 3px 0 3px; border-radius: 8px; padding: 8px 12px; background: var(--win2); font-size: 14px; line-height: 1.3; font-weight: 600; overflow: hidden; }
+.ev small { display: block; font-size: 12px; font-weight: 400; opacity: .7; }
+.ev.k { background: var(--btn); color: var(--btn-fg); }
+.msgs { padding: 12px 18px; display: flex; flex-direction: column; gap: 8px; }
+.b { max-width: 84%; width: fit-content; padding: 9px 15px; border-radius: 19px; background: var(--win2); font-size: 15px; line-height: 1.35; }
+.b.me { align-self: flex-end; margin-left: auto; background: #0a7cff; color: #fff; }
+.note { padding: 10px 24px; font-size: 16px; line-height: 1.75; white-space: pre-line; }
 
-  h2 { font-size: clamp(40px, 6vw, 72px); letter-spacing: -.045em; line-height: 1; margin: 0 0 18px; font-weight: 700; }
-  .lede { font-size: clamp(19px, 2.2vw, 24px); color: var(--mute); letter-spacing: -.015em; max-width: 620px; margin: 0; }
-  .center { text-align: center; }
-  .center .lede { margin-inline: auto; }
+/* vet slip */
+.two { display: grid; grid-template-columns: minmax(0, 1fr) 336px; gap: 88px; align-items: end; }
+.two h2 { margin-bottom: 20px; font-size: clamp(38px, 4.4vw, 60px); }
+.slip { position: relative; background: #fff; color: #101112; border-radius: 6px; padding: 48px 56px 104px; box-shadow: 0 0 0 .5px rgba(0,0,0,.1), 0 30px 70px rgba(0,0,0,.14);
+  touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: crosshair; }
+.slip header { display: flex; justify-content: space-between; font-size: 17px; font-weight: 500; padding-bottom: 20px; border-bottom: 2px solid #101112; }
+.slip dl { font-size: clamp(22px, 3vw, 40px); letter-spacing: -.035em; font-weight: 500; line-height: 1.2; }
+.slip dl div { display: flex; justify-content: space-between; gap: 16px; padding: 26px 0; border-bottom: 1px solid #dcdfde; }
+.slip dd { white-space: nowrap; }
+.slip .term { letter-spacing: inherit; padding: 0; margin-left: 22px; cursor: inherit; }
+.slip svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.slip path { fill: none; stroke: #101112; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.card { background: rgba(20,20,22,.97); color: #f5f5f7; border-radius: 18px; box-shadow: inset 0 0 0 .5px rgba(255,255,255,.18), 0 24px 60px rgba(0,0,0,.32); }
+.ans { position: absolute; right: 32px; bottom: 28px; width: min(400px, 100% - 48px); display: flex; align-items: center; gap: 12px; padding: 14px 20px 14px 14px; font-size: 17px; line-height: 1.35;
+  opacity: 0; transition: opacity .3s; }
+.ans.on { opacity: 1; }
+.ans canvas { width: 40px; height: 40px; flex: none; }
 
-  /* live demo: a little desk that acts out each ask, next to a copy of the real overlay */
-  .stage { margin-top: 64px; padding: clamp(20px, 3vw, 40px); border-radius: 28px; display: grid; grid-template-columns: 1.55fr 1fr;
-    gap: clamp(20px, 3vw, 40px); align-items: stretch; text-align: left;
-    background: radial-gradient(70% 90% at 30% 20%, rgba(255,255,255,.85), transparent 70%), linear-gradient(160deg, #ececf1, #dedee5);
-    box-shadow: inset 0 0 0 .5px var(--line); }
-  .desk { position: relative; align-self: center; aspect-ratio: 16 / 9; --move: cubic-bezier(.65,0,.35,1); }
-  .scr { position: absolute; border: 3px solid #2c2c2e; border-radius: 10px; overflow: hidden;
-    background: linear-gradient(150deg, #fbfbfd, #e9e9f0 60%, #e4e2ef); box-shadow: 0 18px 40px rgba(0,0,0,.12); }
-  .mon { left: 2%; top: 4.7%; width: 60%; height: 74.7%; }
-  .lap { left: 66%; top: 39.7%; width: 32%; height: 46.7%; border-radius: 8px 8px 3px 3px; }
-  .stand { position: absolute; left: 27%; top: 79.3%; width: 10%; height: 10.5%; background: linear-gradient(#c7c7cc, #aeaeb2);
-    clip-path: polygon(30% 0, 70% 0, 100% 100%, 0 100%); }
-  .base { position: absolute; left: 63%; top: 86.3%; width: 38%; height: 3.5%; border-radius: 0 0 10px 10px;
-    background: linear-gradient(#d1d1d6, #a1a1a6); }
-  .scan { position: absolute; left: 2.5%; width: 59%; top: 6%; height: 2px; opacity: 0; pointer-events: none; z-index: 9;
-    background: linear-gradient(90deg, transparent, #0a84ff, transparent); box-shadow: 0 0 18px 4px rgba(10,132,255,.35); }
-  .desk.scanning .scan { animation: scan 1.1s var(--move) both; }
-  @keyframes scan { 0% { opacity: 0; top: 6%; } 15%, 85% { opacity: 1; } 100% { opacity: 0; top: 77%; } }
-  .win { position: absolute; border-radius: 6px; overflow: hidden; display: flex; flex-direction: column;
-    box-shadow: 0 0 0 .5px rgba(0,0,0,.18), 0 10px 24px rgba(0,0,0,.18);
-    transition: left .9s var(--move), top .9s var(--move), width .9s var(--move), height .9s var(--move),
-                opacity .45s var(--ease), transform .55s var(--ease); }
-  .win.off { opacity: 0; transform: scale(.9); }
-  .win.pop { animation: pop .55s var(--ease); }
-  @keyframes pop { from { transform: scale(.85); opacity: 0; } }
-  .bar { flex: none; height: 13px; display: flex; align-items: center; gap: 3px; padding: 0 6px; font: 6.5px var(--mono); color: #8e8e93; white-space: nowrap; overflow: hidden; }
-  .bar i { flex: none; width: 4px; height: 4px; border-radius: 50%; background: #ff5f57; } .bar i + i { background: #febc2e; } .bar i + i + i { background: #28c840; margin-right: 4px; }
-  .dark { background: #1e1e22; } .dark .bar { background: #2a2a2e; }
-  .light { background: #fff; } .light .bar { background: #f2f2f5; }
-  .code { padding: 5px 7px; font: 7.5px/1.55 var(--mono); color: #d1d1d6; white-space: pre; }
-  .code u { text-decoration: none; display: block; margin: 0 -7px; padding: 0 7px; transition: background .4s, box-shadow .4s; }
-  .win.flag .code u { background: rgba(255,69,58,.22); box-shadow: inset 2px 0 #ff453a; }
-  .code b { font-weight: 400; color: #ff7ab2; } .code s { text-decoration: none; color: #fdbc4b; } .code em { font-style: normal; color: #6c7986; }
-  .web { padding: 6px; display: grid; gap: 4px; grid-template-columns: repeat(3, 1fr); align-content: start; }
-  .web .hero2 { grid-column: 1 / -1; height: 30px; border-radius: 4px; background: linear-gradient(120deg, #e7dcff, #ffd9e8, #ffe7c7);
-    font: 600 8px -apple-system, sans-serif; color: #3a3a3c; padding: 6px; }
-  .web span { height: 18px; border-radius: 3px; background: #f0f0f3; }
-  .term { padding: 5px 7px; font: 7px/1.6 var(--mono); color: #8e8e93; white-space: pre; } .term b { font-weight: 400; color: #30d158; }
-  .spot { background: #121212; } .spot .bar { background: #181818; }
-  .np { flex: 1; display: flex; align-items: center; gap: 8px; padding: 8px; }
-  .art { flex: none; width: 34%; aspect-ratio: 1; border-radius: 4px; background: linear-gradient(135deg, #1db954, #0b3d2a 70%, #191414); }
-  .np div { font: 600 8.5px -apple-system, sans-serif; color: #fff; } .np small { display: block; font-weight: 400; color: #8e8e93; margin-top: 2px; }
-  .eq { display: flex; gap: 2px; align-items: flex-end; height: 14px; margin-top: 6px; }
-  .eq i { width: 3px; height: 30%; background: #1db954; border-radius: 1px; }
-  .playing .eq i { animation: eq .9s ease-in-out infinite alternate; }
-  .eq i:nth-child(2) { animation-delay: -.3s !important; } .eq i:nth-child(3) { animation-delay: -.6s !important; } .eq i:nth-child(4) { animation-delay: -.15s !important; }
-  @keyframes eq { to { height: 100%; } }
+/* rewrite */
+.draft { display: grid; font-size: clamp(27px, 4.3vw, 60px); line-height: 1.24; letter-spacing: -.035em; font-weight: 500; margin: 0 0 40px; }
+.draft p { grid-area: 1/1; opacity: 0; visibility: hidden; transition: opacity .3s, visibility .3s; text-wrap: pretty; }
+.draft p.on { opacity: 1; visibility: visible; }
+.draft span { background: var(--sel); box-decoration-break: clone; -webkit-box-decoration-break: clone; padding: .02em .1em; margin-left: -.1em; }
+.picks { display: inline-flex; gap: 4px; padding: 6px; border-radius: 26px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.picks button { flex: none; height: 44px; padding: 0 18px; border-radius: 22px; font-size: 15px; font-weight: 500; color: #c7c7cc; }
+.picks button[aria-pressed=true] { background: #f5f5f7; color: #101112; }
 
-  .side { display: flex; flex-direction: column; justify-content: space-between; gap: 24px; min-width: 0; }
-  .box { padding: 14px; border-radius: 18px; color: #f5f5f7; overflow: hidden;
-    background: rgba(28,28,30,.86); backdrop-filter: blur(30px) saturate(160%); -webkit-backdrop-filter: blur(30px) saturate(160%);
-    box-shadow: inset 0 0 0 .5px rgba(255,255,255,.12), 0 20px 50px rgba(0,0,0,.22); font-size: 13px;
-    transition: height .55s var(--ease); }
-  .inner, .tag { transition: opacity .35s var(--ease), transform .35s var(--ease), filter .35s var(--ease); }
-  .clear { opacity: 0; transform: translateY(-4px); filter: blur(3px); }
-  .box .head { display: flex; align-items: center; gap: 10px; color: #a1a1a6; font-size: 12.5px; }
-  .box canvas { width: 26px; height: 26px; }
-  .q { margin-top: 10px; padding: 9px 12px; border-radius: 11px; background: rgba(255,255,255,.09); line-height: 1.38; min-height: 37px; }
-  .q span { display: inline-block; white-space: pre; animation: word .4s var(--ease) both; }
-  @keyframes word { from { opacity: 0; filter: blur(4px); transform: translateY(3px); } }
-  .q.typing::after { content: ""; display: inline-block; width: 1.5px; height: 1em; margin-left: 1px;
-    vertical-align: -2px; background: #fff; animation: blink 1s steps(1) infinite; }
-  .step { margin-top: 9px; font-size: 12px; color: #8e8e93; display: flex; gap: 7px; align-items: center; }
-  .step::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: #fff; animation: pulse 1s ease-in-out infinite; transition: background .3s; }
-  .step.done::before { background: #30d158; animation: none; }
-  .a { margin-top: 9px; font-size: 14px; line-height: 1.48; }
-  .step, .a { animation: rise .5s var(--ease) both; }
-  .tag b { display: block; font-size: clamp(44px, 6vw, 76px); letter-spacing: -.05em; line-height: 1; font-weight: 700; }
-  .tag span { display: block; margin-top: 8px; font: 13px var(--mono); color: var(--mute); }
-  .tag > * { animation: rise .55s var(--ease) both; } .tag span { animation-delay: .08s; }
-  @keyframes blink { 50% { opacity: 0; } }
-  @keyframes pulse { 50% { opacity: .3; } }
-  @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+/* send */
+.send .two { grid-template-columns: 420px minmax(0, 1fr); align-items: center; }
+.send .stage { height: 600px; padding: 40px; display: flex; flex-direction: column; justify-content: center; gap: 24px; }
+.box { width: min(500px, 100%); margin: 0 auto; padding: 14px 20px 20px; font-size: 14px; }
+.head { display: flex; align-items: center; gap: 7px; height: 44px; color: #c7c7cc; }
+.head canvas { width: 44px; height: 44px; margin-left: -4px; }
+.q { margin: 10px 0 0 auto; width: fit-content; max-width: 88%; padding: 9px 14px; border-radius: 16px 16px 5px 16px; background: rgba(255,255,255,.1); font-size: 16px; line-height: 1.4; }
+.ok { margin-top: 16px; padding: 16px; border-radius: 14px; background: rgba(255,255,255,.07); transition: opacity .3s; }
+.ok b { font-size: 16px; font-weight: 600; } .ok p { margin-top: 2px; font-size: 15px; color: #c7c7cc; }
+.ok div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+.ok button { height: 44px; border-radius: 22px; background: rgba(255,255,255,.12); font-weight: 500; font-size: 15px; color: #fff; }
+.ok .go { background: #006bd6; }
+.ok.used { opacity: .45; }
+.talk { width: min(500px, 100%); margin: 0 auto; min-height: 118px; display: flex; flex-direction: column; gap: 8px; }
+.talk .b { font-size: 18px; padding: 11px 18px; border-radius: 24px; opacity: 0; transition: opacity .3s; }
+.talk .b:not(.me) { background: var(--win); }
+.talk .b.on { opacity: 1; }
 
-  /* numbers */
-  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 56px; }
-  .stat b { display: block; font-size: clamp(40px, 5.5vw, 68px); letter-spacing: -.05em; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
-  .stat span { display: block; margin-top: 10px; font-size: 14px; color: var(--mute); }
+/* agents */
+.agents { margin-top: 144px; padding: 120px 0; background: #050606 url(img/satin-dark.webp) center/cover; color: #f3f5f4; }
+.agents .two { grid-template-columns: 420px minmax(0, 1fr); align-items: center; }
+.agents .lede { color: #b9bdbc; }
+.agents .w { position: relative; height: 440px; --win: #fff; --fg: #101112; color: #101112; }
+.agents .note { font-size: clamp(19px, 2vw, 26px); letter-spacing: -.02em; line-height: 1.6; }
+.agents .note h3 { font-size: inherit; }
+.caret { display: inline-block; width: 2px; height: 1.1em; vertical-align: -.2em; background: #101112; animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.dock { position: fixed; z-index: 20; right: 24px; bottom: 24px; width: 304px; display: grid; gap: 8px; pointer-events: none; }
+.chip { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 7px 14px 7px 8px; opacity: 0; transition: opacity .35s; color: #f5f5f7; }
+.chip.on { opacity: 1; }
+.chip canvas { width: 34px; height: 34px; flex: none; }
+.chip div { flex: 1; min-width: 0; font-size: 13px; line-height: 1.35; color: #a1a1a6; }
+.chip b { display: block; color: #f5f5f7; font-weight: 600; }
+.tick { width: 20px; height: 20px; border-radius: 50%; background: rgba(48,209,88,.18); color: #30d158; display: grid; place-items: center; flex: none; opacity: 0; transition: opacity .3s; }
+.done .tick { opacity: 1; } .chip.done div { color: #f5f5f7; } .chip.done b { color: #a1a1a6; font-weight: 500; }
 
-  /* bento: each feature shows itself instead of explaining */
-  .bento { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 64px; }
-  .card { background: #fff; border-radius: 24px; padding: 26px; box-shadow: 0 0 0 .5px var(--line), 0 1px 2px rgba(0,0,0,.03);
-    display: flex; flex-direction: column; gap: 22px; overflow: hidden; min-height: 230px;
-    transition: opacity .6s var(--ease), transform .7s var(--ease), box-shadow .3s var(--ease); }
-  .card:hover { box-shadow: 0 0 0 .5px var(--line), 0 18px 40px rgba(0,0,0,.07); }
-  .card.wide { grid-column: span 2; } .card.full { grid-column: 1 / -1; min-height: 0; flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; }
-  .card h3 { font-size: 21px; letter-spacing: -.025em; margin: 0; font-weight: 600; }
-  .card p { margin: 4px 0 0; color: var(--mute); font-size: 15px; }
-  .vis { flex: 1; display: flex; flex-direction: column; justify-content: center; }
-  .race { display: grid; grid-template-columns: 84px 1fr auto; align-items: center; gap: 14px; font-size: 13px; color: var(--mute); }
-  .race + .race { margin-top: 14px; }
-  .track { height: 10px; border-radius: 99px; background: #f0f0f3; overflow: hidden; }
-  .track i { display: block; height: 100%; width: 0; border-radius: 99px; background: #c7c7cc; transition: width 1.6s cubic-bezier(.65,0,.35,1) .3s; }
-  .race.fast .track i { background: var(--ink); transition-duration: .5s; transition-delay: .3s; }
-  .race b { font: 600 15px var(--mono); color: var(--ink); text-align: right; white-space: nowrap; min-width: 120px; }
-  .card.in .race .track i { width: 100%; } .card.in .race.fast .track i { width: 7.3%; }
-  .chip { font: 15px var(--mono); padding: 12px 18px; border-radius: 12px; background: var(--ink); color: #f5f5f7; align-self: flex-start; }
-  .chip i { font-style: normal; color: #8e8e93; }
-  .points { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 14px; font-size: 17px; }
-  .points span { color: var(--faint); }
-  .vis.mem { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; } .mem span { font-size: 14px; padding: 9px 14px; border-radius: 10px; background: #f5f5f7; justify-self: start; }
-  .mem span i { font-style: normal; color: var(--mute); margin-right: 6px; }
-  .marquee { display: flex; flex-direction: column; gap: 8px; margin: 0 -26px; mask: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent); }
-  .row { display: flex; gap: 8px; width: max-content; animation: slide 26s linear infinite; }
-  .row.rev { animation-direction: reverse; }
-  .row span { font-size: 13px; padding: 7px 13px; border-radius: 99px; background: #f5f5f7; color: var(--ink); white-space: nowrap; }
-  @keyframes slide { to { transform: translateX(-50%); } }
-  .mini-scr { position: relative; height: 92px; border-radius: 10px; background: #f5f5f7; overflow: hidden; padding: 12px; display: grid; gap: 6px; align-content: start; }
-  .mini-scr span { height: 8px; border-radius: 4px; background: #e3e3e8; } .mini-scr span:nth-child(2) { width: 70%; } .mini-scr span:nth-child(3) { width: 85%; } .mini-scr span:nth-child(4) { width: 50%; }
-  .mini-scr::after { content: ""; position: absolute; inset-inline: 0; height: 2px; top: 0; background: linear-gradient(90deg, transparent, #0a84ff, transparent);
-    box-shadow: 0 0 14px 3px rgba(10,132,255,.3); animation: sweep 2.8s cubic-bezier(.65,0,.35,1) infinite; }
-  @keyframes sweep { 0% { top: 0; opacity: 0; } 15%, 80% { opacity: 1; } 100% { top: 100%; opacity: 0; } }
-  .wave { display: flex; align-items: center; gap: 4px; height: 60px; }
-  .wave i { flex: 1; max-width: 6px; border-radius: 3px; background: var(--ink); height: 20%; animation: wv 1.1s ease-in-out infinite alternate; }
-  @keyframes wv { to { height: 100%; } }
-  .lock { font-size: 13px; color: var(--mute); display: flex; gap: 8px; align-items: center; margin-top: 12px; }
-  .lock::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #30d158; }
-  .nope { display: flex; flex-wrap: wrap; gap: 8px; }
-  .nope span { font: 13.5px var(--mono); padding: 8px 14px; border-radius: 10px; background: #f5f5f7; color: var(--faint);
-    text-decoration: line-through; text-decoration-color: #ff453a; text-decoration-thickness: 1.5px; }
+/* the rest */
+.list { display: grid; grid-template-columns: 1fr 1fr; column-gap: 88px; margin-top: 56px; }
+.list div { display: grid; grid-template-columns: 168px 1fr; gap: 24px; padding: 24px 0; border-top: 1px solid var(--line); }
+.list dt { font-weight: 600; letter-spacing: -.015em; } .list dd { color: var(--fg2); }
 
-  .film { position: relative; margin-top: 64px; }
-  .film-play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
-    width: 9.4%; min-width: 56px; aspect-ratio: 1; padding: 0; border: 0; border-radius: 50%;
-    background: #fff; color: #1d1d1f; cursor: pointer; display: grid; place-items: center; }
-  .film-play[hidden] { display: none; }
-  .film-play::before { content: ""; width: 40%; height: 46%; margin-left: 10%;
-    background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
-  .film-play:focus-visible { outline: 3px solid #0a84ff; outline-offset: 5px; }
-  video { display: block; width: 100%; border-radius: 24px; background: #e8e8ed;
-    box-shadow: 0 0 0 .5px var(--line), 0 30px 80px rgba(0,0,0,.08); }
+/* install */
+.install { position: relative; padding-top: 96px; text-align: center; }
+.ball { position: relative; height: 460px; }
+.ball canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ball #big { inset: 50% auto auto 50%; width: 300px; height: 300px; margin: -150px; opacity: 0; }
+.install h2 { margin: 8px auto 16px; }
+.install .lede { margin: 0 auto 36px; max-width: 46ch; }
+.cmd { display: flex; align-items: center; gap: 16px; width: fit-content; max-width: 100%; margin: 0 auto; padding: 8px 8px 8px 26px; border-radius: 34px; background: #101112; color: #f3f5f4; }
+[data-theme=dark] .cmd { background: #1b1c1d; }
+[data-theme=dark] .slip { background: #dde0df; }
+[data-theme=dark] :is(#pill, .dock .card) { background: #242628; }
+.cmd code { font: 14px/1.5 ui-monospace, "SF Mono", Menlo, monospace; white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
+.cmd button { flex: none; width: 96px; height: 52px; border-radius: 26px; background: #fff; color: #101112; font-weight: 600; }
+footer { padding: 112px 0 136px; font-size: 14px; color: var(--fg2); }
+footer .wrap { display: flex; justify-content: space-between; gap: 24px 48px; flex-wrap: wrap; padding-top: 24px; }
+footer p { max-width: 62ch; } footer nav { position: static; } footer a { text-underline-offset: 3px; }
+footer span { display: flex; gap: 24px; }
 
-  .needs { list-style: none; padding: 0; margin: 40px auto 0; display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
-  .needs li { font-size: 14px; color: var(--mute); padding: 8px 16px; border-radius: 99px; background: #fff; box-shadow: 0 0 0 .5px var(--line); }
-  footer { text-align: center; font-size: 13px; color: var(--faint); padding: 40px 20px 60px; }
-  footer a { color: var(--mute); }
+/* the Atticus pill: the page's one control */
+#pill { position: fixed; z-index: 30; left: 50%; bottom: 24px; translate: -50% 0; display: flex; align-items: center; gap: 10px; height: 68px; padding: 0 28px 0 14px; border-radius: 34px;
+  max-width: calc(100vw - 24px); font-size: 21px; font-weight: 500; letter-spacing: -.025em; white-space: nowrap; transition: transform .16s var(--out); }
+#pill:active { transform: scale(.97); }
+#pill canvas { width: 46px; height: 46px; flex: none; }
+#pill:focus-visible { outline-color: var(--fg); }
+#words span { transition: opacity .16s; }
+#pill.hearing #words span { opacity: .38; } #pill.hearing #words span.said { opacity: 1; }
+#pill .keys { margin-left: 10px; display: flex; gap: 4px; }
+kbd { font: 500 13px/26px -apple-system, system-ui, sans-serif; min-width: 26px; padding: 0 7px; text-align: center; border-radius: 7px; background: rgba(255,255,255,.13); color: #d1d1d6; }
+kbd.down { background: #f5f5f7; color: #101112; }
 
-  /* scroll reveal: up 20px and in, staggered by --i */
-  .rv { opacity: 0; transform: translateY(20px); transition: opacity .6s var(--ease), transform .7s var(--ease);
-    transition-delay: calc(var(--i, 0) * 80ms); }
-  .rv.in { opacity: 1; transform: none; }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 
-  @media (max-width: 800px) {
-    .stats { grid-template-columns: repeat(2, 1fr); }
-    .stage { grid-template-columns: 1fr; }
-    .bento { grid-template-columns: 1fr; } .card.wide, .card.full { grid-column: auto; }
-    kbd { min-width: 0; padding: 12px 14px; } kbd.space { min-width: 100px; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after { animation: none !important; transition: none !important; }
-    .rv { opacity: 1; transform: none; }
-  }
+@media (max-width: 1100px) {
+  .two, .send .two, .agents .two { grid-template-columns: 1fr; gap: 40px; align-items: start; }
+  .two h2 { max-width: 14ch; }
+  .circle .txt { order: -1; }
+  .list { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px), (hover: none) { #pill .keys { display: none; } }
+@media (max-width: 760px) {
+  .wrap { width: calc(100% - 40px); }
+  section { padding-top: 104px; }
+  nav .wrap { height: 64px; }
+  .hero { min-height: 600px; }
+  .hero .wrap { grid-template-columns: 1fr; gap: 20px; bottom: 116px; }
+  .top { grid-template-columns: 1fr; gap: 16px; margin-bottom: 32px; }
+  .lede { font-size: 18px; }
+  .film .wrap { width: calc(100% - 24px); } .film video, .stage { border-radius: 20px; }
+  .play { left: 14px; bottom: 14px; height: 48px; }
+  .windows .stage { height: 500px; }
+  .cal { padding: 4px 10px 0 44px; } .hr span { left: -36px; font-size: 11px; } .hr { height: 66px; }
+  .cal h3, .note h3 { font-size: 19px; } .b { font-size: 14px; } .note { padding: 8px 16px; font-size: 14px; } .ev { padding: 6px 8px; font-size: 13px; }
+  .bar { padding: 0 12px; gap: 6px; } .bar i { width: 10px; height: 10px; } .msgs { padding: 8px 10px; }
+  .slip { padding: 28px 20px 112px; margin-inline: -8px; } .slip dl div { padding: 20px 0; } .ans { right: 16px; bottom: 16px; width: calc(100% - 32px); font-size: 16px; }
+  .send .stage { height: auto; padding: 24px 14px; } .talk .b { font-size: 16px; }
+  .agents { margin-top: 104px; padding: 88px 0; } .agents .w { height: 300px; }
+  .dock { position: static; width: 100%; margin-top: 16px; }
+  .list { margin-top: 32px; } .list div { grid-template-columns: 1fr; gap: 2px; padding: 18px 0; }
+  .install { padding-top: 64px; } .ball { height: 340px; } .ball #big { width: 220px; height: 220px; margin: -110px; }
+  .cmd { padding-left: 20px; }
+  #pill { height: 60px; font-size: 17px; padding: 0 22px 0 10px; bottom: 16px; } #pill canvas { width: 40px; height: 40px; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01s !important; animation: none !important; } }
 </style>
 </head>
 <body>
-<div class="glow"></div>
-
-<nav>
+<nav><div class="wrap">
   <a class="brand" href="#"><canvas data-orb="breathing"></canvas>Atticus</a>
-  <span><a class="gh" href="https://ko-fi.com/saarthr">☕ Leave a tip</a>
-  <a class="gh" href="https://github.com/SaarthurR/atticus-mac">★<span id="stars"></span></a></span>
-</nav>
+  <span class="r"><a href="https://github.com/SaarthurR/atticus-mac">GitHub <span id="stars"></span></a><a href="#install">Install</a></span>
+</div></nav>
 
-<section class="hero">
+<main>
+<section class="hero" data-ask="theme">
+  <canvas id="silk" aria-hidden="true"></canvas>
+  <div class="wrap">
+    <h1>Say it to your&nbsp;Mac.</h1>
+    <div>
+      <p class="lede">Atticus is a free Mac app. Hold a key, say what you want, and it does it.</p>
+      <div class="cta"><a class="btn" href="#install">Install Atticus</a><a class="link" href="#film">Watch the film</a></div>
+    </div>
+  </div>
+</section>
+
+<section class="film" id="film" data-ask="film"><div class="wrap">
+  <video id="vid" src="docs/atticus-launch.mp4" poster="img/film.jpg" preload="none" playsinline aria-label="Atticus launch film"></video>
+  <button class="play" id="play"><svg width="14" height="16" viewBox="0 0 14 16" fill="currentColor" aria-hidden="true"><path d="M1 1.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8A.8.8 0 0 0 1 1.2z"/></svg>Play, 46 seconds</button>
+</div></section>
+
+<section class="windows" data-ask="windows"><div class="wrap">
+  <div class="top"><h2>It moves your windows.</h2><p class="lede">Open, close and arrange any app by asking.</p></div>
+  <div class="stage" id="desk">
+    <div class="w" id="w-note"><div class="bar"><i></i><i></i><i></i><b>Notes</b></div><div class="note"><h3>Biscuit</h3>Ask about the itchy ear
+Bring the red leash
+Book a trim after</div></div>
+    <div class="w" id="w-cal"><div class="bar"><i></i><i></i><i></i><b>Calendar</b></div><div class="cal"><h3>Thursday</h3><br>
+      <div class="hr"><span>1 PM</span><div class="ev">Lunch with Dana</div></div><div class="hr"><span>2 PM</span></div>
+      <div class="hr"><span>3 PM</span><div class="ev k">Vet for Biscuit<small>3 to 4 PM</small></div></div><div class="hr"><span>4 PM</span></div><div class="hr"><span>5 PM</span></div></div></div>
+    <div class="w" id="w-msg"><div class="bar"><i></i><i></i><i></i><b>Messages</b></div><div class="msgs"><p class="b">Is Biscuit still scratching?</p><p class="b me">Yep, all night</p><p class="b">Poor guy. Vet?</p></div></div>
+  </div>
+</div></section>
+
+<section class="circle" data-ask="circle"><div class="wrap two">
+  <div class="slip" id="slip">
+    <header><span>Fern Street Vet</span><span>Biscuit, 14 kg</span></header>
+    <dl>
+      <div><dt>Carprofen 25 mg</dt><dd>1 tab <button class="term" data-a="Twice a day. One with breakfast, one with dinner.">BID</button></dd></div>
+      <div><dt>Trazodone 50 mg</dt><dd>1 tab <button class="term" data-a="Only when he needs it.">PRN</button></dd></div>
+      <div><dt>Recheck</dt><dd><button class="term" data-a="Bring Biscuit back in 10 days.">10 d</button></dd></div>
+    </dl>
+    <svg aria-hidden="true"><path id="ink"/></svg>
+    <div class="ans card" id="ans" role="status"><canvas data-orb="searching" data-dark></canvas><span></span></div>
+  </div>
+  <div class="txt"><h2>Circle it and ask.</h2><p class="lede">Atticus sees what you see. Try it: draw around any part of the vet’s note.</p></div>
+</div></section>
+
+<section class="rewrite" data-ask="rewrite"><div class="wrap">
+  <div class="top"><h2>It fixes your words in place.</h2><p class="lede">Highlight text in any app and say how it should sound.</p></div>
+  <div class="draft" id="draft">
+    <p class="on"><span>hey i need biscuits report by tmrw, u said it was done last week</span></p>
+    <p><span>Hey, I need Biscuit’s report by tomorrow. You said it was done last week.</span></p>
+    <p><span>Can you send Biscuit’s report by tomorrow?</span></p>
+    <p><span>Hi! Could you send Biscuit’s report by tomorrow? I think it was ready last week. Thank you!</span></p>
+    <p lang="es"><span>Hola, necesito el informe de Biscuit para mañana. Dijiste que estaba listo la semana pasada.</span></p>
+  </div>
+  <div class="picks card" id="picks"><button>Original</button><button>Fix</button><button>Shorter</button><button>Friendlier</button><button>Translate</button></div>
+</div></section>
+
+<section class="send" data-ask="send"><div class="wrap two">
+  <div><h2>It asks before it sends.</h2><p class="lede">Sending, deleting and buying all wait for your yes.</p></div>
+  <div class="stage">
+    <div class="box card">
+      <div class="head"><canvas data-orb="breathing" data-dark></canvas><span id="sendst">Waiting for you</span></div>
+      <p class="q">Tell Sam I’m taking Biscuit.</p>
+      <div class="ok" id="ok"><b>Send this?</b><p>To Sam: “I’m taking Biscuit to the vet. Thursday at 3.”</p><div><button id="no">Don’t Allow</button><button class="go" id="yes">Allow</button></div></div>
+    </div>
+    <div class="talk" id="talk"><p class="b me">I’m taking Biscuit to the vet. Thursday at 3.</p><p class="b">Tell him he’s a good boy.</p></div>
+  </div>
+</div></section>
+
+<section class="agents" data-ask="agents"><div class="wrap two">
+  <div><h2>It works behind&nbsp;you.</h2><p class="lede">Hand agents the big jobs and keep typing. They tell you when they’re done.</p></div>
   <div>
-    <canvas id="orb" class="rv" data-orb="breathing" aria-hidden="true"></canvas>
-    <h1 class="rv" style="--i:1">Atticus</h1>
-    <p class="sub rv" style="--i:2">Your whole Mac, one sentence away.</p>
-    <p class="points rv" style="--i:2"><b>Fast</b><span>·</span><b>No API key</b><span>·</span><b>Remembers you</b><span>·</span><b>Free</b></p>
-    <div class="keys rv" style="--i:3" aria-label="Shortcut: control, option, space">
-      <kbd id="kc"><b>⌃</b>control</kbd><kbd id="ko"><b>⌥</b>option</kbd><kbd id="ks" class="space">space</kbd>
+    <div class="w"><div class="bar"><i></i><i></i><i></i><b>Notes</b></div><div class="note"><h3>Three things for Monday</h3><span id="typed"></span><span class="caret"></span></div></div>
+    <div class="dock" id="dock" role="status">
+      <div class="chip card"><canvas data-orb="searching" data-dark></canvas><div><b>Dog-friendly café</b><span>Searching the web</span></div><i class="tick"></i></div>
+      <div class="chip card"><canvas data-orb="searching" data-dark></canvas><div><b>Dog groomer</b><span>Searching the web</span></div><i class="tick"></i></div>
+      <div class="chip card"><canvas data-orb="searching" data-dark></canvas><div><b>Red rope leash</b><span>Searching the web</span></div><i class="tick"></i></div>
     </div>
-    <p class="hint rv" style="--i:4" id="hint">Try it. Hold the keys.</p>
-    <div class="install rv" style="--i:5">
-      <code><i>$</i> curl -fsSL https://raw.githubusercontent.com/SaarthurR/atticus-mac/main/install.sh | bash</code>
-      <button class="copy">Copy</button>
-    </div>
+  </div>
+</div></section>
+
+<section data-ask="theme"><div class="wrap">
+  <h2>It also does all this.</h2>
+  <dl class="list">
+    <div><dt>Types for you</dt><dd>Hold fn and talk. The ums get left out.</dd></div>
+    <div><dt>Learns shortcuts</dt><dd>Ask once, and next time it skips the AI.</dd></div>
+    <div><dt>Remembers you</dt><dd>Tell it something once. Edit or forget it any time.</dd></div>
+    <div><dt>Helps on calls</dt><dd>It takes notes and answers questions while you talk.</dd></div>
+    <div><dt>Runs routines</dt><dd>“Every weekday at 8, summarize my calendar.”</dd></div>
+    <div><dt>Keeps watch</dt><dd>“Tell me when the download is done.”</dd></div>
+    <div><dt>Shows you how</dt><dd>It points at the right button and walks you through.</dd></div>
+    <div><dt>Stays private</dt><dd>Your audio never leaves your Mac.</dd></div>
+  </dl>
+</div></section>
+
+<section class="install" id="install" data-ask="install">
+  <div class="ball"><canvas id="wind" aria-hidden="true"></canvas><canvas id="big" data-orb="searching" aria-hidden="true"></canvas></div>
+  <div class="wrap">
+    <h2>One line to install.</h2>
+    <p class="lede">Paste it into Terminal. You need macOS 26 and Claude, ChatGPT, Devin, Pi or a local model.</p>
+    <div class="cmd"><code id="line">curl -fsSL https://raw.githubusercontent.com/SaarthurR/atticus-mac/main/install.sh | bash</code><button id="copy">Copy</button></div>
   </div>
 </section>
+</main>
 
-<section class="center">
-  <h2 class="rv">Just ask.</h2>
-  <p class="lede rv" style="--i:1">Say it. Watch it happen.</p>
-  <div class="stage rv" style="--i:2">
-    <div class="desk" id="desk" aria-hidden="true">
-      <div class="scr mon"></div><div class="stand"></div>
-      <div class="scr lap"></div><div class="base"></div>
-      <div class="scan"></div>
-      <div class="win dark" id="w-code"><div class="bar"><i></i><i></i><i></i>checkout.py</div><div class="code"><b>def</b> checkout(cart):
-    total = <s>0</s>
-    <b>for</b> item <b>in</b> cart:
-        total += item.price
+<footer><div class="wrap">
+  <span><a href="https://github.com/SaarthurR/atticus-mac">Free and open source</a><a href="https://ko-fi.com/saarthr">Leave a tip</a></span>
+  <p>Orb by <a href="https://github.com/Jakubantalik/thinking-orbs">thinking-orbs</a>. Film music: <a href="https://www.free-stock-music.com/punch-deck-horizon.html">Horizon</a> by Punch Deck, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>, edited.</p>
+</div></footer>
 
-    tax = total * <s>0.0925</s>
-    total += tax
+<button id="pill" class="card"><canvas id="ear" data-orb="breathing" data-dark></canvas><span id="words"></span><span class="keys" aria-hidden="true"><kbd id="kc">⌃</kbd><kbd id="ko">⌥</kbd><kbd id="ks">space</kbd></span></button>
 
-    <em># show the receipt</em>
-    print(<s>"Items: "</s> + str(len(cart)))
-<u>    print(<s>"Total: $"</s> + total)</u>    <b>return</b> total</div></div>
-      <div class="win light off" id="w-web"><div class="bar"><i></i><i></i><i></i>design-weekly.com</div><div class="web"><div class="hero2">Design Weekly</div><span></span><span></span><span></span><span></span><span></span><span></span></div></div>
-      <div class="win dark off" id="w-term"><div class="bar"><i></i><i></i><i></i>zsh</div><div class="term">~/shop $ npm run dev
-  <b>ready</b> on localhost:3000
-~/shop $ git status
-  modified: checkout.py
-~/shop $ </div></div>
-      <div class="win spot off" id="w-spot"><div class="bar"><i></i><i></i><i></i>Spotify</div><div class="np"><span class="art"></span><div>late night coding<small>Playlist · 1M likes</small><div class="eq"><i></i><i></i><i></i><i></i></div></div></div></div>
-    </div>
-    <div class="side">
-      <div class="box" id="box"><div class="inner" id="inner">
-        <div class="head"><canvas id="mini" data-orb="listening"></canvas><span id="st">Listening</span></div>
-        <div class="q" id="q"></div>
-        <div id="out"></div>
-      </div></div>
-      <div class="tag" id="tag"></div>
-    </div>
-  </div>
-</section>
-
-<section>
-  <h2 class="rv">Fast. Nearly free.</h2>
-  <p class="lede rv" style="--i:1">No API key. Runs on the Claude plan you already have.</p>
-  <div class="stats">
-    <div class="stat rv" style="--i:0"><b data-n="0.08" data-suf="s">0.08s</b><span>to open an app</span></div>
-    <div class="stat rv" style="--i:1"><b data-n="0.18" data-pre="~" data-suf="¢">~0.18¢</b><span>per ask, on average</span></div>
-    <div class="stat rv" style="--i:2"><b data-n="550" data-pre="~">~550</b><span>asks for $1</span></div>
-    <div class="stat rv" style="--i:3"><b data-n="0">0</b><span>API keys to set up</span></div>
-  </div>
-  <div class="bento">
-    <div class="card wide rv">
-      <div><h3>It learns your shortcuts.</h3><p>Ask once. Next time it skips the AI.</p></div>
-      <div class="vis">
-        <div class="race"><span>First time</span><div class="track"><i></i></div><b>AI assisted</b></div>
-        <div class="race fast"><span>After that</span><div class="track"><i></i></div><b>no AI · free</b></div>
-      </div>
-    </div>
-    <div class="card rv" style="--i:1">
-      <div><h3>No API key.</h3><p>Uses your Pro or Max plan.</p></div>
-      <div class="vis"><div class="chip"><i>$</i> claude -p</div></div>
-    </div>
-    <div class="card wide rv">
-      <div><h3>It remembers you.</h3><p>Tell Atticus what to remember. Reopen a recent chat from the history icon and pick up where you left off.</p></div>
-      <div class="vis mem">
-        <span><i>Remembered</i>“Open” means bring it to the front</span>
-        <span><i>About you</i>Codes in VS Code · lives in Austin</span>
-        <span><i>Shortcut</i>“Focus mode” closes Slack, opens to-dos</span>
-      </div>
-    </div>
-    <div class="card rv" style="--i:1">
-      <div><h3>Your whole Mac.</h3><p>Apps, windows, files, music, the web, your calls.</p></div>
-      <div class="vis"><div class="marquee">
-        <div class="row"><span>Finder</span><span>Spotify</span><span>Chrome</span><span>Terminal</span><span>Calendar</span><span>Reminders</span><span>Notes</span><span>Settings</span><span>Finder</span><span>Spotify</span><span>Chrome</span><span>Terminal</span><span>Calendar</span><span>Reminders</span><span>Notes</span><span>Settings</span></div>
-        <div class="row rev"><span>Move windows</span><span>Find files</span><span>Search the web</span><span>Click buttons</span><span>Type replies</span><span>Play music</span><span>Move windows</span><span>Find files</span><span>Search the web</span><span>Click buttons</span><span>Type replies</span><span>Play music</span></div>
-      </div></div>
-    </div>
-    <div class="card wide rv">
-      <div><h3>Sees your screen.</h3><p>Say “this” and it looks. Ask “where’s…?” and a ring lights up the spot.</p></div>
-      <div class="vis"><div class="mini-scr"><span></span><span></span><span></span><span></span></div></div>
-    </div>
-    <div class="card rv" style="--i:2">
-      <div><h3>Talk hands-free.</h3><p>Click the wave to keep talking between replies. Parakeet v3 recognizes speech on your Mac.</p></div>
-      <div class="vis"><div class="wave" id="wave"></div><div class="lock">Audio never leaves the Mac</div></div>
-    </div>
-    <div class="card wide rv">
-      <div><h3>Works in the background.</h3><p>It clicks, scrolls and types inside any app, behind what you're doing. A live mini screen shows the work.</p></div>
-      <div class="vis mem">
-        <span><i>Chrome · Live</i>Finding a desk lamp under $30 on Amazon</span>
-        <span><i>Spotify</i>Playing Late Night Coding, still behind your apps</span>
-      </div>
-    </div>
-    <div class="card wide rv">
-      <div><h3>Sends an agent.</h3><p>Big jobs go to an agent in the corner. Keep working. It tells you when it's done, and you can steer it from the box.</p></div>
-      <div class="vis mem">
-        <span><i>Agent · Researching</i>Find me USB-C hubs</span>
-        <span><i>Agent done</i>USB-C hub comparison ready</span>
-      </div>
-    </div>
-    <div class="card rv" style="--i:1">
-      <div><h3>Writes where you are.</h3><p>Reply, email, rewrite. Highlight text, say “make it warmer”, and it’s rewritten in a second.</p></div>
-      <div class="vis"><div class="chip"><i>✎</i> Insert</div></div>
-    </div>
-    <div class="card wide rv">
-      <div><h3>Meeting Copilot.</h3><p>Answers questions while you're on a call. Transcripts and recaps stay on your Mac.</p></div>
-      <div class="vis mem">
-        <span><i>Dana</i>“What budget did we just agree on?”</span>
-        <span><i>Atticus</i>$18,000. You agreed on it at 12:02.</span>
-      </div>
-    </div>
-    <div class="card rv" style="--i:1">
-      <div><h3>Safe by default.</h3><p>A misheard word can't do damage.</p></div>
-      <div class="nope"><span>rm -rf</span><span>sudo</span><span>diskutil</span><span>shutdown</span><span>git push</span></div>
-    </div>
-  </div>
-</section>
-
-<section class="center">
-  <h2 class="rv">See it work.</h2>
-  <div class="film rv" style="--i:1">
-    <video id="film" aria-label="Atticus demo" tabindex="0" src="docs/atticus-launch.mp4" poster="docs/launch-poster.jpg" controls playsinline preload="none"></video>
-    <button class="film-play" type="button" aria-label="Play Atticus demo" aria-controls="film" hidden></button>
-  </div>
-</section>
-
-<section class="center">
-  <h2 class="rv">One line to install.</h2>
-  <p class="lede rv" style="--i:1">Paste it in Terminal. Atticus builds itself, opens, and keeps itself up to date.</p>
-  <div class="install rv" style="--i:2">
-    <code><i>$</i> curl -fsSL https://raw.githubusercontent.com/SaarthurR/atticus-mac/main/install.sh | bash</code>
-    <button class="copy">Copy</button>
-  </div>
-  <ul class="needs rv" style="--i:3"><li>macOS 26 or later</li><li>Claude Pro or Max</li><li>Free · open source (MIT)</li></ul>
-</section>
-
-<footer>Made by <a href="https://github.com/SaarthurR">SaarthurR</a> · <a href="https://ko-fi.com/saarthr">Leave a tip</a> · Orb by <a href="https://github.com/Jakubantalik/thinking-orbs">thinking-orbs</a> · Film music: <a href="https://www.free-stock-music.com/punch-deck-horizon.html">Horizon</a> by Punch Deck (<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>, edited)</footer>
-
-<script>
-  // The poster's play icon is artwork; give it a real control, independent of the orb module.
-  const film = document.getElementById('film');
-  const filmPlay = document.querySelector('.film-play');
-  filmPlay.hidden = false;
-  film.controls = false;  // the phone's own play button sat under ours; its controls return once it plays
-  film.addEventListener('click', () => { if (!film.controls) filmPlay.click(); });
-  filmPlay.addEventListener('click', async () => {
-    filmPlay.disabled = true;
-    try {
-      await film.play();
-      film.focus({ preventScroll: true });
-    } catch {
-      // Keep the button available if playback fails so the visitor can retry.
-      filmPlay.hidden = false;
-    } finally {
-      filmPlay.disabled = false;
-    }
-  });
-  film.addEventListener('playing', () => { filmPlay.hidden = true; film.controls = true; });
-</script>
 <script type="module">
-  // the real Atticus orb: M = MODE_FRAMES, p = paintFrame, r = resolvePreset (thinking-orbs' minified export names)
-  const E = await import('./ui/orbs.js');
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const orbs = [...document.querySelectorAll('[data-orb]')].map(cv => {
-    const S = 64, k = Math.ceil(cv.getBoundingClientRect().width / S * devicePixelRatio) || 2;
-    cv.width = cv.height = S * k;
-    return { cv, ctx: cv.getContext('2d'), k, S, t: Math.random() * 9, boost: 1,
-      dark: !!cv.closest('.box'), preset: E.r(cv.dataset.orb, S) };
-  });
-  const set = (o, s) => { o.preset = E.r(s, o.S); };
-  let prev = performance.now();
-  (function frame(now) {
-    const dt = (now - prev) / 1000; prev = now;
-    for (const o of orbs) {
-      o.t += dt * o.preset.speed * o.boost * (still ? 0 : 1);
-      o.ctx.setTransform(o.k, 0, 0, o.k, 0, 0); o.ctx.clearRect(0, 0, o.S, o.S);
-      E.p(o.ctx, E.M[o.preset.mode](o.S, o.t, o.preset.opts), o.dark, null);
-    }
-    requestAnimationFrame(frame);
-  })(prev);
+import * as E from './ui/orbs.js';
+import { ribbon } from './ui/ribbon.js';
+const $ = id => document.getElementById(id), root = document.documentElement;
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const wait = ms => new Promise(r => setTimeout(r, still ? Math.min(ms, 60) : ms));
+const dark = () => root.dataset.theme === 'dark', clamp = x => Math.max(0, Math.min(1, x));
 
-  // hold ⌃⌥Space on the page: the keys press and the hero orb listens, like the app
-  const hero = orbs.find(o => o.cv.id === 'orb'), hint = document.getElementById('hint');
-  const keys = { Control: 'kc', Alt: 'ko', ' ': 'ks' }, held = new Set();
-  const sync = () => {
-    for (const [k, id] of Object.entries(keys)) document.getElementById(id).classList.toggle('down', held.has(k));
-    const all = held.size === 3;
-    set(hero, all ? 'listening' : 'breathing'); hero.boost = all ? 1.6 : 1;
-    hero.cv.style.transform = all ? 'scale(1.06)' : '';
-    hint.classList.toggle('live', all);
-    hint.textContent = all ? 'Listening… now picture saying “open Spotify.”' : 'Try it. Hold the keys.';
-  };
-  addEventListener('keydown', e => { if (e.target.closest('button, a, input, textarea, select, video, [contenteditable]')) return; if (keys[e.key]) { if (e.key === ' ') e.preventDefault(); held.add(e.key); sync(); } });
-  addEventListener('keyup', e => { held.delete(e.key); sync(); });
-  addEventListener('blur', () => { held.clear(); sync(); });
-  if (matchMedia('(hover: none)').matches) hint.textContent = 'Hold control, option, space on your Mac.';
-
-  // live star count; a site can't star for you, so the link opens the repo's Star button
-  fetch('https://api.github.com/repos/SaarthurR/atticus-mac').then(r => r.json())
-    .then(d => { if (d.stargazers_count != null) document.getElementById('stars').textContent = ' ' + d.stargazers_count; }).catch(() => {});
-  for (const b of document.querySelectorAll('.copy')) b.onclick = async e => {
-    await navigator.clipboard.writeText(b.previousElementSibling.innerText.replace(/^\$\s*/, ''));
-    e.target.textContent = 'Copied'; setTimeout(() => e.target.textContent = 'Copy', 1600);
-  };
-
-  // scroll reveal
-  const io = new IntersectionObserver(es => es.forEach(x => x.isIntersecting && (x.target.classList.add('in'), io.unobserve(x.target))),
-    { threshold: .15 });
-  document.querySelectorAll('.rv').forEach(el => io.observe(el));
-
-  // demo loop: listening → words → the desk acts it out → answer
-  const $ = id => document.getElementById(id), mini = orbs.find(o => o.cv.id === 'mini');
-  const wait = ms => new Promise(r => setTimeout(r, still ? Math.min(ms, 300) : ms));
-  const el = (tag, cls, txt) => Object.assign(document.createElement(tag), { className: cls, textContent: txt });
-  const W = { code: $('w-code'), web: $('w-web'), term: $('w-term'), spot: $('w-spot') };
-  // window spots, in % of the desk: [left, top, width, height]
-  const P = { full: [3.4, 7.5, 57.2, 69.1], messA: [6, 10.5, 32, 44.3], messB: [18, 22.2, 34, 44.3], messC: [31, 35, 27, 36.2],
-    pop: [21, 17.5, 24, 39.7], lapFull: [66.4, 41.5, 31.2, 43.6], lapL: [66.4, 41.5, 15.4, 43.6], lapR: [82, 41.5, 15.6, 43.6] };
-  const lay = map => Object.entries(W).forEach(([k, w], i) => {
-    const r = P[map[k]];
-    if (!r) return w.classList.add('off');
-    const put = () => Object.assign(w.style, { left: r[0] + '%', top: r[1] + '%', width: r[2] + '%', height: r[3] + '%' });
-    if (w.classList.contains('off')) { w.style.transition = 'none'; put(); w.offsetWidth; w.style.transition = ''; w.classList.remove('off'); w.classList.add('pop'); }
-    else { w.style.transitionDelay = i * 70 + 'ms'; put(); }
-    w.style.zIndex = Object.keys(map).indexOf(k) + 1;
-  });
-  for (const w of Object.values(W)) w.onanimationend = () => w.classList.remove('pop');
-  const split = { code: 'full', web: 'lapL', term: 'lapR' };
-  const asks = [
-    { q: 'Open Spotify.', from: { code: 'full', web: 'lapFull' },
-      act: () => lay({ code: 'full', web: 'lapFull', spot: 'pop' }), a: 'Opened Spotify.', time: 'demo', note: 'no AI · free' },
-    { q: 'Code on my big screen, Chrome and Terminal on the laptop.', from: { code: 'messA', web: 'messB', term: 'messC' }, step: 'Arranging 3 windows',
-      act: () => lay(split), a: 'Done. Three windows, two screens.', time: 'demo', note: 'Claude Haiku · a fraction of a cent' },
-    { q: "What's wrong with this code?", from: split, step: 'Looking at your screen',
-      act: async () => { $('desk').classList.add('scanning'); await wait(1000); W.code.classList.add('flag'); },
-      a: 'Line 11 adds a number to a string. Wrap total in str().', time: 'demo', note: 'reads your screen · Claude Haiku' },
-    { q: 'Play my late night coding playlist on Spotify.', from: split,
-      act: () => { lay({ ...split, spot: 'lapFull' }); W.spot.classList.add('playing'); }, a: 'Playing “late night coding.”', time: 'demo', note: 'no AI · free' },
-  ];
-  // the box grows and shrinks smoothly to fit what is inside it
-  new ResizeObserver(() => $('box').style.height = $('inner').offsetHeight + 28 + 'px').observe($('inner'));
-  let started = false;
-  new IntersectionObserver(([x]) => { if (x.isIntersecting && !started) { started = true; loop(); } }, { threshold: .4 }).observe($('desk'));
-  async function loop() {
-    for (let i = 0; ; i = (i + 1) % asks.length) {
-      const k = asks[i];
-      $('desk').classList.remove('scanning'); W.code.classList.remove('flag'); W.spot.classList.remove('playing');
-      lay(k.from);
-      $('q').replaceChildren(); $('out').replaceChildren(); $('tag').replaceChildren();
-      $('st').textContent = 'Listening'; set(mini, 'listening');
-      $('inner').classList.remove('clear'); $('tag').classList.remove('clear');
-      await wait(900);
-      $('q').classList.add('typing');
-      for (const w of k.q.split(' ')) { $('q').append(el('span', '', ($('q').childElementCount ? ' ' : '') + w)); await wait(150 + Math.random() * 80); }
-      $('q').classList.remove('typing'); await wait(350);
-      if (k.step) {
-        $('st').textContent = 'Thinking'; set(mini, 'solving');
-        const s = el('div', 'step', k.step); $('out').append(s);
-        await wait(500); await k.act(); await wait(1100); s.classList.add('done');
-      } else k.act();
-      $('st').textContent = ''; set(mini, 'breathing');
-      $('out').append(el('div', 'a', k.a));
-      $('tag').append(el('b', '', k.time), el('span', '', k.note));
-      await wait(3000);
-      $('inner').classList.add('clear'); $('tag').classList.add('clear'); await wait(450);
-    }
+/* ---------- orbs and ribbon: one clock, only what is on screen is drawn ---------- */
+const seen = new Set(), eye = new IntersectionObserver(es => es.forEach(e => seen[e.isIntersecting ? 'add' : 'delete'](e.target)));
+const orbs = [...document.querySelectorAll('[data-orb]')].map(cv => {
+  const S = cv.offsetWidth < 50 ? 32 : 64, k = Math.max(2, Math.ceil(cv.offsetWidth / S * devicePixelRatio)); cv.width = cv.height = S * k; eye.observe(cv);
+  return { cv, k, S, ctx: cv.getContext('2d'), t: Math.random() * 9, preset: E.r(cv.dataset.orb, S) };
+});
+const mood = (cv, s) => { const o = orbs.find(o => o.cv === cv); o.preset = E.r(s, o.S); };
+const silk = ribbon($('silk')), wind = ribbon($('wind')); eye.observe($('silk')); eye.observe($('wind'));
+const LIGHT = [['#08090a', '#3b3d3f', '#ffffff'], ['#8f9492', '#d5d9d7', '#ffffff']], DARK = [['#3c3c3c', '#c2c2c2', '#ffffff'], ['#1c1c1c', '#5c5c5c', '#c8c8c8']];
+let loud = 0, amp = .62, clock = 2.2, prev = performance.now();
+const draw = now => {
+  const dt = Math.min(.05, (now - prev) / 1000); prev = now;
+  amp += ((loud ? 1.5 : .62) - amp) * Math.min(1, dt * 4); clock += still ? 0 : dt * (.34 + (amp - .62) * .5);
+  for (const o of orbs) if (seen.has(o.cv)) {
+    o.t += still ? 0 : dt * o.preset.speed; o.ctx.setTransform(o.k, 0, 0, o.k, 0, 0); o.ctx.clearRect(0, 0, o.S, o.S);
+    E.p(o.ctx, E.M[o.preset.mode](o.S, o.t, o.preset.opts), dark() || 'dark' in o.cv.dataset, null);
   }
+  const c = dark() ? DARK : LIGHT, tall = innerWidth < 760;
+  if (silk && seen.has($('silk'))) silk([
+    { t: clock * .8 + 4, amp: amp * .8, off: tall ? 2.4 : 1.7, cz: tall ? 14 : 11.5, ph: 2.4, c: c[1] },
+    { t: clock + 1, amp: amp * 1.1, off: tall ? 1.2 : .95, cz: tall ? 11 : 8.4, ph: 0, c: c[0] }]);
+  if (seen.has($('wind'))) {
+    const r = $('wind').getBoundingClientRect(), p = clamp((innerHeight - r.top) / (r.height + innerHeight * .28)), m = still ? 1 : clamp((p - .3) / .55), f = wind ? clamp((p - .84) / .14) : 1;
+    if (wind) wind([{ t: clock + 1, amp: .7 * (1 - m), m, spin: clock * .8, cz: 9, c: c[0] }]);
+    $('wind').style.opacity = 1 - f; $('big').style.opacity = f;
+  }
+};
+(function loop(now) { draw(now); if (!still) requestAnimationFrame(loop); })(prev);
+if (still) addEventListener('scroll', () => requestAnimationFrame(draw), { passive: true });
 
-  // stats count up from zero when they scroll in
-  const countIO = new IntersectionObserver(es => es.forEach(x => {
-    if (!x.isIntersecting) return; countIO.unobserve(x.target);
-    const b = x.target, n = +b.dataset.n, d = (b.dataset.n.split('.')[1] || '').length, t0 = performance.now();
-    const tick = now => { const p = Math.min(1, (now - t0) / 1400), e = 1 - (1 - p) ** 4;
-      b.textContent = (b.dataset.pre || '') + (n * e).toFixed(d) + (b.dataset.suf || ''); if (p < 1) requestAnimationFrame(tick); };
-    if (!still) requestAnimationFrame(tick);
-  }), { threshold: .6 });
-  document.querySelectorAll('[data-n]').forEach(b => countIO.observe(b));
-  // voice wave bars, each on its own rhythm
-  for (let i = 0; i < 28; i++) $('wave').append(Object.assign(document.createElement('i'), { style: `animation-delay:${-Math.random() * 1.1}s;animation-duration:${.7 + Math.random() * .7}s` }));
+/* ---------- things the page can be told to do ---------- */
+function theme(to) {
+  const set = () => { root.dataset.theme = to; document.querySelector('[name=theme-color]').content = to === 'dark' ? '#0b0c0c' : '#eff1f0'; if (still) draw(performance.now()); };
+  if (!document.startViewTransition || still) return set();
+  const v = document.startViewTransition(set), b = $('ear').getBoundingClientRect(), x = b.x + b.width / 2, y = b.y + b.height / 2;
+  v.ready.then(() => root.animate({ clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${Math.hypot(innerWidth, innerHeight)}px at ${x}px ${y}px)`] },
+    { duration: 900, easing: 'cubic-bezier(.645,.045,.355,1)', pseudoElement: '::view-transition-new(root)' })).catch(() => {});
+  return v.finished.catch(() => {});
+}
+// window spots in % of the desk: left, top, width, height
+const W = { cal: $('w-cal'), msg: $('w-msg'), note: $('w-note') };
+const SPOT = {
+  mess: { note: [5, 8, 40, 50], cal: [22, 16, 42, 76], msg: [56, 30, 38, 52] },
+  split: { note: [30, 24, 40, 50], cal: [1.6, 3, 47.8, 94], msg: [50.6, 3, 47.8, 94] },
+  full: { note: [1.6, 3, 96.8, 94], cal: [1.6, 3, 47.8, 94], msg: [50.6, 3, 47.8, 94] },
+  thirds: { note: [66.8, 3, 31.6, 94], cal: [1.6, 3, 31.6, 94], msg: [34.2, 3, 31.6, 94] },
+};
+const lay = (name, hide = [], front) => {
+  for (const [k, w] of Object.entries(W)) { const [l, t, a, b] = SPOT[name][k]; Object.assign(w.style, { left: l + '%', top: t + '%', width: a + '%', height: b + '%', zIndex: k === front ? 3 : k === 'note' ? 0 : 1 }); w.classList.toggle('off', hide.includes(k)); }
+  return wait(750);
+};
+lay('mess');
+
+const ink = $('ink'), ans = $('ans'), terms = [...document.querySelectorAll('.term')];
+const mid = el => { const a = el.getBoundingClientRect(), s = $('slip').getBoundingClientRect(); return { x: a.x - s.x + a.width / 2, y: a.y - s.y + a.height / 2, w: a.width, h: a.height }; };
+const ring = c => Array.from({ length: 46 }, (_, i) => { const a = -2 + i / 45 * 6.9, g = 1 + i / 45 * .09; return [c.x + Math.cos(a) * (c.w * .5 + 15) * g, c.y + Math.sin(a) * (c.h * .5 + 12) * g]; });
+const path = pts => ink.setAttribute('d', pts.length ? 'M' + pts.map(p => p.map(n => n.toFixed(1)).join(' ')).join('L') : '');
+async function circle(term) {
+  ans.classList.remove('on'); const pts = ring(mid(term));
+  if (!still) for (let i = 2; i < pts.length; i += 2) { path(pts.slice(0, i)); await wait(16); }
+  path(pts); await answer(term);
+}
+async function answer(term) { await wait(350); ans.lastElementChild.textContent = term.dataset.a; ans.classList.add('on'); await wait(300); }
+let trail = null;
+$('slip').addEventListener('pointerdown', e => { if (busy || !e.isPrimary || e.button) return; trail = []; ran.add('circle'); });
+addEventListener('pointermove', e => { if (!trail) return; const s = $('slip').getBoundingClientRect(); trail.push([e.clientX - s.x, e.clientY - s.y]); if (trail.length > 3) { ans.classList.remove('on'); path(trail); } });
+addEventListener('pointercancel', () => { trail = null; });
+addEventListener('pointerup', () => {
+  if (!trail) return; const pts = trail; trail = null; if (pts.length < 8) return;
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const near = t => { const c = mid(t); return Math.hypot((c.x - cx) * .25, c.y - cy); };   // the row matters more than the column
+  answer(terms.reduce((a, b) => near(b) < near(a) ? b : a));
+});
+terms.forEach(t => t.onclick = e => { if (!busy && (e.detail === 0 || ink.getAttribute('d') === null || !ans.classList.contains('on') || ans.lastElementChild.textContent !== t.dataset.a)) circle(t); });
+
+const picks = [...$('picks').children], drafts = [...$('draft').children];
+const pick = i => { picks.forEach((b, j) => b.setAttribute('aria-pressed', i === j)); drafts.forEach((p, j) => p.classList.toggle('on', i === j)); return wait(300); };
+picks.forEach((b, i) => b.onclick = () => { ran.add('rewrite'); pick(i); }); pick(0);
+
+const [sent, reply] = $('talk').children;
+const ask4 = () => { $('ok').classList.remove('used'); $('sendst').textContent = 'Waiting for you'; sent.classList.remove('on'); reply.classList.remove('on'); };
+$('yes').onclick = async () => { if ($('ok').classList.contains('used')) return; $('ok').classList.add('used'); $('sendst').textContent = 'Sent'; sent.classList.add('on'); await wait(1100); if ($('sendst').textContent === 'Sent') reply.classList.add('on'); };
+$('no').onclick = () => { if ($('ok').classList.contains('used')) return; $('ok').classList.add('used'); $('sendst').textContent = 'Not sent'; };
+
+const chips = [...$('dock').children], NOTES = '1. Ship the new home page\n2. Call Dana back\n3. Buy dog food';
+const FOUND = ['Fern & Fig, 4 minutes from the vet', 'Open Thursday at 4:30', '$22, arrives Wednesday'];
+document.querySelectorAll('.tick').forEach(t => t.innerHTML = '<svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6l2.4 2.4L9 3.2"/></svg>');
+let job = 0;
+async function agents() {
+  const me = ++job;
+  for (const c of chips) { c.classList.remove('done'); c.querySelector('span').textContent = 'Searching the web'; mood(c.firstElementChild, 'searching'); c.classList.add('on'); await wait(140); }
+  (async () => { for (let i = 0; i <= NOTES.length && me === job; i++) { $('typed').textContent = NOTES.slice(0, i); await wait(NOTES[i - 1] === '\n' ? 420 : 62); } })();
+  (async () => {
+    await wait(2200); if (me === job) chips.forEach(c => c.querySelector('span').textContent = 'Reading the page');
+    for (const i of [1, 0, 2]) { await wait(1500); if (me !== job) return; chips[i].querySelector('span').textContent = FOUND[i]; chips[i].classList.add('done'); mood(chips[i].firstElementChild, 'breathing'); }
+    if (innerWidth > 760) { await wait(7000); if (me === job) chips.forEach(c => c.classList.remove('on')); }
+  })();
+}
+
+const vid = $('vid'), playing = () => !vid.paused && !vid.ended;
+$('play').onclick = () => { vid.controls = true; vid.play().catch(() => {}); };
+for (const e of ['play', 'pause', 'ended']) vid.addEventListener(e, () => { $('play').hidden = true; if (!busy && at === 'film') show(); });
+
+async function copy() {
+  try { await navigator.clipboard.writeText($('line').textContent); $('copy').textContent = 'Copied'; }
+  catch { getSelection().selectAllChildren($('line')); $('copy').textContent = 'Press ⌘C'; }
+  setTimeout(() => $('copy').textContent = 'Copy', 1800);
+}
+$('copy').onclick = copy;
+
+/* ---------- the pill: each section has its next ask ---------- */
+const step = {}, cycle = (k, list) => { const i = (step[k] ?? 0) % list.length; return { say: list[i][0], act: () => { step[k] = i + 1; return list[i][1](); } }; };
+const NEXT = {
+  theme: () => dark() ? { say: 'Turn on light mode.', act: () => theme('light') } : { say: 'Turn on dark mode.', act: () => theme('dark') },
+  film: () => playing() ? { say: 'Pause the film.', act: () => vid.pause() } : { say: 'Play the film.', act: () => $('play').onclick() },
+  windows: () => cycle('windows', [['Calendar left, Messages right.', () => lay('split', ['note'])], ['Make Notes full screen.', () => lay('full', [], 'note')], ['Put all three side by side.', () => lay('thirds')], ['Move them back.', () => lay('mess')]]),
+  circle: () => cycle('circle', [['What does this mean?', () => circle(terms[0])], ['And this one?', () => circle(terms[1])], ['When do we go back?', () => circle(terms[2])]]),
+  rewrite: () => cycle('rewrite', [['Make this friendlier.', () => pick(3)], ['Make it shorter.', () => pick(2)], ['Say it in Spanish.', () => pick(4)], ['Undo that.', () => pick(0)]]),
+  send: () => ({ say: 'Tell Sam I’m taking Biscuit.', act: ask4 }),
+  agents: () => ({ say: 'Find a café, a groomer and a leash.', act: agents }),
+  install: () => ({ say: 'Copy the install line.', act: copy }),
+};
+const AUTO = new Set(['windows', 'circle', 'rewrite', 'agents']), ran = new Set();
+let at = 'theme', busy = false, next, timer;
+const pill = $('pill');
+function show() {
+  next = NEXT[at](); pill.setAttribute('aria-label', 'Ask Atticus: ' + next.say);
+  $('words').replaceChildren(...('“' + next.say + '”').split(' ').flatMap((w, i) => [i ? ' ' : '', Object.assign(document.createElement('span'), { textContent: w })]));
+}
+async function speak() {
+  if (busy) return; busy = true; clearTimeout(timer); ran.add(at); show();
+  const { act } = next; pill.classList.add('hearing'); mood($('ear'), 'listening'); loud = 1;
+  for (const w of $('words').children) { await wait(150); w.classList.add('said'); }
+  await wait(260); pill.classList.remove('hearing'); mood($('ear'), 'working'); loud = 0;
+  await act(); await wait(700); mood($('ear'), 'breathing'); busy = false; show(); arm();
+}
+function arm() { clearTimeout(timer); if (AUTO.has(at) && !ran.has(at) && !busy) timer = setTimeout(speak, 900); }
+pill.onclick = speak;
+const spy = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { at = e.target.dataset.ask; if (!busy) show(); arm(); if (at === 'install' && innerWidth > 760) chips.forEach(c => c.classList.remove('on')); } }, { rootMargin: '-55% 0px -44% 0px' });
+document.querySelectorAll('[data-ask]').forEach(s => spy.observe(s)); show();
+
+// the app's own shortcut works here too
+const keys = { Control: 'kc', Alt: 'ko', ' ': 'ks' }, held = new Set();
+const press = () => { for (const [k, id] of Object.entries(keys)) $(id).classList.toggle('down', held.has(k)); if (held.size === 3) speak(); };
+addEventListener('keydown', e => { const k = e.code === 'Space' ? ' ' : e.key; if (!keys[k] || e.repeat || (k === ' ' && !(e.ctrlKey && e.altKey))) return; if (k === ' ') e.preventDefault(); held.add(k); press(); });
+addEventListener('keyup', e => { held.delete(e.code === 'Space' ? ' ' : e.key); press(); });
+addEventListener('blur', () => { held.clear(); press(); });
+
+fetch('https://api.github.com/repos/SaarthurR/atticus-mac').then(r => r.json()).then(d => { if (d.stargazers_count) $('stars').textContent = '★ ' + d.stargazers_count.toLocaleString('en-US'); }).catch(() => {});
 </script>
 </body>
 </html>
